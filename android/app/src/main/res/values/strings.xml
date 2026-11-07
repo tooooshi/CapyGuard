@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SentinelEdge</string>
+    <string name="device_admin_label">SentinelEdge Device Policy Engine</string>
+    <string name="device_admin_description">Enforces OS-level anti-tamper security, disallows uninstallation, and locks accessibility filters.</string>
+    <string name="accessibility_service_name">SentinelEdge Screen Shield</string>
+    <string name="accessibility_service_desc">Provides on-device real-time inspection, fast-path URL matching, and visual screen protection.</string>
+</resources>

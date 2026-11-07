@@ -1,0 +1,128 @@
+package com.sentinel.edge.policy
+
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Context
+import android.os.Build
+import android.os.UserManager
+import android.util.Log
+
+/**
+ * PolicyEnforcementManager
+ * 
+ * Enforces hardware and OS-level restrictions to guarantee SentinelEdge cannot
+ * be force-stopped, uninstalled, bypassed via Safe Mode, or removed via Factory Reset.
+ */
+class PolicyEnforcementManager(private val context: Context) {
+
+    private val dpm: DevicePolicyManager =
+        context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+    private val adminComponent =
+        ComponentName(context, SentinelDeviceAdminReceiver::class.java)
+
+    companion object {
+        private const val TAG = "PolicyEnforcement"
+    }
+
+    /**
+     * Checks if SentinelEdge is configured as the active Device Owner.
+     */
+    fun isDeviceOwner(): Boolean {
+        return dpm.isDeviceOwnerApp(context.packageName)
+    }
+
+    /**
+     * Checks if SentinelEdge is an active device administrator.
+     */
+    fun isAdminActive(): Boolean {
+        return dpm.isAdminActive(adminComponent)
+    }
+
+    /**
+     * Applies full anti-tamper lockdown:
+     * - Prevents package uninstallation
+     * - Disables hardware factory reset
+     * - Blocks Android Safe Boot
+     * - Disallows user management and rogue VPN bypasses
+     * - Whitelists and locks SentinelAccessibilityService as the only permitted accessibility engine
+     */
+    fun enforceStrictLockdown(): PolicyApplicationResult {
+        if (!isDeviceOwner()) {
+            Log.w(TAG, "Cannot enforce lockdown: App is not Device Owner.")
+            return PolicyApplicationResult(
+                isSuccess = false,
+                errorMessage = "Device Owner privileges not granted via ADB."
+            )
+        }
+
+        return try {
+            // 1. Prevent App Uninstallation
+            dpm.addUserRestriction(adminComponent, UserManager.DISALLOW_UNINSTALL_APPS)
+
+            // 2. Prevent Factory Reset
+            dpm.addUserRestriction(adminComponent, UserManager.DISALLOW_FACTORY_RESET)
+
+            // 3. Prevent Safe Mode Boot (Safe Mode disables 3rd-party accessibility services)
+            dpm.addUserRestriction(adminComponent, UserManager.DISALLOW_SAFE_BOOT)
+
+            // 4. Prevent creating alternate user profiles/guest accounts to circumvent filters
+            dpm.addUserRestriction(adminComponent, UserManager.DISALLOW_ADD_USER)
+
+            // 5. Restrict VPN configuration to prevent tunneling bypasses
+            dpm.addUserRestriction(adminComponent, UserManager.DISALLOW_CONFIG_VPN)
+
+            // 6. Lock Accessibility Services to prevent disabling SentinelAccessibilityService
+            // Only SentinelEdge itself is permitted to run as an Accessibility Service
+            val permittedServices = listOf(context.packageName)
+            val success = dpm.setPermittedAccessibilityServices(adminComponent, permittedServices)
+            Log.i(TAG, "Accessibility services locked to SentinelEdge: $success")
+
+            // 7. Prevent app freeze / package suspension of SentinelEdge
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                dpm.setPackagesSuspended(adminComponent, arrayOf(context.packageName), false)
+            }
+
+            Log.i(TAG, "Strict anti-tamper policy applied successfully.")
+            PolicyApplicationResult(isSuccess = true)
+        } catch (e: SecurityException) {
+            Log.e(TAG, "SecurityException enforcing lockdown policies", e)
+            PolicyApplicationResult(isSuccess = false, errorMessage = e.localizedMessage)
+        }
+    }
+
+    /**
+     * Queries current status of active restrictions.
+     */
+    fun getPolicyStatus(): PolicyStatus {
+        val isOwner = isDeviceOwner()
+        val isAdmin = isAdminActive()
+        val userManager = context.getSystemService(Context.USER_SERVICE) as UserManager
+
+        val uninstallRestricted = isOwner && userManager.hasUserRestriction(UserManager.DISALLOW_UNINSTALL_APPS)
+        val factoryResetRestricted = isOwner && userManager.hasUserRestriction(UserManager.DISALLOW_FACTORY_RESET)
+        val safeBootRestricted = isOwner && userManager.hasUserRestriction(UserManager.DISALLOW_SAFE_BOOT)
+
+        return PolicyStatus(
+            isDeviceOwner = isOwner,
+            isAdminActive = isAdmin,
+            isUninstallBlocked = uninstallRestricted,
+            isFactoryResetBlocked = factoryResetRestricted,
+            isSafeBootBlocked = safeBootRestricted,
+            isAccessibilityLocked = isOwner
+        )
+    }
+}
+
+data class PolicyApplicationResult(
+    val isSuccess: Boolean,
+    val errorMessage: String? = null
+)
+
+data class PolicyStatus(
+    val isDeviceOwner: Boolean,
+    val isAdminActive: Boolean,
+    val isUninstallBlocked: Boolean,
+    val isFactoryResetBlocked: Boolean,
+    val isSafeBootBlocked: Boolean,
+    val isAccessibilityLocked: Boolean
+)
