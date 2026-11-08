@@ -36,11 +36,12 @@ import { PipelineInspector } from './components/PipelineInspector';
 import { VectorMemoryBank } from './components/VectorMemoryBank';
 import { AntiTamperTerminal } from './components/AntiTamperTerminal';
 import { CodeExplorer } from './components/CodeExplorer';
+import { PhoneTestingGuide } from './components/PhoneTestingGuide';
 import { FeedbackModal } from './components/FeedbackModal';
 
 export default function App() {
   // Navigation tabs
-  const [activeView, setActiveView] = useState<'simulator' | 'memory' | 'terminal' | 'code'>('simulator');
+  const [activeView, setActiveView] = useState<'simulator' | 'phone_test' | 'memory' | 'terminal' | 'code'>('simulator');
 
   // Simulation scenario state
   const [currentScenario, setCurrentScenario] = useState<TestScenario>(PRESET_SCENARIOS[2]); // Ambiguous swimwear by default
@@ -114,7 +115,6 @@ export default function App() {
 
   // Feedback Action 1: Remove closest matching vector (False Positive)
   const handleFalsePositiveFeedback = (queryEmbedding: number[], sourcePackage: string) => {
-    // Find closest vector in memory
     let closestId: number | null = null;
     let maxSim = -1;
 
@@ -195,6 +195,14 @@ export default function App() {
             Live Simulator
           </button>
           <button
+            onClick={() => setActiveView('phone_test')}
+            className={`transition-colors whitespace-nowrap shrink-0 ${
+              activeView === 'phone_test' ? 'text-white font-semibold' : 'hover:text-slate-200'
+            }`}
+          >
+            Test on Physical Phone
+          </button>
+          <button
             onClick={() => setActiveView('memory')}
             className={`transition-colors whitespace-nowrap shrink-0 ${
               activeView === 'memory' ? 'text-white font-semibold' : 'hover:text-slate-200'
@@ -224,10 +232,11 @@ export default function App() {
         <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
-            onClick={() => setActiveView('code')}
-            className="px-4 py-2 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0 shadow-md shadow-blue-950/40"
+            onClick={() => setActiveView('phone_test')}
+            className="px-4 py-2 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0 shadow-md shadow-blue-950/40 flex items-center gap-1.5"
           >
-            View Kotlin &amp; XML Code
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>Install on My Phone</span>
           </button>
         </div>
       </header>
@@ -355,7 +364,12 @@ export default function App() {
           </div>
         )}
 
-        {/* VIEW 2: VECTOR MEMORY BANK */}
+        {/* VIEW 2: PHONE TESTING & DEPLOYMENT GUIDE */}
+        {activeView === 'phone_test' && (
+          <PhoneTestingGuide />
+        )}
+
+        {/* VIEW 3: VECTOR MEMORY BANK */}
         {activeView === 'memory' && (
           <VectorMemoryBank
             vectorStore={vectorStore}
@@ -390,7 +404,7 @@ export default function App() {
           />
         )}
 
-        {/* VIEW 3: ANTI-TAMPER & ADB TERMINAL */}
+        {/* VIEW 4: ANTI-TAMPER & ADB TERMINAL */}
         {activeView === 'terminal' && (
           <AntiTamperTerminal
             policyState={policyState}
@@ -426,7 +440,7 @@ export default function App() {
           />
         )}
 
-        {/* VIEW 4: SOURCE ARCHITECTURE & CODE EXPLORER */}
+        {/* VIEW 5: SOURCE ARCHITECTURE & CODE EXPLORER */}
         {activeView === 'code' && (
           <CodeExplorer />
         )}

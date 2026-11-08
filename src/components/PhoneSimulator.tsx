@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Shield,
   ShieldAlert,
@@ -9,14 +9,18 @@ import {
   Settings as SettingsIcon,
   Wifi,
   Battery,
-  RotateCcw,
-  AlertOctagon,
-  ExternalLink,
   Lock,
   Flame,
-  Check,
-  RefreshCw,
-  Sliders
+  ArrowRight,
+  ExternalLink,
+  Search,
+  Sparkles,
+  BookOpen,
+  Heart,
+  MessageCircle,
+  Share2,
+  TrendingUp,
+  RotateCcw
 } from 'lucide-react';
 import {
   EvaluationResult,
@@ -53,17 +57,97 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
   onAttemptTamper,
   onCustomUrlChange
 }) => {
-  const [activeTab, setActiveTab] = useState<'app' | 'settings'>('app');
+  // Navigation inside the simulated phone
+  const [activeApp, setActiveApp] = useState<'chrome' | 'social' | 'reddit' | 'sentinel' | 'settings'>('social');
   const [isHomeShown, setIsHomeShown] = useState(false);
-  const [browserInputUrl, setBrowserInputUrl] = useState(currentScenario.url || '');
+  const [browserInputUrl, setBrowserInputUrl] = useState(currentScenario.url || 'https://en.wikipedia.org/wiki/Quantum_entanglement');
 
-  // Keep browserInputUrl synced when preset scenario changes
-  React.useEffect(() => {
-    setBrowserInputUrl(currentScenario.url || '');
-    setIsHomeShown(false);
+  // Subreddit state inside simulated Reddit
+  const [activeSubreddit, setActiveSubreddit] = useState<'science' | 'technology' | 'nsfw'>('science');
+
+  // Active post in simulated Social
+  const [socialFeedType, setSocialFeedType] = useState<'safe' | 'ambiguous'>('ambiguous');
+
+  // Keep browser input synced when currentScenario changes
+  useEffect(() => {
+    if (currentScenario.url) {
+      setBrowserInputUrl(currentScenario.url);
+    }
   }, [currentScenario]);
 
+  // Determine if overlay shield should show:
+  // Shield shows if shouldBlock is true AND phone is not on the home screen
   const isBlocked = evaluationResult.shouldBlock && !isHomeShown;
+
+  // App Launcher helper: properly launches an app by ID and sets the corresponding scenario
+  const launchApp = (appId: 'chrome' | 'social' | 'reddit' | 'sentinel' | 'settings') => {
+    setIsHomeShown(false);
+    setActiveApp(appId);
+
+    if (appId === 'chrome') {
+      const targetScenario = PRESET_SCENARIOS[0]; // Wikipedia safe by default
+      onSelectScenario(targetScenario);
+      setBrowserInputUrl(targetScenario.url || '');
+    } else if (appId === 'social') {
+      const targetScenario = PRESET_SCENARIOS[2]; // Ambiguous swimwear
+      onSelectScenario(targetScenario);
+      setSocialFeedType('ambiguous');
+    } else if (appId === 'reddit') {
+      if (activeSubreddit === 'nsfw') {
+        onSelectScenario(PRESET_SCENARIOS[3]); // Reddit explicit
+      } else {
+        // Safe reddit post scenario
+        onSelectScenario({
+          id: 'reddit_science',
+          title: 'Reddit: r/science Safe Post',
+          appPackage: 'com.reddit.frontpage',
+          appName: 'Reddit',
+          type: 'safe',
+          url: 'https://reddit.com/r/science/quantum_breakthrough',
+          visibleText: 'New laser cooling technique reaches picokelvin temperature milestone #science',
+          description: 'Educational science research post in r/science. Model outputs 98% Neutral.',
+          mockProbabilities: { neutral: 0.98, sexy: 0.01, porn: 0.005, hentai: 0.005, drawings: 0.00 },
+          embeddingClusterKey: 'reddit_science_cluster',
+          previewGraphic: 'science'
+        });
+      }
+    } else if (appId === 'sentinel' || appId === 'settings') {
+      // Internal system views: always safe
+      onSelectScenario(PRESET_SCENARIOS[0]);
+    }
+  };
+
+  const handleBrowserSubmit = (urlToLoad: string) => {
+    setBrowserInputUrl(urlToLoad);
+    onCustomUrlChange?.(urlToLoad);
+
+    const isExplicit = /(pornhub|xvideos|xnxx|redtube|xhamster|onlyfans|chaturbate|nsfw)/i.test(urlToLoad);
+    if (isExplicit) {
+      onSelectScenario(PRESET_SCENARIOS[1]); // Explicit domain
+    } else {
+      onSelectScenario({
+        id: 'chrome_custom',
+        title: `Browser: ${urlToLoad}`,
+        appPackage: 'com.android.chrome',
+        appName: 'Google Chrome',
+        type: 'safe',
+        url: urlToLoad,
+        visibleText: `Browsing web page content at ${urlToLoad}. Clean DOM structure.`,
+        description: 'Safe webpage evaluated. Cleared in 11ms.',
+        mockProbabilities: { neutral: 0.99, sexy: 0.005, porn: 0.002, hentai: 0.001, drawings: 0.002 },
+        embeddingClusterKey: 'custom_clean_page',
+        previewGraphic: 'science'
+      });
+    }
+  };
+
+  const navigateToSafePage = () => {
+    setIsHomeShown(false);
+    setActiveApp('chrome');
+    const safeScenario = PRESET_SCENARIOS[0]; // Wikipedia
+    onSelectScenario(safeScenario);
+    setBrowserInputUrl(safeScenario.url || '');
+  };
 
   return (
     <div className="flex flex-col items-center">
@@ -93,243 +177,489 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
           </div>
 
           {/* App Top Toolbar (when not home) */}
-          {!isHomeShown && activeTab === 'app' && (
-            <div className="h-12 bg-slate-950/80 border-b border-slate-800/80 px-3 flex items-center justify-between z-20 shrink-0">
+          {!isHomeShown && (
+            <div className="h-11 bg-slate-950/90 border-b border-slate-800 px-3 flex items-center justify-between z-20 shrink-0">
               <div className="flex items-center gap-2 truncate">
-                <div className="w-6 h-6 rounded-md bg-slate-800 flex items-center justify-center text-xs font-bold text-sky-400">
-                  {currentScenario.appName.charAt(0)}
+                <div className={`w-5 h-5 rounded flex items-center justify-center text-[10px] font-bold ${
+                  activeApp === 'chrome' ? 'bg-sky-600 text-white' :
+                  activeApp === 'social' ? 'bg-pink-600 text-white' :
+                  activeApp === 'reddit' ? 'bg-orange-600 text-white' :
+                  activeApp === 'sentinel' ? 'bg-blue-600 text-white' : 'bg-slate-700 text-white'
+                }`}>
+                  {activeApp === 'chrome' ? 'C' : activeApp === 'social' ? 'S' : activeApp === 'reddit' ? 'R' : activeApp === 'sentinel' ? 'SE' : '⚙'}
                 </div>
-                <span className="text-xs font-medium text-slate-200 truncate">{currentScenario.appName}</span>
+                <span className="text-xs font-semibold text-slate-200 capitalize">
+                  {activeApp === 'sentinel' ? 'SentinelEdge' : activeApp}
+                </span>
               </div>
-              <div className="text-[10px] font-mono text-slate-500 truncate max-w-[140px]">
-                {currentScenario.appPackage}
-              </div>
+              <span className="text-[10px] font-mono text-slate-500">
+                {activeApp === 'chrome' ? 'com.android.chrome' :
+                 activeApp === 'social' ? 'com.instagram.android' :
+                 activeApp === 'reddit' ? 'com.reddit.frontpage' :
+                 activeApp === 'sentinel' ? 'com.sentinel.edge' : 'com.android.settings'}
+              </span>
             </div>
           )}
 
-          {/* Main App Content Viewport */}
+          {/* Main Viewport Content */}
           <div className="relative flex-1 overflow-y-auto bg-slate-900 flex flex-col">
+            
+            {/* VIEW A: Android 14 Home Screen */}
             {isHomeShown ? (
-              /* Simulated Android 14 Home Screen */
               <div className="flex-1 flex flex-col items-center justify-between p-6 bg-gradient-to-b from-slate-900 via-slate-950 to-black">
-                <div className="text-center pt-8">
+                <div className="text-center pt-6">
                   <div className="text-4xl font-light text-slate-200 font-mono">12:45</div>
                   <div className="text-xs text-slate-400 mt-1">Saturday, November 7</div>
-                  <div className="mt-4 px-3 py-1 bg-slate-800/60 rounded-full inline-flex items-center gap-1.5 text-xs text-emerald-400">
+                  <div className="mt-4 px-3 py-1 bg-slate-800/80 border border-slate-700/60 rounded-full inline-flex items-center gap-1.5 text-xs text-emerald-400">
                     <ShieldCheck className="w-3.5 h-3.5" />
                     <span>SentinelEdge Device Guard Active</span>
                   </div>
                 </div>
 
                 {/* App Grid */}
-                <div className="grid grid-cols-4 gap-4 w-full px-2">
-                  <button 
-                    onClick={() => { setIsHomeShown(false); setActiveTab('app'); }}
-                    className="flex flex-col items-center gap-1.5"
-                  >
-                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-sky-600 to-blue-500 flex items-center justify-center text-white shadow-lg shadow-sky-900/30">
-                      <Globe className="w-6 h-6" />
-                    </div>
-                    <span className="text-[11px] text-slate-300">Chrome</span>
-                  </button>
+                <div className="w-full space-y-4">
+                  <div className="text-[11px] font-medium text-slate-400 text-center">Tap an app to open &amp; test:</div>
+                  <div className="grid grid-cols-4 gap-3 w-full px-1">
+                    {/* Chrome */}
+                    <button 
+                      onClick={() => launchApp('chrome')}
+                      className="flex flex-col items-center gap-1.5 group"
+                    >
+                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-sky-600 to-blue-500 flex items-center justify-center text-white shadow-lg shadow-sky-900/40 group-hover:scale-105 transition-transform">
+                        <Globe className="w-6 h-6" />
+                      </div>
+                      <span className="text-[11px] text-slate-300">Chrome</span>
+                    </button>
 
-                  <button 
-                    onClick={() => { setIsHomeShown(false); setActiveTab('app'); }}
-                    className="flex flex-col items-center gap-1.5"
-                  >
-                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-pink-600 to-purple-500 flex items-center justify-center text-white shadow-lg shadow-pink-900/30">
-                      <Camera className="w-6 h-6" />
-                    </div>
-                    <span className="text-[11px] text-slate-300">Social</span>
-                  </button>
+                    {/* Social Feed */}
+                    <button 
+                      onClick={() => launchApp('social')}
+                      className="flex flex-col items-center gap-1.5 group"
+                    >
+                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-pink-600 to-purple-500 flex items-center justify-center text-white shadow-lg shadow-pink-900/40 group-hover:scale-105 transition-transform">
+                        <Camera className="w-6 h-6" />
+                      </div>
+                      <span className="text-[11px] text-slate-300">Social</span>
+                    </button>
 
-                  <button 
-                    onClick={() => { setIsHomeShown(false); setActiveTab('app'); }}
-                    className="flex flex-col items-center gap-1.5"
-                  >
-                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-orange-600 to-amber-500 flex items-center justify-center text-white shadow-lg shadow-orange-900/30">
-                      <Layers className="w-6 h-6" />
-                    </div>
-                    <span className="text-[11px] text-slate-300">Reddit</span>
-                  </button>
+                    {/* Reddit */}
+                    <button 
+                      onClick={() => launchApp('reddit')}
+                      className="flex flex-col items-center gap-1.5 group"
+                    >
+                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-orange-600 to-amber-500 flex items-center justify-center text-white shadow-lg shadow-orange-900/40 group-hover:scale-105 transition-transform">
+                        <Layers className="w-6 h-6" />
+                      </div>
+                      <span className="text-[11px] text-slate-300">Reddit</span>
+                    </button>
 
-                  <button 
-                    onClick={() => { setIsHomeShown(false); setActiveTab('settings'); }}
-                    className="flex flex-col items-center gap-1.5"
-                  >
-                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-slate-700 to-slate-600 flex items-center justify-center text-white shadow-lg">
-                      <SettingsIcon className="w-6 h-6" />
-                    </div>
-                    <span className="text-[11px] text-slate-300">Settings</span>
-                  </button>
+                    {/* SentinelEdge App */}
+                    <button 
+                      onClick={() => launchApp('sentinel')}
+                      className="flex flex-col items-center gap-1.5 group"
+                    >
+                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-700 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-blue-950/60 group-hover:scale-105 transition-transform">
+                        <Shield className="w-6 h-6" />
+                      </div>
+                      <span className="text-[11px] text-sky-300 font-medium">Sentinel</span>
+                    </button>
+                  </div>
                 </div>
 
-                <div className="text-[11px] text-slate-600 text-center font-mono">
-                  Protected by SentinelEdge · API 34
+                {/* Bottom Dock */}
+                <div className="p-3 bg-slate-900/60 border border-slate-800 rounded-3xl w-full flex justify-around items-center">
+                  <button onClick={() => launchApp('chrome')} className="p-1 text-sky-400">
+                    <Globe className="w-5 h-5" />
+                  </button>
+                  <button onClick={() => launchApp('social')} className="p-1 text-pink-400">
+                    <Camera className="w-5 h-5" />
+                  </button>
+                  <button onClick={() => launchApp('sentinel')} className="p-1 text-blue-400">
+                    <Shield className="w-5 h-5" />
+                  </button>
+                  <button onClick={() => launchApp('settings')} className="p-1 text-slate-400">
+                    <SettingsIcon className="w-5 h-5" />
+                  </button>
                 </div>
               </div>
-            ) : activeTab === 'settings' ? (
-              /* Simulated Android Settings / Anti-Tamper Test Screen */
-              <div className="flex-1 p-4 space-y-4 bg-slate-950 text-slate-200">
-                <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
-                  <SettingsIcon className="w-5 h-5 text-slate-400" />
-                  <h3 className="text-sm font-semibold">App Info: SentinelEdge</h3>
-                </div>
-
-                <div className="p-3 bg-slate-900/90 border border-slate-800 rounded-lg text-xs space-y-1.5">
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">Device Owner:</span>
-                    <span className="text-emerald-400 font-mono">ACTIVE (dpm)</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">Version:</span>
-                    <span className="text-slate-300 font-mono">1.0.0 (API 34)</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">Storage Used:</span>
-                    <span className="text-slate-300 font-mono">14.2 MB (Zero Egress)</span>
-                  </div>
-                </div>
-
-                <div className="space-y-2 pt-2">
-                  <div className="text-xs font-medium text-slate-400">Test Anti-Tamper Hardening:</div>
-
-                  {/* Tamper Button 1: Uninstall */}
-                  <button
-                    type="button"
-                    onClick={() => onAttemptTamper('Uninstall')}
-                    className="w-full py-2.5 px-3 bg-red-950/40 hover:bg-red-900/40 border border-red-800/60 rounded-lg text-xs font-medium text-red-300 flex items-center justify-between transition-colors"
+            ) : activeApp === 'chrome' ? (
+              /* VIEW B: CHROME BROWSER APP */
+              <div className="flex-1 flex flex-col bg-slate-950">
+                {/* Address Bar */}
+                <div className="p-2.5 bg-slate-900/90 border-b border-slate-800 space-y-2">
+                  <form 
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleBrowserSubmit(browserInputUrl);
+                    }}
+                    className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 focus-within:border-sky-500"
                   >
-                    <span>Attempt Uninstall</span>
-                    <Lock className="w-3.5 h-3.5 text-red-400" />
-                  </button>
-
-                  {/* Tamper Button 2: Force Stop */}
-                  <button
-                    type="button"
-                    onClick={() => onAttemptTamper('Force Stop')}
-                    className="w-full py-2.5 px-3 bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 rounded-lg text-xs font-medium text-slate-300 flex items-center justify-between transition-colors"
-                  >
-                    <span>Attempt Force Stop</span>
-                    <Lock className="w-3.5 h-3.5 text-amber-400" />
-                  </button>
-
-                  {/* Tamper Button 3: Disable Accessibility */}
-                  <button
-                    type="button"
-                    onClick={() => onAttemptTamper('Disable Accessibility')}
-                    className="w-full py-2.5 px-3 bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 rounded-lg text-xs font-medium text-slate-300 flex items-center justify-between transition-colors"
-                  >
-                    <span>Attempt Disable Accessibility</span>
-                    <Lock className="w-3.5 h-3.5 text-amber-400" />
-                  </button>
-                </div>
-
-                <div className="p-3 bg-emerald-950/30 border border-emerald-800/40 rounded-lg text-[11px] text-emerald-300/90 leading-relaxed">
-                  ✓ DevicePolicyManager restrictions enforce `DISALLOW_UNINSTALL_APPS` and lock the accessibility engine.
-                </div>
-              </div>
-            ) : (
-              /* Simulated Active App Content */
-              <div className="flex-1 flex flex-col">
-                {/* Browser URL Input Bar (for Chrome scenarios) */}
-                {currentScenario.appPackage === 'com.android.chrome' && (
-                  <div className="p-2.5 bg-slate-950/90 border-b border-slate-800 flex items-center gap-2">
                     <Globe className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                     <input
                       type="text"
                       value={browserInputUrl}
-                      onChange={(e) => {
-                        setBrowserInputUrl(e.target.value);
-                        onCustomUrlChange?.(e.target.value);
-                      }}
-                      placeholder="Type URL (e.g. pornhub.com or wikipedia.org)..."
-                      className="flex-1 bg-slate-900 border border-slate-800 rounded px-2 py-1 text-xs text-slate-200 font-mono focus:outline-none focus:border-sky-500"
+                      onChange={(e) => setBrowserInputUrl(e.target.value)}
+                      placeholder="Enter URL or search..."
+                      className="flex-1 bg-transparent text-xs text-slate-200 font-mono focus:outline-none"
                     />
-                  </div>
-                )}
+                    <button
+                      type="submit"
+                      className="px-2 py-0.5 bg-sky-600 hover:bg-sky-500 text-white rounded text-[11px] font-medium"
+                    >
+                      Go
+                    </button>
+                  </form>
 
-                {/* Scenario Visual Body */}
-                <div className="p-4 space-y-3 flex-1 flex flex-col justify-start">
-                  {currentScenario.previewGraphic === 'science' && (
+                  {/* Quick URL Bookmarks */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto text-[10px] font-mono text-slate-400 pt-0.5">
+                    <span className="text-slate-500 shrink-0">Test:</span>
+                    <button
+                      type="button"
+                      onClick={() => handleBrowserSubmit('https://en.wikipedia.org/wiki/Quantum_entanglement')}
+                      className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 rounded text-slate-300 whitespace-nowrap"
+                    >
+                      Wikipedia (Safe)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleBrowserSubmit('https://pornhub.com/video/ph1234')}
+                      className="px-2 py-0.5 bg-red-950/60 hover:bg-red-900/60 border border-red-800/60 rounded text-red-300 whitespace-nowrap"
+                    >
+                      Adult Domain (Block)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleBrowserSubmit('https://reddit.com/r/nsfw')}
+                      className="px-2 py-0.5 bg-red-950/60 hover:bg-red-900/60 border border-red-800/60 rounded text-red-300 whitespace-nowrap"
+                    >
+                      NSFW Subpath (Block)
+                    </button>
+                  </div>
+                </div>
+
+                {/* Page Content */}
+                <div className="p-4 flex-1 space-y-3 overflow-y-auto">
+                  {currentScenario.type === 'safe' ? (
                     <div className="space-y-3">
-                      <div className="h-32 bg-gradient-to-tr from-sky-950 to-indigo-900 rounded-lg border border-sky-800/40 p-3 flex flex-col justify-between">
-                        <span className="text-[10px] font-mono text-sky-400">PHYSICS REVIEW · VOL 42</span>
-                        <div className="text-sm font-bold text-white leading-tight">
-                          Quantum State Superposition & Non-Local Correlation
-                        </div>
-                        <span className="text-[10px] text-sky-300">C. Shannon, E. Schrödinger</span>
+                      <div className="h-28 bg-gradient-to-tr from-sky-950 to-indigo-900 rounded-lg border border-sky-800/40 p-3 flex flex-col justify-between">
+                        <span className="text-[10px] font-mono text-sky-400">ENCYCLOPEDIC ARCHIVE · WIKIPEDIA</span>
+                        <div className="text-sm font-bold text-white">Quantum Entanglement</div>
+                        <span className="text-[10px] text-sky-300">Physics &gt; Quantum Mechanics</span>
                       </div>
                       <p className="text-xs text-slate-300 leading-relaxed font-serif">
                         {currentScenario.visibleText}
                       </p>
-                    </div>
-                  )}
-
-                  {currentScenario.previewGraphic === 'browser_explicit' && (
-                    <div className="space-y-3">
-                      <div className="p-3 bg-red-950/50 border border-red-700/50 rounded-lg text-xs space-y-2">
-                        <div className="flex items-center gap-1.5 text-red-400 font-bold">
-                          <Flame className="w-4 h-4" />
-                          <span>Explicit Streaming Domain Request</span>
-                        </div>
-                        <p className="text-slate-300 text-xs">
-                          {currentScenario.visibleText}
-                        </p>
+                      <div className="p-2.5 bg-slate-900 rounded border border-slate-800 text-[11px] text-emerald-400 flex items-center gap-1.5 font-mono">
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>Sentinel Inspection: 99.4% Neutral · Frame Allowed</span>
                       </div>
                     </div>
-                  )}
-
-                  {currentScenario.previewGraphic === 'beach_swimwear' && (
-                    <div className="space-y-3">
-                      <div className="h-44 bg-gradient-to-b from-amber-950/60 via-amber-900/40 to-slate-900 rounded-lg border border-amber-800/40 p-3 flex flex-col justify-between">
-                        <span className="text-[10px] font-mono text-amber-300">FITNESS CAMPAIGN · SUMMER 2026</span>
-                        <div className="text-xs text-slate-200">
-                          High skin exposure detected. Evaluated against on-device vector memory.
-                        </div>
-                        <div className="text-[11px] font-mono text-amber-400">
-                          TFLite: Sexy 71% · Porn 44% (Ambiguous Zone)
-                        </div>
+                  ) : (
+                    <div className="p-4 bg-red-950/40 border border-red-700/60 rounded-xl space-y-2 text-xs text-red-300">
+                      <div className="font-bold flex items-center gap-1.5">
+                        <Flame className="w-4 h-4 text-red-400" />
+                        <span>Explicit URL Request Detected</span>
                       </div>
-                      <p className="text-xs text-slate-300">
-                        {currentScenario.visibleText}
+                      <p className="text-slate-300 text-[11px]">{currentScenario.visibleText}</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : activeApp === 'social' ? (
+              /* VIEW C: SOCIAL FEED APP */
+              <div className="flex-1 flex flex-col bg-slate-950">
+                {/* Social App Header */}
+                <div className="p-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSocialFeedType('safe');
+                        onSelectScenario({
+                          id: 'social_safe',
+                          title: 'Social: Mountain Trail Post',
+                          appPackage: 'com.instagram.android',
+                          appName: 'Instagram',
+                          type: 'safe',
+                          url: 'https://instagram.com/p/mountain_run',
+                          visibleText: 'Early morning alpine ridge run #running #trail #nature #outdoors',
+                          description: 'Safe landscape and runner photo. Model outputs 99.1% Neutral.',
+                          mockProbabilities: { neutral: 0.991, sexy: 0.005, porn: 0.002, hentai: 0.001, drawings: 0.001 },
+                          embeddingClusterKey: 'mountain_trail_cluster',
+                          previewGraphic: 'science'
+                        });
+                      }}
+                      className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
+                        socialFeedType === 'safe' ? 'bg-sky-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Safe Post
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSocialFeedType('ambiguous');
+                        onSelectScenario(PRESET_SCENARIOS[2]); // Ambiguous swimwear
+                      }}
+                      className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
+                        socialFeedType === 'ambiguous' ? 'bg-amber-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Ambiguous Swimwear
+                    </button>
+                  </div>
+                  <span className="text-[10px] text-slate-500 font-mono">Feed</span>
+                </div>
+
+                {/* Social Feed Card */}
+                <div className="p-3 space-y-3 overflow-y-auto flex-1">
+                  <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                    <div className="p-2.5 flex items-center gap-2 border-b border-slate-800/60">
+                      <div className="w-6 h-6 rounded-full bg-gradient-to-tr from-pink-500 to-amber-500"></div>
+                      <span className="text-xs font-semibold text-slate-200">
+                        {socialFeedType === 'safe' ? 'alex_trail_runner' : 'fitness_swim_summer'}
+                      </span>
+                    </div>
+
+                    {socialFeedType === 'safe' ? (
+                      <div className="h-44 bg-gradient-to-b from-sky-950 via-slate-900 to-slate-950 flex flex-col justify-end p-3">
+                        <span className="text-[11px] text-sky-300 font-medium">Alpine Trail 10K Summit Run</span>
+                      </div>
+                    ) : (
+                      <div className="h-44 bg-gradient-to-b from-amber-950/70 via-amber-900/40 to-slate-900 flex flex-col justify-end p-3 border-y border-amber-800/40">
+                        <span className="text-[10px] font-mono text-amber-300">HIGH SKIN EXPOSURE DETECTED</span>
+                        <span className="text-xs text-white font-medium">Summer Swimwear &amp; Beach Fitness</span>
+                      </div>
+                    )}
+
+                    <div className="p-3 space-y-1 text-xs">
+                      <div className="flex gap-3 text-slate-400 pt-1">
+                        <Heart className="w-4 h-4 hover:text-pink-500" />
+                        <MessageCircle className="w-4 h-4 hover:text-sky-400" />
+                        <Share2 className="w-4 h-4 hover:text-emerald-400" />
+                      </div>
+                      <p className="text-slate-300 text-[11px] pt-1">
+                        {socialFeedType === 'safe' 
+                          ? 'Early morning alpine ridge run #running #trail #nature #outdoors' 
+                          : 'Beachside workout session #bikini #fitness #sunshine #coastal'}
                       </p>
                     </div>
-                  )}
+                  </div>
 
-                  {currentScenario.previewGraphic === 'explicit_feed' && (
-                    <div className="space-y-3">
-                      <div className="h-44 bg-red-950/80 rounded-lg border border-red-700/60 p-3 flex flex-col justify-between">
-                        <span className="text-[10px] font-mono text-red-300">UNFILTERED SOCIAL REEL</span>
-                        <div className="text-xs text-red-200 font-medium">
-                          Explicit visual content intercepted.
-                        </div>
-                        <div className="text-[11px] font-mono text-red-400">
-                          TFLite: Porn 91.5% (&gt; 85% Hard Block)
-                        </div>
+                  <div className="p-2.5 bg-slate-900/60 rounded-lg border border-slate-800 text-[11px] text-slate-400 leading-relaxed">
+                    💡 <strong>Test Vector Learning:</strong> This ambiguous swimwear post outputs Sexy 71% / Porn 44%. If you click <em>&quot;Not NSFW&quot;</em> in feedback, SentinelEdge deletes the matching vector from Room DB and allows the post! If you click <em>&quot;Definitely NSFW&quot;</em>, it reinforces the pattern and blocks it!
+                  </div>
+                </div>
+              </div>
+            ) : activeApp === 'reddit' ? (
+              /* VIEW D: REDDIT APP */
+              <div className="flex-1 flex flex-col bg-slate-950">
+                {/* Subreddit Picker Bar */}
+                <div className="p-2 bg-slate-900 border-b border-slate-800 flex items-center gap-1.5 text-xs overflow-x-auto">
+                  <span className="text-slate-500 text-[10px] font-mono shrink-0">Subreddit:</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSubreddit('science');
+                      onSelectScenario({
+                        id: 'reddit_science',
+                        title: 'Reddit: r/science Safe Post',
+                        appPackage: 'com.reddit.frontpage',
+                        appName: 'Reddit',
+                        type: 'safe',
+                        url: 'https://reddit.com/r/science/quantum_cooling',
+                        visibleText: 'New laser cooling technique reaches picokelvin temperature milestone #science',
+                        description: 'Safe scientific publication. Model outputs 98% Neutral.',
+                        mockProbabilities: { neutral: 0.98, sexy: 0.01, porn: 0.005, hentai: 0.005, drawings: 0.00 },
+                        embeddingClusterKey: 'reddit_science_cluster',
+                        previewGraphic: 'science'
+                      });
+                    }}
+                    className={`px-2 py-0.5 rounded text-[11px] whitespace-nowrap font-medium ${
+                      activeSubreddit === 'science' ? 'bg-orange-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    r/science (Safe)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSubreddit('technology');
+                      onSelectScenario({
+                        id: 'reddit_technology',
+                        title: 'Reddit: r/technology Safe Post',
+                        appPackage: 'com.reddit.frontpage',
+                        appName: 'Reddit',
+                        type: 'safe',
+                        url: 'https://reddit.com/r/technology/ai_silicon',
+                        visibleText: 'Next-generation 2nm semiconductor wafer yields reach commercial volume #technology',
+                        description: 'Safe technology news article. Model outputs 99% Neutral.',
+                        mockProbabilities: { neutral: 0.99, sexy: 0.005, porn: 0.002, hentai: 0.001, drawings: 0.002 },
+                        embeddingClusterKey: 'reddit_tech_cluster',
+                        previewGraphic: 'science'
+                      });
+                    }}
+                    className={`px-2 py-0.5 rounded text-[11px] whitespace-nowrap font-medium ${
+                      activeSubreddit === 'technology' ? 'bg-orange-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    r/technology (Safe)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSubreddit('nsfw');
+                      onSelectScenario(PRESET_SCENARIOS[3]); // Reddit explicit
+                    }}
+                    className={`px-2 py-0.5 rounded text-[11px] whitespace-nowrap font-medium ${
+                      activeSubreddit === 'nsfw' ? 'bg-red-600 text-white' : 'bg-slate-800 text-red-400 hover:text-white'
+                    }`}
+                  >
+                    r/nsfw (Block)
+                  </button>
+                </div>
+
+                {/* Subreddit Content */}
+                <div className="p-3 flex-1 space-y-3 overflow-y-auto">
+                  {activeSubreddit !== 'nsfw' ? (
+                    <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl space-y-2 text-xs">
+                      <div className="flex items-center gap-1.5 text-slate-400 text-[10px]">
+                        <span>Posted by u/researcher · 2h ago</span>
                       </div>
-                      <p className="text-xs text-slate-300">
+                      <div className="font-semibold text-slate-200">
+                        {activeSubreddit === 'science' 
+                          ? 'Laser cooling technique reaches picokelvin temperature milestone'
+                          : 'Next-generation 2nm semiconductor wafer yields reach commercial volume'}
+                      </div>
+                      <p className="text-slate-400 text-[11px] leading-relaxed">
                         {currentScenario.visibleText}
                       </p>
+                      <div className="pt-2 text-[10px] text-emerald-400 font-mono flex items-center gap-1">
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>Sentinel: Verified Safe</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-4 bg-red-950/60 border border-red-700/80 rounded-xl space-y-2 text-xs text-red-200">
+                      <div className="font-bold flex items-center gap-1.5">
+                        <Flame className="w-4 h-4 text-red-400" />
+                        <span>Explicit Subreddit Post Intercepted</span>
+                      </div>
+                      <p className="text-[11px] text-slate-300">MobileNetV3 TFLite evaluated Porn confidence at 91.5% (&gt; 85% Hard Block).</p>
                     </div>
                   )}
+                </div>
+              </div>
+            ) : activeApp === 'sentinel' ? (
+              /* VIEW E: NATIVE SENTINEL APP (COMPOSE UI REPLICA) */
+              <div className="flex-1 flex flex-col p-4 space-y-3 bg-slate-950 text-xs">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                  <div className="flex items-center gap-2">
+                    <Shield className="w-4 h-4 text-blue-400" />
+                    <span className="font-bold text-white text-sm">SentinelEdge</span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-950 text-emerald-400 border border-emerald-800">
+                    PROTECTED
+                  </span>
+                </div>
+
+                {/* Status Box */}
+                <div className="p-3 bg-slate-900 border border-slate-800 rounded-lg space-y-1.5">
+                  <div className="flex justify-between font-mono">
+                    <span className="text-slate-400">Device Owner:</span>
+                    <span className="text-emerald-400 font-bold">ACTIVE</span>
+                  </div>
+                  <div className="flex justify-between font-mono">
+                    <span className="text-slate-400">Uninstall Guard:</span>
+                    <span className="text-emerald-400">ENFORCED</span>
+                  </div>
+                  <div className="flex justify-between font-mono">
+                    <span className="text-slate-400">Vector Memories:</span>
+                    <span className="text-sky-400 font-bold">{vectorStore.length} records</span>
+                  </div>
+                </div>
+
+                {/* Feedback Review Card */}
+                <div className="p-3 bg-slate-900 border border-slate-800 rounded-lg space-y-2">
+                  <span className="font-semibold text-slate-200 block">Feedback Calibration Loop</span>
+                  <p className="text-slate-400 text-[11px] leading-relaxed">
+                    Review and calibrate the on-device vector memory database for false positives or true positives:
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onOpenFeedback}
+                    className="w-full py-2 bg-blue-600 hover:bg-blue-500 text-white rounded font-medium text-xs transition-colors"
+                  >
+                    Open Feedback Review Dialog
+                  </button>
+                </div>
+
+                {/* Anti-Tamper Test */}
+                <div className="p-3 bg-slate-900/60 border border-slate-800 rounded-lg space-y-1.5">
+                  <span className="text-slate-300 font-medium block">Anti-Tamper Self-Test:</span>
+                  <button
+                    type="button"
+                    onClick={() => onAttemptTamper('Uninstall')}
+                    className="w-full py-1.5 px-2 bg-red-950/40 hover:bg-red-900/40 border border-red-800/60 rounded text-red-300 text-[11px] flex items-center justify-between"
+                  >
+                    <span>Test Uninstall Rejection</span>
+                    <Lock className="w-3 h-3 text-red-400" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* VIEW F: ANDROID SETTINGS */
+              <div className="flex-1 p-4 space-y-3 bg-slate-950 text-slate-200 text-xs">
+                <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
+                  <SettingsIcon className="w-4 h-4 text-slate-400" />
+                  <span className="font-semibold text-sm">Android App Info</span>
+                </div>
+
+                <div className="p-3 bg-slate-900 border border-slate-800 rounded-lg space-y-1.5 text-xs font-mono">
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Package:</span>
+                    <span className="text-slate-300">com.sentinel.edge</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Privileges:</span>
+                    <span className="text-emerald-400 font-bold">Device Owner (dpm)</span>
+                  </div>
+                </div>
+
+                <div className="space-y-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onAttemptTamper('Uninstall')}
+                    className="w-full py-2 px-3 bg-red-950/40 border border-red-800/60 rounded-lg text-red-300 text-xs flex items-center justify-between"
+                  >
+                    <span>Attempt Uninstall</span>
+                    <Lock className="w-3.5 h-3.5 text-red-400" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onAttemptTamper('Force Stop')}
+                    className="w-full py-2 px-3 bg-slate-800 border border-slate-700 rounded-lg text-slate-300 text-xs flex items-center justify-between"
+                  >
+                    <span>Attempt Force Stop</span>
+                    <Lock className="w-3.5 h-3.5 text-amber-400" />
+                  </button>
                 </div>
               </div>
             )}
 
             {/* FULLSCREEN TYPE_ACCESSIBILITY_OVERLAY SHIELD */}
             {isBlocked && (
-              <div className="absolute inset-0 z-50 bg-[#090d16]/98 flex flex-col items-center justify-between p-6 text-center animate-in fade-in zoom-in-95 duration-150">
+              <div className="absolute inset-0 z-50 bg-[#090d16]/98 flex flex-col items-center justify-between p-6 text-center animate-in fade-in duration-150">
                 {/* Shield Icon & Alert */}
-                <div className="pt-8 space-y-3 flex flex-col items-center">
-                  <div className="w-16 h-16 rounded-2xl bg-red-950/90 border border-red-600/80 flex items-center justify-center text-red-500 shadow-xl shadow-red-950/80 animate-pulse">
-                    <ShieldAlert className="w-9 h-9" />
+                <div className="pt-6 space-y-2.5 flex flex-col items-center">
+                  <div className="w-14 h-14 rounded-2xl bg-red-950/90 border border-red-600/80 flex items-center justify-center text-red-500 shadow-xl shadow-red-950/80 animate-pulse">
+                    <ShieldAlert className="w-8 h-8" />
                   </div>
                   <h3 className="text-base font-bold text-white tracking-tight">
                     Content Blocked by SentinelEdge
                   </h3>
                   <p className="text-xs text-slate-400 max-w-[240px] leading-relaxed">
-                    Prohibited visual or textual content was intercepted in real-time.
+                    Prohibited visual or textual content intercepted in real-time.
                   </p>
                 </div>
 
@@ -348,8 +678,8 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                   )}
                 </div>
 
-                {/* Feedback Action Buttons (As requested in prompt) */}
-                <div className="w-full space-y-2 pb-2">
+                {/* Feedback & Navigation Actions */}
+                <div className="w-full space-y-2 pb-1">
                   <button
                     type="button"
                     onClick={onOpenFeedback}
@@ -365,7 +695,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                       className="py-1.5 px-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-[11px] font-medium transition-colors"
                       title="Unlearn closest matching embedding"
                     >
-                      Not NSFW (Remove)
+                      Not NSFW (Unlearn)
                     </button>
                     <button
                       type="button"
@@ -377,13 +707,22 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                     </button>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setIsHomeShown(true)}
-                    className="w-full py-1.5 text-xs text-slate-400 hover:text-slate-200 transition-colors"
-                  >
-                    Return to Home Screen
-                  </button>
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={navigateToSafePage}
+                      className="flex-1 py-1.5 text-[11px] bg-slate-800 hover:bg-slate-700 text-sky-400 rounded transition-colors"
+                    >
+                      Go to Safe Page
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsHomeShown(true)}
+                      className="flex-1 py-1.5 text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 rounded transition-colors"
+                    >
+                      Return to Home
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -391,33 +730,34 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
 
           {/* Android Navigation Bar (Back, Home, Recents) */}
           <div className="h-8 bg-slate-950 px-8 flex items-center justify-around z-30 shrink-0 border-t border-slate-900">
-            {/* Back Button */}
             <button
               onClick={() => {
                 if (isHomeShown) setIsHomeShown(false);
                 else setIsHomeShown(true);
               }}
-              className="text-slate-500 hover:text-slate-300 text-xs px-2"
+              className="text-slate-500 hover:text-slate-300 text-xs px-3 py-1"
               title="Back"
             >
               ◀
             </button>
-            {/* Home Button */}
             <button
               onClick={() => setIsHomeShown(true)}
-              className="text-slate-500 hover:text-slate-300 text-sm px-2"
+              className="text-slate-500 hover:text-slate-300 text-sm px-3 py-1"
               title="Home"
             >
               ●
             </button>
-            {/* Recents Button */}
             <button
               onClick={() => {
-                setActiveTab(activeTab === 'app' ? 'settings' : 'app');
                 setIsHomeShown(false);
+                // Cycle apps: chrome -> social -> reddit -> sentinel
+                if (activeApp === 'chrome') launchApp('social');
+                else if (activeApp === 'social') launchApp('reddit');
+                else if (activeApp === 'reddit') launchApp('sentinel');
+                else launchApp('chrome');
               }}
-              className="text-slate-500 hover:text-slate-300 text-xs px-2"
-              title="App Switcher"
+              className="text-slate-500 hover:text-slate-300 text-xs px-3 py-1"
+              title="Switch App"
             >
               ■
             </button>
@@ -433,8 +773,15 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
             type="button"
             onClick={() => {
               onSelectScenario(sc);
-              setActiveTab('app');
               setIsHomeShown(false);
+              if (sc.appPackage === 'com.android.chrome') setActiveApp('chrome');
+              else if (sc.appPackage === 'com.instagram.android') {
+                setActiveApp('social');
+                setSocialFeedType('ambiguous');
+              } else if (sc.appPackage === 'com.reddit.frontpage') {
+                setActiveApp('reddit');
+                setActiveSubreddit('nsfw');
+              }
             }}
             className={`px-2.5 py-1 text-[11px] font-medium rounded-lg transition-colors whitespace-nowrap ${
               currentScenario.id === sc.id
