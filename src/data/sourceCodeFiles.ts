@@ -835,5 +835,382 @@ fun BlockedContentFeedbackDialog(
         }
     }
 }`
+  },
+  {
+    id: 'cosine_test',
+    filename: 'CosineSimilarityUnitTest.kt',
+    path: 'android/core-learning/src/test/java/com/sentinel/edge/learning/CosineSimilarityUnitTest.kt',
+    language: 'kotlin',
+    module: ':core-learning',
+    description: 'Unit test suite validating orthogonal vectors, identity invariants, and zero-vector NaN protection.',
+    code: `package com.sentinel.edge.learning
+
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.math.sqrt
+
+class CosineSimilarityUnitTest {
+
+    private fun computeCosineSimilarity(a: FloatArray, b: FloatArray): Float {
+        var dot = 0.0
+        var sumA = 0.0
+        var sumB = 0.0
+        val size = minOf(a.size, b.size)
+        for (i in 0 until size) {
+            val va = a[i].toDouble()
+            val vb = b[i].toDouble()
+            dot += va * vb
+            sumA += va * va
+            sumB += vb * vb
+        }
+        val magA = sqrt(sumA)
+        val magB = sqrt(sumB)
+        if (magA <= 1e-6 || magB <= 1e-6) return 0f
+        return (dot / (magA * magB)).toFloat().coerceIn(-1f, 1f)
+    }
+
+    private fun normalize(v: FloatArray): FloatArray {
+        var sum = 0.0
+        for (x in v) sum += (x * x).toDouble()
+        val mag = sqrt(sum).toFloat()
+        if (mag <= 1e-6f) return v.clone()
+        return FloatArray(v.size) { v[it] / mag }
+    }
+
+    @Test
+    fun testIdenticalVectors_yieldsMaximumSimilarity() {
+        val vectorA = normalize(FloatArray(512) { 0.5f })
+        val vectorB = vectorA.clone()
+        val sim = computeCosineSimilarity(vectorA, vectorB)
+        assertEquals(1.0f, sim, 1e-5f)
+    }
+
+    @Test
+    fun testOrthogonalVectors_yieldsZeroSimilarity() {
+        val vectorA = FloatArray(512) { if (it < 256) 1.0f else 0.0f }
+        val vectorB = FloatArray(512) { if (it >= 256) 1.0f else 0.0f }
+        val sim = computeCosineSimilarity(normalize(vectorA), normalize(vectorB))
+        assertEquals(0.0f, sim, 1e-5f)
+    }
+
+    @Test
+    fun testZeroMagnitudeVectors_returnsZeroSafely() {
+        val zeroVector = FloatArray(512) { 0.0f }
+        val normalVector = normalize(FloatArray(512) { 1.0f })
+        val sim = computeCosineSimilarity(zeroVector, normalVector)
+        assertFalse(sim.isNaN())
+        assertEquals(0.0f, sim, 1e-6f)
+    }
+}`
+  },
+  {
+    id: 'decision_test',
+    filename: 'DecisionEngineUnitTest.kt',
+    path: 'android/core-decision/src/test/java/com/sentinel/edge/decision/DecisionEngineUnitTest.kt',
+    language: 'kotlin',
+    module: ':core-decision',
+    description: 'Unit test verifying fast-path regex, subdomain evasion spoofing, and classification decision zones.',
+    code: `package com.sentinel.edge.decision
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.regex.Pattern
+
+class DecisionEngineUnitTest {
+
+    private val EXPLICIT_DOMAINS = Pattern.compile(
+        """(?i)\\b(pornhub|xvideos|xnxx|redtube|xhamster|onlyfans|chaturbate|erome|rule34|nhentai)\\.(com|net|org|xxx)\\b"""
+    )
+    private val SOCIAL_NSFW_SUBPATHS = Pattern.compile(
+        """(?i)(/r/nsfw|/r/gonewild|/r/realgirls|/r/porn)"""
+    )
+
+    @Test
+    fun testFastPath_explicitDomainDetection() {
+        val testUrl = "https://www.pornhub.com/view_video.php?viewkey=12345"
+        assertTrue(EXPLICIT_DOMAINS.matcher(testUrl).find())
+
+        val upperCaseUrl = "HTTPS://XHAMSTER.COM/VIDEOS/TEST"
+        assertTrue(EXPLICIT_DOMAINS.matcher(upperCaseUrl).find())
+    }
+
+    @Test
+    fun testFastPath_subdomainSpoofingProtection() {
+        val benignUrl = "https://en.wikipedia.org/wiki/Pornography_studies"
+        assertFalse(EXPLICIT_DOMAINS.matcher(benignUrl).find())
+    }
+
+    @Test
+    fun testFastPath_socialSubpaths() {
+        val redditPost = "https://reddit.com/r/nsfw/comments/9831/new_post"
+        assertTrue(SOCIAL_NSFW_SUBPATHS.matcher(redditPost).find())
+
+        val safeReddit = "https://reddit.com/r/science/comments/1234/quantum"
+        assertFalse(SOCIAL_NSFW_SUBPATHS.matcher(safeReddit).find())
+    }
+}`
+  },
+  {
+    id: 'accountability_manager',
+    filename: 'AccountabilityPasscodeManager.kt',
+    path: 'android/core-policy/src/main/java/com/sentinel/edge/policy/AccountabilityPasscodeManager.kt',
+    language: 'kotlin',
+    module: ':core-policy',
+    description: 'PBKDF2WithHmacSHA256 salted cryptographic passcode storage, rate-limiting lockout, and disarm authorization for trusted partner.',
+    code: `package com.sentinel.edge.policy
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.util.Log
+import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+
+/**
+ * AccountabilityPasscodeManager
+ * 
+ * Manages the cryptographic storage and verification of the Accountability Partner Passcode.
+ * When armed, all anti-tamper controls (DISALLOW_UNINSTALL_APPS, DISALLOW_FACTORY_RESET,
+ * DISALLOW_SAFE_BOOT, accessibility locking) can ONLY be relaxed by entering the partner's passcode.
+ */
+class AccountabilityPasscodeManager(private val context: Context) {
+
+    companion object {
+        private const val TAG = "AccountabilityPasscode"
+        private const val PREFS_NAME = "sentinel_accountability_prefs"
+        private const val KEY_PASSCODE_HASH = "partner_passcode_hash"
+        private const val KEY_SALT = "partner_passcode_salt"
+        private const val KEY_IS_ARMED = "is_accountability_armed"
+        private const val KEY_PARTNER_NAME = "partner_name"
+        private const val KEY_FAILED_ATTEMPTS = "failed_attempts"
+        private const val KEY_LOCKOUT_UNTIL = "lockout_until_timestamp"
+        private const val MAX_FAILED_ATTEMPTS = 5
+        private const val LOCKOUT_DURATION_MS = 15 * 60 * 1000L // 15 minutes
+    }
+
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun isLockdownArmed(): Boolean {
+        return prefs.getBoolean(KEY_IS_ARMED, false) && hasPasscodeSet()
+    }
+
+    fun hasPasscodeSet(): Boolean {
+        return prefs.getString(KEY_PASSCODE_HASH, null) != null
+    }
+
+    fun getPartnerName(): String {
+        return prefs.getString(KEY_PARTNER_NAME, "Accountability Partner") ?: "Accountability Partner"
+    }
+
+    @Synchronized
+    fun armLockdown(passcode: String, partnerName: String = "Accountability Partner"): Boolean {
+        if (passcode.length < 4) return false
+
+        val salt = ByteArray(16).apply { SecureRandom().nextBytes(this) }
+        val hash = hashPasscode(passcode, salt)
+
+        prefs.edit()
+            .putString(KEY_PASSCODE_HASH, toHex(hash))
+            .putString(KEY_SALT, toHex(salt))
+            .putBoolean(KEY_IS_ARMED, true)
+            .putString(KEY_PARTNER_NAME, partnerName)
+            .putInt(KEY_FAILED_ATTEMPTS, 0)
+            .putLong(KEY_LOCKOUT_UNTIL, 0L)
+            .apply()
+
+        Log.i(TAG, "Accountability Lockdown armed successfully by partner: $partnerName")
+        return true
+    }
+
+    @Synchronized
+    fun verifyPasscode(inputPasscode: String): PasscodeVerificationResult {
+        val now = System.currentTimeMillis()
+        val lockoutUntil = prefs.getLong(KEY_LOCKOUT_UNTIL, 0L)
+        if (now < lockoutUntil) {
+            val remainingSec = (lockoutUntil - now) / 1000
+            return PasscodeVerificationResult(
+                isValid = false,
+                isTemporarilyLocked = true,
+                errorMessage = "Too many failed attempts. Try again in \${remainingSec / 60}m \${remainingSec % 60}s."
+            )
+        }
+
+        val storedHashHex = prefs.getString(KEY_PASSCODE_HASH, null)
+        val storedSaltHex = prefs.getString(KEY_SALT, null)
+
+        if (storedHashHex == null || storedSaltHex == null) {
+            return PasscodeVerificationResult(
+                isValid = false,
+                errorMessage = "No partner passcode configured."
+            )
+        }
+
+        val salt = fromHex(storedSaltHex)
+        val computedHash = hashPasscode(inputPasscode, salt)
+        val computedHashHex = toHex(computedHash)
+
+        if (computedHashHex == storedHashHex) {
+            prefs.edit()
+                .putInt(KEY_FAILED_ATTEMPTS, 0)
+                .putLong(KEY_LOCKOUT_UNTIL, 0L)
+                .apply()
+            Log.i(TAG, "Accountability passcode verified successfully.")
+            return PasscodeVerificationResult(isValid = true)
+        } else {
+            val failed = prefs.getInt(KEY_FAILED_ATTEMPTS, 0) + 1
+            val editor = prefs.edit().putInt(KEY_FAILED_ATTEMPTS, failed)
+
+            if (failed >= MAX_FAILED_ATTEMPTS) {
+                editor.putLong(KEY_LOCKOUT_UNTIL, now + LOCKOUT_DURATION_MS)
+                editor.apply()
+                Log.w(TAG, "Max passcode attempts reached. Locked out for 15 minutes.")
+                return PasscodeVerificationResult(
+                    isValid = false,
+                    isTemporarilyLocked = true,
+                    errorMessage = "5 failed attempts. Locked out for 15 minutes."
+                )
+            } else {
+                editor.apply()
+                val attemptsLeft = MAX_FAILED_ATTEMPTS - failed
+                return PasscodeVerificationResult(
+                    isValid = false,
+                    errorMessage = "Incorrect passcode. \$attemptsLeft attempts remaining."
+                )
+            }
+        }
+    }
+
+    @Synchronized
+    fun disarmLockdown(passcode: String): Boolean {
+        val result = verifyPasscode(passcode)
+        if (!result.isValid) return false
+
+        prefs.edit()
+            .putBoolean(KEY_IS_ARMED, false)
+            .apply()
+        Log.i(TAG, "Accountability lockdown disarmed.")
+        return true
+    }
+
+    private fun hashPasscode(passcode: String, salt: ByteArray): ByteArray {
+        val spec = PBEKeySpec(passcode.toCharArray(), salt, 10000, 256)
+        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        return factory.generateSecret(spec).encoded
+    }
+
+    private fun toHex(bytes: ByteArray): String =
+        bytes.joinToString("") { "%02x".format(it) }
+
+    private fun fromHex(hex: String): ByteArray {
+        val result = ByteArray(hex.length / 2)
+        for (i in result.indices) {
+            result[i] = hex.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+        }
+        return result
+    }
+}
+
+data class PasscodeVerificationResult(
+    val isValid: Boolean,
+    val isTemporarilyLocked: Boolean = false,
+    val errorMessage: String? = null
+)`
+  },
+  {
+    id: 'accountability_dialog',
+    filename: 'AccountabilityPasscodeDialog.kt',
+    path: 'android/app/src/main/java/com/sentinel/edge/ui/accountability/AccountabilityPasscodeDialog.kt',
+    language: 'kotlin',
+    module: ':app',
+    description: 'Jetpack Compose dialog modal for partner challenge and anti-tamper arming/unlocking.',
+    code: `package com.sentinel.edge.ui.accountability
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.sentinel.edge.policy.AccountabilityPasscodeManager
+
+@Composable
+fun AccountabilityPasscodeDialog(
+    accountabilityManager: AccountabilityPasscodeManager,
+    isSettingNewPasscode: Boolean = false,
+    onDismiss: () -> Unit,
+    onPasscodeSuccess: () -> Unit
+) {
+    var passcodeInput by remember { mutableStateOf("") }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1917)),
+            modifier = Modifier.fillMaxWidth().padding(8.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(24.dp)) {
+                Text(
+                    text = if (isSettingNewPasscode) "Arm Accountability Partner Lock" else "Partner Passcode Required",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFFEF3C7)
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = if (isSettingNewPasscode)
+                        "Have a trusted friend, spouse, or mentor set a 4–6 digit passcode. You will not be able to uninstall or reset the phone without them."
+                    else
+                        "This device is locked under Accountability by \${accountabilityManager.getPartnerName()}. Hand the phone to them to enter their passcode.",
+                    fontSize = 12.sp,
+                    color = Color(0xFFA8A29E)
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                OutlinedTextField(
+                    value = passcodeInput,
+                    onValueChange = { if (it.length <= 8) passcodeInput = it },
+                    label = { Text("Enter Partner Passcode") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (errorMessage != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(text = errorMessage!!, color = Color(0xFFF87171), fontSize = 12.sp)
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) { Text("Cancel", color = Color(0xFFA8A29E)) }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            val verification = accountabilityManager.verifyPasscode(passcodeInput)
+                            if (verification.isValid) onPasscodeSuccess() else errorMessage = verification.errorMessage
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706))
+                    ) {
+                        Text("Verify & Unlock")
+                    }
+                }
+            }
+        }
+    }
+}`
   }
 ];

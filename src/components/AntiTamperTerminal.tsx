@@ -8,6 +8,7 @@ import {
   Play,
   Lock,
   Unlock,
+  KeyRound,
   AlertTriangle,
   Info
 } from 'lucide-react';
@@ -18,13 +19,15 @@ interface AntiTamperTerminalProps {
   onTogglePolicy: (key: keyof PolicyState) => void;
   onEnforceAll: () => void;
   onResetPolicies: () => void;
+  onOpenAccountabilityModal?: () => void;
 }
 
 export const AntiTamperTerminal: React.FC<AntiTamperTerminalProps> = ({
   policyState,
   onTogglePolicy,
   onEnforceAll,
-  onResetPolicies
+  onResetPolicies,
+  onOpenAccountabilityModal
 }) => {
   const [terminalHistory, setTerminalHistory] = useState<string[]>([
     '$ adb devices',
@@ -99,33 +102,45 @@ export const AntiTamperTerminal: React.FC<AntiTamperTerminalProps> = ({
     <div className="space-y-4">
       {/* Policy State Toggles */}
       <div className="p-4 bg-slate-900/80 border border-slate-800 rounded-xl space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-800 pb-3">
           <div>
             <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-emerald-400" />
-              <span>OS-Level Anti-Tamper Policy Guard</span>
+              <ShieldCheck className="w-5 h-5 text-amber-400" />
+              <span>OS-Level Anti-Tamper &amp; Partner Lockout</span>
             </h3>
-            <p className="text-xs text-slate-400">
-              Configured via <code className="text-slate-300 font-mono">DevicePolicyManager</code> and <code className="text-slate-300 font-mono">UserManager</code>
+            <p className="text-xs text-stone-400">
+              Enforced via <code className="text-stone-300 font-mono">DevicePolicyManager</code>, <code className="text-stone-300 font-mono">UserManager</code>, and Partner Passcode
             </p>
           </div>
 
           <div className="flex items-center gap-2">
+            {policyState.isAccountabilityArmed ? (
+              <button
+                type="button"
+                onClick={onOpenAccountabilityModal}
+                className="px-3 py-1.5 text-xs font-medium text-amber-200 bg-amber-950/60 hover:bg-amber-900/60 border border-amber-700/60 rounded-lg flex items-center gap-1.5 transition-colors"
+              >
+                <Lock className="w-3.5 h-3.5 text-amber-400" />
+                <span>Partner Lock: {policyState.partnerName}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenAccountabilityModal}
+                className="px-3 py-1.5 text-xs font-medium text-white bg-amber-700 hover:bg-amber-600 rounded-lg flex items-center gap-1.5 transition-colors"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>Arm Partner Lock</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onEnforceAll}
-              className="px-3 py-1.5 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg flex items-center gap-1.5 transition-colors"
+              className="px-3 py-1.5 text-xs font-medium text-white bg-stone-800 hover:bg-stone-700 rounded-lg flex items-center gap-1.5 transition-colors"
             >
               <Lock className="w-3.5 h-3.5" />
               <span>Lockdown All</span>
-            </button>
-            <button
-              type="button"
-              onClick={onResetPolicies}
-              className="px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 rounded-lg flex items-center gap-1.5 transition-colors"
-            >
-              <Unlock className="w-3.5 h-3.5" />
-              <span>Relax</span>
             </button>
           </div>
         </div>

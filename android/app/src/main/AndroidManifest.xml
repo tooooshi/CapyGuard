@@ -44,12 +44,13 @@
             </intent-filter>
         </activity>
 
-        <!-- Device Administrator & Anti-Tamper Receiver -->
+        <!-- Device Administrator & Anti-Tamper Receiver (Direct Boot Aware) -->
         <receiver
             android:name=".policy.SentinelDeviceAdminReceiver"
             android:description="@string/device_admin_description"
             android:label="@string/device_admin_label"
             android:permission="android.permission.BIND_DEVICE_ADMIN"
+            android:directBootAware="true"
             android:exported="true">
             <meta-data
                 android:name="android.app.device_admin"
@@ -58,15 +59,17 @@
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
                 <action android:name="android.app.action.PROFILE_PROVISIONING_COMPLETE" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
 
-        <!-- Accessibility Service for Real-Time Screen Capture & Fast-Path URL/Text Inspection -->
+        <!-- Accessibility Service for Real-Time Screen Capture (Direct Boot Aware) -->
         <service
             android:name=".interceptor.SentinelAccessibilityService"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
             android:label="@string/accessibility_service_name"
             android:description="@string/accessibility_service_desc"
+            android:directBootAware="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />

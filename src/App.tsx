@@ -19,7 +19,8 @@ import {
   EvaluationResult,
   LastBlockedContext,
   PolicyState,
-  StoredEmbedding
+  StoredEmbedding,
+  TamperAuditLog
 } from './types/sentinel';
 import {
   PRESET_SCENARIOS,
@@ -37,11 +38,13 @@ import { VectorMemoryBank } from './components/VectorMemoryBank';
 import { AntiTamperTerminal } from './components/AntiTamperTerminal';
 import { CodeExplorer } from './components/CodeExplorer';
 import { PhoneTestingGuide } from './components/PhoneTestingGuide';
+import { TestingOptimizationLab } from './components/TestingOptimizationLab';
 import { FeedbackModal } from './components/FeedbackModal';
+import { AccountabilityLockoutModal } from './components/AccountabilityLockoutModal';
 
 export default function App() {
   // Navigation tabs
-  const [activeView, setActiveView] = useState<'simulator' | 'phone_test' | 'memory' | 'terminal' | 'code'>('simulator');
+  const [activeView, setActiveView] = useState<'simulator' | 'phone_test' | 'lab' | 'memory' | 'terminal' | 'code'>('simulator');
 
   // Simulation scenario state
   const [currentScenario, setCurrentScenario] = useState<TestScenario>(PRESET_SCENARIOS[2]); // Ambiguous swimwear by default
@@ -50,6 +53,32 @@ export default function App() {
   // Active on-device vector memory store (Module 4)
   const [vectorStore, setVectorStore] = useState<StoredEmbedding[]>(INITIAL_VECTOR_STORE);
 
+  // Accountability Partner Passcode Lockout State
+  const [partnerPasscode, setPartnerPasscode] = useState('2026');
+  const [partnerName, setPartnerName] = useState('Sarah (Mentor)');
+  const [isAccountabilityArmed, setIsAccountabilityArmed] = useState(true);
+  const [isAccountabilityModalOpen, setIsAccountabilityModalOpen] = useState(false);
+  const [auditLogs, setAuditLogs] = useState<TamperAuditLog[]>([
+    {
+      timestamp: Date.now() - 7200000,
+      action: 'LOCKDOWN_ARMED',
+      success: true,
+      details: 'Accountability lockdown armed by Sarah (Mentor). Salted PBKDF2 hash stored.'
+    },
+    {
+      timestamp: Date.now() - 3600000,
+      action: 'POLICY_ENFORCEMENT',
+      success: true,
+      details: 'DPM applied DISALLOW_UNINSTALL_APPS & DISALLOW_FACTORY_RESET restrictions.'
+    },
+    {
+      timestamp: Date.now() - 1200000,
+      action: 'TAMPER_UNINSTALL_PREVENTED',
+      success: false,
+      details: 'Package manager blocked removal attempt from settings shell.'
+    }
+  ]);
+
   // OS Policy state (Module 1)
   const [policyState, setPolicyState] = useState<PolicyState>({
     isDeviceOwner: true,
@@ -57,7 +86,9 @@ export default function App() {
     isUninstallBlocked: true,
     isFactoryResetBlocked: true,
     isSafeBootBlocked: true,
-    isAccessibilityLocked: true
+    isAccessibilityLocked: true,
+    isAccountabilityArmed: true,
+    partnerName: 'Sarah (Mentor)'
   });
 
   // Last blocked context for the user feedback loop
@@ -150,11 +181,85 @@ export default function App() {
     showToast(`Reinforced: Ingested vector #${newId} into on-device Room Vector Store.`);
   };
 
+  // Accountability Partner Handlers
+  const handleArmLockdown = (newPasscode: string, newPartnerName: string) => {
+    setPartnerPasscode(newPasscode);
+    setPartnerName(newPartnerName);
+    setIsAccountabilityArmed(true);
+    setPolicyState(prev => ({
+      ...prev,
+      isUninstallBlocked: true,
+      isFactoryResetBlocked: true,
+      isSafeBootBlocked: true,
+      isAccessibilityLocked: true,
+      isAccountabilityArmed: true,
+      partnerName: newPartnerName
+    }));
+    setAuditLogs(prev => [
+      {
+        timestamp: Date.now(),
+        action: 'LOCKDOWN_ARMED',
+        success: true,
+        details: `Accountability lockdown armed by ${newPartnerName}. System reset & uninstallation locked.`
+      },
+      ...prev
+    ]);
+    showToast(`Accountability Lock Armed by ${newPartnerName}. Passcode required to relax rules.`);
+  };
+
+  const handleDisarmLockdown = (inputPasscode: string): boolean => {
+    if (inputPasscode === partnerPasscode) {
+      setIsAccountabilityArmed(false);
+      setPolicyState(prev => ({
+        ...prev,
+        isAccountabilityArmed: false
+      }));
+      setAuditLogs(prev => [
+        {
+          timestamp: Date.now(),
+          action: 'LOCKDOWN_DISARMED',
+          success: true,
+          details: `Accountability lockdown disarmed using valid partner passcode (${partnerName}).`
+        },
+        ...prev
+      ]);
+      showToast('Partner passcode verified! Anti-tamper restrictions disarmed.');
+      return true;
+    } else {
+      setAuditLogs(prev => [
+        {
+          timestamp: Date.now(),
+          action: 'FAILED_PASSCODE_ATTEMPT',
+          success: false,
+          details: 'Incorrect passcode entered during policy unlock attempt.'
+        },
+        ...prev
+      ]);
+      showToast('Incorrect passcode! Attempt logged to audit trail.');
+      return false;
+    }
+  };
+
   // Anti-Tamper Tamper Attempt Trigger from Simulator
   const handleAttemptTamper = (actionName: string) => {
+    if (isAccountabilityArmed) {
+      setAuditLogs(prev => [
+        {
+          timestamp: Date.now(),
+          action: `TAMPER_${actionName.toUpperCase().replace(/\s+/g, '_')}`,
+          success: false,
+          details: `Blocked attempt to ${actionName}. Accountability partner (${partnerName}) passcode required.`
+        },
+        ...prev
+      ]);
+      showToast(`BLOCKED: ${actionName} locked by Accountability Partner (${partnerName}).`);
+      setIsAccountabilityModalOpen(true);
+      return;
+    }
+
     if (actionName === 'Uninstall') {
       if (policyState.isUninstallBlocked) {
-        showToast('BLOCKED: DISALLOW_UNINSTALL_APPS prevents uninstalling SentinelEdge.');
+        showToast('BLOCKED: DISALLOW_UNINSTALL_APPS prevents uninstalling CapyGuard.');
       } else {
         showToast('App uninstalled (Protection was disabled).');
       }
@@ -162,7 +267,7 @@ export default function App() {
       showToast('BLOCKED: Device Owner policy prevents force-stopping active security components.');
     } else if (actionName === 'Disable Accessibility') {
       if (policyState.isAccessibilityLocked) {
-        showToast('BLOCKED: setPermittedAccessibilityServices locks SentinelEdge as exclusive service.');
+        showToast('BLOCKED: setPermittedAccessibilityServices locks CapyGuard as exclusive service.');
       } else {
         showToast('Accessibility service toggled off.');
       }
@@ -173,23 +278,35 @@ export default function App() {
     <div className="min-h-screen bg-[#090d16] text-slate-100 flex flex-col font-sans">
       
       {/* Top Bar Contract: exactly 3 zones separated by gap-8 */}
-      <header className="flex items-center justify-between gap-8 px-6 py-4 border-b border-slate-800 bg-[#090d16]/95 sticky top-0 z-40 backdrop-blur">
+      <header className="flex items-center justify-between gap-8 px-6 py-4 border-b border-stone-800 bg-[#0c0a09]/95 sticky top-0 z-40 backdrop-blur">
         {/* Zone 1: Single text element wordmark */}
         <div className="flex items-center gap-3 whitespace-nowrap shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold shadow-md shadow-blue-900/40">
-            <Shield className="w-5 h-5 text-white" />
+          <div className="w-9 h-9 rounded-xl bg-[#1c1917] border border-amber-600/60 overflow-hidden flex items-center justify-center shadow-md shadow-amber-950/40 p-0.5">
+            <img 
+              src="/src/assets/images/capybara_shield_emblem_1794195910414.jpg" 
+              alt="CapyGuard" 
+              className="w-full h-full object-cover rounded-lg"
+            />
           </div>
-          <span className="text-lg font-bold tracking-tight text-white whitespace-nowrap">
-            SentinelEdge
-          </span>
+          <div className="flex flex-col">
+            <div className="flex items-center gap-2">
+              <span className="text-lg font-bold tracking-tight text-white whitespace-nowrap">
+                CapyGuard
+              </span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono border border-amber-500/30">
+                ZEN SHIELD
+              </span>
+            </div>
+            <span className="text-[11px] text-stone-400 font-mono">SentinelEdge Anti-Tamper Core</span>
+          </div>
         </div>
 
         {/* Zone 2: Clean single-line text navigation links */}
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-400">
+        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-stone-400">
           <button
             onClick={() => setActiveView('simulator')}
             className={`transition-colors whitespace-nowrap shrink-0 ${
-              activeView === 'simulator' ? 'text-white font-semibold' : 'hover:text-slate-200'
+              activeView === 'simulator' ? 'text-amber-200 font-semibold' : 'hover:text-stone-200'
             }`}
           >
             Live Simulator
@@ -197,15 +314,23 @@ export default function App() {
           <button
             onClick={() => setActiveView('phone_test')}
             className={`transition-colors whitespace-nowrap shrink-0 ${
-              activeView === 'phone_test' ? 'text-white font-semibold' : 'hover:text-slate-200'
+              activeView === 'phone_test' ? 'text-amber-200 font-semibold' : 'hover:text-stone-200'
             }`}
           >
             Test on Physical Phone
           </button>
           <button
+            onClick={() => setActiveView('lab')}
+            className={`transition-colors whitespace-nowrap shrink-0 ${
+              activeView === 'lab' ? 'text-amber-200 font-semibold' : 'hover:text-stone-200'
+            }`}
+          >
+            Test &amp; Optimization Lab
+          </button>
+          <button
             onClick={() => setActiveView('memory')}
             className={`transition-colors whitespace-nowrap shrink-0 ${
-              activeView === 'memory' ? 'text-white font-semibold' : 'hover:text-slate-200'
+              activeView === 'memory' ? 'text-amber-200 font-semibold' : 'hover:text-stone-200'
             }`}
           >
             Vector Memory Bank
@@ -213,7 +338,7 @@ export default function App() {
           <button
             onClick={() => setActiveView('terminal')}
             className={`transition-colors whitespace-nowrap shrink-0 ${
-              activeView === 'terminal' ? 'text-white font-semibold' : 'hover:text-slate-200'
+              activeView === 'terminal' ? 'text-amber-200 font-semibold' : 'hover:text-stone-200'
             }`}
           >
             Anti-Tamper &amp; ADB
@@ -221,7 +346,7 @@ export default function App() {
           <button
             onClick={() => setActiveView('code')}
             className={`transition-colors whitespace-nowrap shrink-0 ${
-              activeView === 'code' ? 'text-white font-semibold' : 'hover:text-slate-200'
+              activeView === 'code' ? 'text-amber-200 font-semibold' : 'hover:text-stone-200'
             }`}
           >
             Source Architecture
@@ -229,11 +354,23 @@ export default function App() {
         </nav>
 
         {/* Zone 3: 1 primary action */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsAccountabilityModalOpen(true)}
+            className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+              isAccountabilityArmed
+                ? 'border-amber-600/60 bg-amber-950/50 text-amber-300 hover:bg-amber-900/60'
+                : 'border-stone-700 bg-stone-900 text-stone-300 hover:bg-stone-800'
+            }`}
+          >
+            <Lock className="w-3.5 h-3.5 text-amber-400" />
+            <span>{isAccountabilityArmed ? `Locked: ${partnerName}` : 'Set Partner Lock'}</span>
+          </button>
           <button
             type="button"
             onClick={() => setActiveView('phone_test')}
-            className="px-4 py-2 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0 shadow-md shadow-blue-950/40 flex items-center gap-1.5"
+            className="px-3.5 py-1.5 text-xs font-medium text-white bg-amber-600 rounded-lg hover:bg-amber-500 transition-colors whitespace-nowrap shrink-0 shadow-md shadow-amber-950/40 flex items-center gap-1.5"
           >
             <Smartphone className="w-3.5 h-3.5" />
             <span>Install on My Phone</span>
@@ -242,15 +379,17 @@ export default function App() {
       </header>
 
       {/* Hero / Context Sub-Header */}
-      <div className="border-b border-slate-800/80 bg-slate-950/40 px-6 py-3.5">
+      <div className="border-b border-stone-800/80 bg-stone-950/60 px-6 py-3">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2 text-slate-400">
-            <span className="text-slate-200 font-semibold">Architecture:</span>
-            <span>Device Owner (API 31+)</span>
+          <div className="flex items-center gap-2 text-stone-400">
+            <span className="text-amber-200 font-semibold">Peace &amp; Focus:</span>
+            <span>Device Owner Anti-Tamper</span>
             <span aria-hidden="true">·</span>
-            <span>1.5 FPS Throttled Accessibility Interceptor</span>
+            <span>Accountability Partner Lockout</span>
             <span aria-hidden="true">·</span>
-            <span>MobileNetV3 Dual-Tensor TFLite</span>
+            <span>1.5 FPS Throttled Capture</span>
+            <span aria-hidden="true">·</span>
+            <span>MobileNetV3 TFLite Dual-Tensor</span>
             <span aria-hidden="true">·</span>
             <span>Room k-NN Vector Learning</span>
           </div>
@@ -260,15 +399,15 @@ export default function App() {
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
               <span>Zero Network Egress</span>
             </span>
-            <span className="text-slate-500">·</span>
-            <span className="text-sky-400">Memory Bank: {vectorStore.length} Vectors</span>
+            <span className="text-stone-600">·</span>
+            <span className="text-amber-400">Memory Bank: {vectorStore.length} Vectors</span>
           </div>
         </div>
       </div>
 
       {/* System Toast Notification */}
       {systemToast && (
-        <div className="fixed bottom-6 right-6 z-50 p-3.5 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs text-slate-200 animate-in slide-in-from-bottom duration-200">
+        <div className="fixed bottom-6 right-6 z-50 p-3.5 bg-stone-900 border border-stone-700 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs text-stone-200 animate-in slide-in-from-bottom duration-200">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{systemToast}</span>
         </div>
@@ -284,9 +423,9 @@ export default function App() {
               
               {/* Left Column: Handset Simulator */}
               <div className="lg:col-span-5 flex flex-col items-center">
-                <div className="w-full flex items-center justify-between mb-3 text-xs text-slate-400">
-                  <span className="font-semibold text-slate-200">Simulated Android 14 System Shell</span>
-                  <span className="font-mono text-[11px] text-slate-500">API 34 · HardwareBuffer</span>
+                <div className="w-full flex items-center justify-between mb-3 text-xs text-stone-400">
+                  <span className="font-semibold text-stone-200">Simulated Android 14 System Shell</span>
+                  <span className="font-mono text-[11px] text-amber-400/80">API 34 · HardwareBuffer</span>
                 </div>
 
                 <PhoneSimulator
@@ -300,6 +439,7 @@ export default function App() {
                   policyState={policyState}
                   vectorStore={vectorStore}
                   onOpenFeedback={() => setIsFeedbackModalOpen(true)}
+                  onOpenAccountabilityModal={() => setIsAccountabilityModalOpen(true)}
                   onQuickFalsePositive={() => {
                     if (evaluationResult.embedding) {
                       handleFalsePositiveFeedback(evaluationResult.embedding, currentScenario.appPackage);
@@ -369,7 +509,12 @@ export default function App() {
           <PhoneTestingGuide />
         )}
 
-        {/* VIEW 3: VECTOR MEMORY BANK */}
+        {/* VIEW 3: TEST SUITE & OPTIMIZATION BENCHMARK LAB */}
+        {activeView === 'lab' && (
+          <TestingOptimizationLab />
+        )}
+
+        {/* VIEW 4: VECTOR MEMORY BANK */}
         {activeView === 'memory' && (
           <VectorMemoryBank
             vectorStore={vectorStore}
@@ -409,6 +554,11 @@ export default function App() {
           <AntiTamperTerminal
             policyState={policyState}
             onTogglePolicy={(key) => {
+              if (isAccountabilityArmed && (key === 'isUninstallBlocked' || key === 'isFactoryResetBlocked' || key === 'isAccessibilityLocked')) {
+                showToast(`Policy '${key}' is locked by partner (${partnerName}). Passcode required.`);
+                setIsAccountabilityModalOpen(true);
+                return;
+              }
               setPolicyState(prev => ({
                 ...prev,
                 [key]: !prev[key]
@@ -416,27 +566,36 @@ export default function App() {
               showToast(`Updated policy: ${key}`);
             }}
             onEnforceAll={() => {
-              setPolicyState({
+              setPolicyState(prev => ({
+                ...prev,
                 isDeviceOwner: true,
                 isAdminActive: true,
                 isUninstallBlocked: true,
                 isFactoryResetBlocked: true,
                 isSafeBootBlocked: true,
                 isAccessibilityLocked: true
-              });
+              }));
               showToast('Enforced full Device Owner lockdown.');
             }}
             onResetPolicies={() => {
-              setPolicyState({
+              if (isAccountabilityArmed) {
+                showToast(`Accountability Lock Active! Hand phone to ${partnerName} to unlock.`);
+                setIsAccountabilityModalOpen(true);
+                return;
+              }
+              setPolicyState(prev => ({
+                ...prev,
                 isDeviceOwner: false,
                 isAdminActive: false,
                 isUninstallBlocked: false,
                 isFactoryResetBlocked: false,
                 isSafeBootBlocked: false,
-                isAccessibilityLocked: false
-              });
+                isAccessibilityLocked: false,
+                isAccountabilityArmed: false
+              }));
               showToast('Policies relaxed for testing.');
             }}
+            onOpenAccountabilityModal={() => setIsAccountabilityModalOpen(true)}
           />
         )}
 
@@ -460,11 +619,22 @@ export default function App() {
         }}
       />
 
+      {/* Accountability Partner Passcode Lockout Modal */}
+      <AccountabilityLockoutModal
+        isOpen={isAccountabilityModalOpen}
+        onClose={() => setIsAccountabilityModalOpen(false)}
+        isArmed={isAccountabilityArmed}
+        partnerName={partnerName}
+        onArmLockdown={handleArmLockdown}
+        onDisarmLockdown={handleDisarmLockdown}
+        auditLogs={auditLogs}
+      />
+
       {/* Footer */}
-      <footer className="border-t border-slate-800/80 bg-slate-950/60 py-4 px-6 text-xs text-slate-500">
+      <footer className="border-t border-stone-800/80 bg-stone-950/80 py-4 px-6 text-xs text-stone-500">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>SentinelEdge Android Systems Architecture · Clean Architecture with MVVM</span>
-          <span>Zero Network Egress · API Level 31+ (Android 12+)</span>
+          <span>CapyGuard (SentinelEdge Engine) · Clean Architecture with MVVM · Kotlin Coroutines &amp; Flow</span>
+          <span>Zero Network Egress · API Level 31+ (Android 12+) · Salted PBKDF2 Accountability Lock</span>
         </div>
       </footer>
     </div>

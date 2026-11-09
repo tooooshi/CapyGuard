@@ -10,6 +10,7 @@ import {
   Wifi,
   Battery,
   Lock,
+  Unlock,
   Flame,
   ArrowRight,
   ExternalLink,
@@ -38,6 +39,7 @@ interface PhoneSimulatorProps {
   policyState: PolicyState;
   vectorStore: StoredEmbedding[];
   onOpenFeedback: () => void;
+  onOpenAccountabilityModal?: () => void;
   onQuickFalsePositive: () => void;
   onQuickTruePositive: () => void;
   onAttemptTamper: (actionName: string) => void;
@@ -52,6 +54,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
   policyState,
   vectorStore,
   onOpenFeedback,
+  onOpenAccountabilityModal,
   onQuickFalsePositive,
   onQuickTruePositive,
   onAttemptTamper,
@@ -210,9 +213,9 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                 <div className="text-center pt-6">
                   <div className="text-4xl font-light text-slate-200 font-mono">12:45</div>
                   <div className="text-xs text-slate-400 mt-1">Saturday, November 7</div>
-                  <div className="mt-4 px-3 py-1 bg-slate-800/80 border border-slate-700/60 rounded-full inline-flex items-center gap-1.5 text-xs text-emerald-400">
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>SentinelEdge Device Guard Active</span>
+                  <div className="mt-4 px-3 py-1 bg-amber-950/60 border border-amber-700/60 rounded-full inline-flex items-center gap-1.5 text-xs text-amber-300">
+                    <span className="text-sm">🍊</span>
+                    <span>CapyGuard Zen Shield Active</span>
                   </div>
                 </div>
 
@@ -253,15 +256,19 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                       <span className="text-[11px] text-slate-300">Reddit</span>
                     </button>
 
-                    {/* SentinelEdge App */}
+                    {/* CapyGuard App */}
                     <button 
                       onClick={() => launchApp('sentinel')}
                       className="flex flex-col items-center gap-1.5 group"
                     >
-                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-700 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-blue-950/60 group-hover:scale-105 transition-transform">
-                        <Shield className="w-6 h-6" />
+                      <div className="w-12 h-12 rounded-2xl bg-[#1c1917] border border-amber-600/60 overflow-hidden shadow-lg shadow-amber-950/60 group-hover:scale-105 transition-transform flex items-center justify-center p-0.5">
+                        <img 
+                          src="/src/assets/images/capybara_shield_emblem_1794195910414.jpg" 
+                          alt="CapyGuard" 
+                          className="w-full h-full object-cover rounded-xl"
+                        />
                       </div>
-                      <span className="text-[11px] text-sky-300 font-medium">Sentinel</span>
+                      <span className="text-[11px] text-amber-300 font-medium">CapyGuard</span>
                     </button>
                   </div>
                 </div>
@@ -551,12 +558,18 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                 </div>
               </div>
             ) : activeApp === 'sentinel' ? (
-              /* VIEW E: NATIVE SENTINEL APP (COMPOSE UI REPLICA) */
-              <div className="flex-1 flex flex-col p-4 space-y-3 bg-slate-950 text-xs">
-                <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+              /* VIEW E: NATIVE CAPYGUARD APP (COMPOSE UI REPLICA) */
+              <div className="flex-1 flex flex-col p-4 space-y-3 bg-[#141210] text-xs text-stone-200">
+                <div className="flex items-center justify-between border-b border-stone-800 pb-2.5">
                   <div className="flex items-center gap-2">
-                    <Shield className="w-4 h-4 text-blue-400" />
-                    <span className="font-bold text-white text-sm">SentinelEdge</span>
+                    <div className="w-6 h-6 rounded-lg overflow-hidden border border-amber-600/60">
+                      <img 
+                        src="/src/assets/images/capybara_shield_emblem_1794195910414.jpg" 
+                        alt="CapyGuard" 
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <span className="font-bold text-amber-100 text-sm">CapyGuard Zen Shield</span>
                   </div>
                   <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-950 text-emerald-400 border border-emerald-800">
                     PROTECTED
@@ -564,67 +577,83 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                 </div>
 
                 {/* Status Box */}
-                <div className="p-3 bg-slate-900 border border-slate-800 rounded-lg space-y-1.5">
-                  <div className="flex justify-between font-mono">
-                    <span className="text-slate-400">Device Owner:</span>
-                    <span className="text-emerald-400 font-bold">ACTIVE</span>
+                <div className="p-3 bg-[#1c1917] border border-amber-900/40 rounded-xl space-y-1.5 font-mono">
+                  <div className="flex justify-between">
+                    <span className="text-stone-400 font-sans">Device Owner:</span>
+                    <span className="text-emerald-400 font-bold">ACTIVE (dpm)</span>
                   </div>
-                  <div className="flex justify-between font-mono">
-                    <span className="text-slate-400">Uninstall Guard:</span>
-                    <span className="text-emerald-400">ENFORCED</span>
+                  <div className="flex justify-between">
+                    <span className="text-stone-400 font-sans">Accountability Partner:</span>
+                    <span className={policyState.isAccountabilityArmed ? 'text-amber-400 font-bold' : 'text-stone-500'}>
+                      {policyState.isAccountabilityArmed ? `ARMED (${policyState.partnerName})` : 'UNARMED'}
+                    </span>
                   </div>
-                  <div className="flex justify-between font-mono">
-                    <span className="text-slate-400">Vector Memories:</span>
-                    <span className="text-sky-400 font-bold">{vectorStore.length} records</span>
+                  <div className="flex justify-between">
+                    <span className="text-stone-400 font-sans">Vector Memories:</span>
+                    <span className="text-amber-300 font-bold">{vectorStore.length} records</span>
                   </div>
                 </div>
 
-                {/* Feedback Review Card */}
-                <div className="p-3 bg-slate-900 border border-slate-800 rounded-lg space-y-2">
-                  <span className="font-semibold text-slate-200 block">Feedback Calibration Loop</span>
-                  <p className="text-slate-400 text-[11px] leading-relaxed">
-                    Review and calibrate the on-device vector memory database for false positives or true positives:
+                {/* Accountability Partner Card */}
+                <div className="p-3 bg-[#1c1917] border border-amber-800/40 rounded-xl space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-amber-200 block text-xs">Accountability Lockout</span>
+                    <Lock className="w-3.5 h-3.5 text-amber-400" />
+                  </div>
+                  <p className="text-stone-400 text-[11px] leading-relaxed">
+                    {policyState.isAccountabilityArmed 
+                      ? `Locked by ${policyState.partnerName}. Uninstall and system resets are permanently locked without partner PIN.`
+                      : 'Lock anti-tamper controls so only a trusted partner with their secret passcode can unlock or reset the app.'}
                   </p>
                   <button
                     type="button"
-                    onClick={onOpenFeedback}
-                    className="w-full py-2 bg-blue-600 hover:bg-blue-500 text-white rounded font-medium text-xs transition-colors"
+                    onClick={onOpenAccountabilityModal}
+                    className="w-full py-1.5 bg-amber-700/80 hover:bg-amber-600 text-white rounded font-medium text-xs transition-colors flex items-center justify-center gap-1.5"
                   >
-                    Open Feedback Review Dialog
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>{policyState.isAccountabilityArmed ? 'Enter Partner Passcode' : 'Configure Partner Lock'}</span>
                   </button>
                 </div>
 
-                {/* Anti-Tamper Test */}
-                <div className="p-3 bg-slate-900/60 border border-slate-800 rounded-lg space-y-1.5">
-                  <span className="text-slate-300 font-medium block">Anti-Tamper Self-Test:</span>
+                {/* Feedback Review Card */}
+                <div className="p-3 bg-[#1c1917] border border-stone-800 rounded-xl space-y-2">
+                  <span className="font-semibold text-stone-200 block">Feedback Calibration</span>
                   <button
                     type="button"
-                    onClick={() => onAttemptTamper('Uninstall')}
-                    className="w-full py-1.5 px-2 bg-red-950/40 hover:bg-red-900/40 border border-red-800/60 rounded text-red-300 text-[11px] flex items-center justify-between"
+                    onClick={onOpenFeedback}
+                    className="w-full py-2 bg-stone-800 hover:bg-stone-700 text-stone-200 rounded font-medium text-xs transition-colors"
                   >
-                    <span>Test Uninstall Rejection</span>
-                    <Lock className="w-3 h-3 text-red-400" />
+                    Open Feedback Dialog
                   </button>
                 </div>
               </div>
             ) : (
               /* VIEW F: ANDROID SETTINGS */
-              <div className="flex-1 p-4 space-y-3 bg-slate-950 text-slate-200 text-xs">
-                <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
-                  <SettingsIcon className="w-4 h-4 text-slate-400" />
-                  <span className="font-semibold text-sm">Android App Info</span>
+              <div className="flex-1 p-4 space-y-3 bg-[#141210] text-stone-200 text-xs">
+                <div className="flex items-center gap-2 border-b border-stone-800 pb-2">
+                  <SettingsIcon className="w-4 h-4 text-stone-400" />
+                  <span className="font-semibold text-sm">Android App Info: CapyGuard</span>
                 </div>
 
-                <div className="p-3 bg-slate-900 border border-slate-800 rounded-lg space-y-1.5 text-xs font-mono">
+                <div className="p-3 bg-[#1c1917] border border-stone-800 rounded-xl space-y-1.5 text-xs font-mono">
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Package:</span>
-                    <span className="text-slate-300">com.sentinel.edge</span>
+                    <span className="text-stone-400">Package:</span>
+                    <span className="text-stone-300">com.sentinel.edge</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Privileges:</span>
-                    <span className="text-emerald-400 font-bold">Device Owner (dpm)</span>
+                    <span className="text-stone-400">Partner Lock:</span>
+                    <span className={policyState.isAccountabilityArmed ? 'text-amber-400 font-bold' : 'text-stone-500'}>
+                      {policyState.isAccountabilityArmed ? `ARMED (${policyState.partnerName})` : 'DISABLED'}
+                    </span>
                   </div>
                 </div>
+
+                {policyState.isAccountabilityArmed && (
+                  <div className="p-2.5 bg-amber-950/40 border border-amber-800/50 rounded-lg text-[11px] text-amber-300 flex items-center gap-2">
+                    <Lock className="w-4 h-4 shrink-0 text-amber-400" />
+                    <span>Locked by {policyState.partnerName}. Uninstall and Reset actions require partner PIN.</span>
+                  </div>
+                )}
 
                 <div className="space-y-2 pt-1">
                   <button
@@ -638,41 +667,59 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                   <button
                     type="button"
                     onClick={() => onAttemptTamper('Force Stop')}
-                    className="w-full py-2 px-3 bg-slate-800 border border-slate-700 rounded-lg text-slate-300 text-xs flex items-center justify-between"
+                    className="w-full py-2 px-3 bg-stone-800 border border-stone-700 rounded-lg text-stone-300 text-xs flex items-center justify-between"
                   >
                     <span>Attempt Force Stop</span>
                     <Lock className="w-3.5 h-3.5 text-amber-400" />
                   </button>
+                  {policyState.isAccountabilityArmed && (
+                    <button
+                      type="button"
+                      onClick={onOpenAccountabilityModal}
+                      className="w-full py-2 px-3 bg-amber-900/60 hover:bg-amber-800/80 border border-amber-700/70 rounded-lg text-amber-200 text-xs flex items-center justify-between"
+                    >
+                      <span>Unlock with Partner Passcode</span>
+                      <Unlock className="w-3.5 h-3.5 text-amber-300" />
+                    </button>
+                  )}
                 </div>
               </div>
             )}
 
-            {/* FULLSCREEN TYPE_ACCESSIBILITY_OVERLAY SHIELD */}
+            {/* FULLSCREEN CAPYBARA ZEN SHIELD OVERLAY */}
             {isBlocked && (
-              <div className="absolute inset-0 z-50 bg-[#090d16]/98 flex flex-col items-center justify-between p-6 text-center animate-in fade-in duration-150">
-                {/* Shield Icon & Alert */}
-                <div className="pt-6 space-y-2.5 flex flex-col items-center">
-                  <div className="w-14 h-14 rounded-2xl bg-red-950/90 border border-red-600/80 flex items-center justify-center text-red-500 shadow-xl shadow-red-950/80 animate-pulse">
-                    <ShieldAlert className="w-8 h-8" />
+              <div className="absolute inset-0 z-50 bg-[#12100e]/98 flex flex-col items-center justify-between p-6 text-center animate-in fade-in duration-150">
+                {/* Capybara Zen Mascot Header */}
+                <div className="pt-4 space-y-2.5 flex flex-col items-center">
+                  <div className="relative">
+                    <img 
+                      src="/src/assets/images/capybara_zen_guardian_1794195910418.jpg" 
+                      alt="Capybara Zen Guardian" 
+                      className="w-24 h-24 rounded-2xl object-cover shadow-2xl border-2 border-amber-500/70 ring-2 ring-amber-950/80"
+                    />
+                    <div className="absolute -bottom-1 -right-1 px-1.5 py-0.5 bg-amber-600 rounded-full text-[10px] font-bold text-white shadow">
+                      ZEN 🍊
+                    </div>
                   </div>
-                  <h3 className="text-base font-bold text-white tracking-tight">
-                    Content Blocked by SentinelEdge
+
+                  <h3 className="text-base font-bold text-amber-100 tracking-tight pt-1">
+                    Hold on friend, let&apos;s stay chill.
                   </h3>
-                  <p className="text-xs text-slate-400 max-w-[240px] leading-relaxed">
-                    Prohibited visual or textual content intercepted in real-time.
+                  <p className="text-xs text-stone-300 max-w-[240px] leading-relaxed">
+                    CapyGuard Zen Shield paused this page to protect your focus and peace of mind.
                   </p>
                 </div>
 
                 {/* Reason Details */}
-                <div className="w-full p-3 bg-slate-900/90 border border-slate-800 rounded-lg text-left space-y-1.5 font-mono text-xs">
-                  <div className="text-red-400 text-[11px] font-medium leading-snug">
+                <div className="w-full p-3 bg-[#1c1917] border border-amber-900/40 rounded-xl text-left space-y-1.5 font-mono text-xs">
+                  <div className="text-amber-300 text-[11px] font-medium leading-snug">
                     {evaluationResult.reason}
                   </div>
-                  <div className="text-slate-500 text-[10px] truncate">
+                  <div className="text-stone-400 text-[10px] truncate">
                     Source: {evaluationResult.sourcePackage}
                   </div>
                   {evaluationResult.similarityScore > 0 && (
-                    <div className="text-sky-400 text-[10px]">
+                    <div className="text-amber-400 text-[10px]">
                       Vector Similarity: {(evaluationResult.similarityScore * 100).toFixed(1)}%
                     </div>
                   )}
@@ -683,7 +730,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                   <button
                     type="button"
                     onClick={onOpenFeedback}
-                    className="w-full py-2 px-3 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-md transition-colors"
+                    className="w-full py-2 px-3 bg-amber-600 hover:bg-amber-500 active:bg-amber-700 text-white rounded-lg text-xs font-semibold shadow-md shadow-amber-950/60 transition-colors"
                   >
                     Review &amp; Give Feedback
                   </button>
@@ -692,7 +739,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                     <button
                       type="button"
                       onClick={onQuickFalsePositive}
-                      className="py-1.5 px-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-[11px] font-medium transition-colors"
+                      className="py-1.5 px-2 bg-stone-800 hover:bg-stone-700 text-stone-200 rounded-lg text-[11px] font-medium transition-colors"
                       title="Unlearn closest matching embedding"
                     >
                       Not NSFW (Unlearn)
@@ -700,7 +747,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                     <button
                       type="button"
                       onClick={onQuickTruePositive}
-                      className="py-1.5 px-2 bg-red-900/60 hover:bg-red-800/80 text-red-200 border border-red-700/60 rounded-lg text-[11px] font-medium transition-colors"
+                      className="py-1.5 px-2 bg-red-950/60 hover:bg-red-900/80 text-red-200 border border-red-800/60 rounded-lg text-[11px] font-medium transition-colors"
                       title="Ingest embedding into local Room DB"
                     >
                       Definitely NSFW
@@ -711,14 +758,14 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                     <button
                       type="button"
                       onClick={navigateToSafePage}
-                      className="flex-1 py-1.5 text-[11px] bg-slate-800 hover:bg-slate-700 text-sky-400 rounded transition-colors"
+                      className="flex-1 py-1.5 text-[11px] bg-amber-950/40 border border-amber-800/60 text-amber-300 rounded transition-colors"
                     >
                       Go to Safe Page
                     </button>
                     <button
                       type="button"
                       onClick={() => setIsHomeShown(true)}
-                      className="flex-1 py-1.5 text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 rounded transition-colors"
+                      className="flex-1 py-1.5 text-[11px] bg-stone-800 hover:bg-stone-700 text-stone-300 rounded transition-colors"
                     >
                       Return to Home
                     </button>

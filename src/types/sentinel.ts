@@ -52,4 +52,13 @@ export interface PolicyState {
   isFactoryResetBlocked: boolean;
   isSafeBootBlocked: boolean;
   isAccessibilityLocked: boolean;
+  isAccountabilityArmed: boolean;
+  partnerName: string;
+}
+
+export interface TamperAuditLog {
+  timestamp: number;
+  action: string;
+  success: boolean;
+  details: string;
 }

@@ -90,6 +90,51 @@ class PolicyEnforcementManager(private val context: Context) {
         }
     }
 
+    private val accountabilityManager = AccountabilityPasscodeManager(context)
+
+    fun getAccountabilityManager(): AccountabilityPasscodeManager = accountabilityManager
+
+    /**
+     * Attempts to relax policies (e.g. for maintenance or temporary troubleshooting).
+     * If an Accountability Partner Lockout is armed, this STRICTLY requires the partner passcode.
+     */
+    fun relaxPoliciesWithPasscode(passcode: String?): PolicyApplicationResult {
+        if (!isDeviceOwner()) {
+            return PolicyApplicationResult(false, "App is not Device Owner.")
+        }
+
+        if (accountabilityManager.isLockdownArmed()) {
+            if (passcode.isNullOrBlank()) {
+                return PolicyApplicationResult(
+                    isSuccess = false,
+                    errorMessage = "Accountability Lockdown is armed by ${accountabilityManager.getPartnerName()}. Partner passcode required to unlock."
+                )
+            }
+            val verification = accountabilityManager.verifyPasscode(passcode)
+            if (!verification.isValid) {
+                return PolicyApplicationResult(
+                    isSuccess = false,
+                    errorMessage = verification.errorMessage ?: "Invalid partner passcode."
+                )
+            }
+            // Disarm lockdown upon valid partner passcode
+            accountabilityManager.disarmLockdown(passcode)
+        }
+
+        return try {
+            dpm.clearUserRestriction(adminComponent, UserManager.DISALLOW_UNINSTALL_APPS)
+            dpm.clearUserRestriction(adminComponent, UserManager.DISALLOW_FACTORY_RESET)
+            dpm.clearUserRestriction(adminComponent, UserManager.DISALLOW_SAFE_BOOT)
+            dpm.clearUserRestriction(adminComponent, UserManager.DISALLOW_ADD_USER)
+            dpm.clearUserRestriction(adminComponent, UserManager.DISALLOW_CONFIG_VPN)
+            dpm.setPermittedAccessibilityServices(adminComponent, null) // Unlock accessibility
+            Log.i(TAG, "Policies relaxed successfully with partner authorization.")
+            PolicyApplicationResult(isSuccess = true)
+        } catch (e: Exception) {
+            PolicyApplicationResult(isSuccess = false, errorMessage = e.localizedMessage)
+        }
+    }
+
     /**
      * Queries current status of active restrictions.
      */
@@ -108,7 +153,9 @@ class PolicyEnforcementManager(private val context: Context) {
             isUninstallBlocked = uninstallRestricted,
             isFactoryResetBlocked = factoryResetRestricted,
             isSafeBootBlocked = safeBootRestricted,
-            isAccessibilityLocked = isOwner
+            isAccessibilityLocked = isOwner,
+            isAccountabilityArmed = accountabilityManager.isLockdownArmed(),
+            partnerName = accountabilityManager.getPartnerName()
         )
     }
 }
@@ -124,5 +171,7 @@ data class PolicyStatus(
     val isUninstallBlocked: Boolean,
     val isFactoryResetBlocked: Boolean,
     val isSafeBootBlocked: Boolean,
-    val isAccessibilityLocked: Boolean
+    val isAccessibilityLocked: Boolean,
+    val isAccountabilityArmed: Boolean = false,
+    val partnerName: String = "Accountability Partner"
 )
