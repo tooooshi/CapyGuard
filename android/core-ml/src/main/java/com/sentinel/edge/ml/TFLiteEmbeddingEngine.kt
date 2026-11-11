@@ -71,7 +71,13 @@ class TFLiteEmbeddingEngine(
     }
 
     private fun initializeInterpreter() {
-        val modelBuffer = loadModelFile(modelAssetName)
+        val modelBuffer = try {
+            loadModelFile(modelAssetName)
+        } catch (e: Exception) {
+            Log.w(TAG, "TFLite model asset '$modelAssetName' not available: ${e.message}. Running in heuristic fallback mode.")
+            null
+        } ?: return
+
         val options = Interpreter.Options().apply {
             setNumThreads(3)
         }

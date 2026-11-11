@@ -61,6 +61,13 @@ android {
 }
 
 dependencies {
+    // Core Modules
+    implementation(project(":core-policy"))
+    implementation(project(":core-interceptor"))
+    implementation(project(":core-ml"))
+    implementation(project(":core-learning"))
+    implementation(project(":core-decision"))
+
     // AndroidX & Lifecycle
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")

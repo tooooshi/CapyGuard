@@ -12,7 +12,6 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.TextView
-import com.sentinel.edge.ui.MainActivity
 
 /**
  * BlockOverlayManager
@@ -161,8 +160,8 @@ class BlockOverlayManager(private val service: AccessibilityService) {
             setTextColor(0xFFFFFFFF.toInt())
             setOnClickListener {
                 dismissOverlay()
-                val intent = Intent(service, MainActivity::class.java).apply {
-                    action = "com.sentinel.edge.ACTION_FEEDBACK"
+                val intent = Intent("com.sentinel.edge.ACTION_FEEDBACK").apply {
+                    setPackage(service.packageName)
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 }
                 service.startActivity(intent)

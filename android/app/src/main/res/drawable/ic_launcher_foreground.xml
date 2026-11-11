@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Shield emblem -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M54,20 L80,32 C80,60 54,84 54,84 C54,84 28,60 28,32 Z" />
+    <path
+        android:fillColor="#090D16"
+        android:pathData="M54,26 L74,36 C74,58 54,77 54,77 C54,77 34,58 34,36 Z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M50,42 L58,42 L58,58 L50,58 Z M50,62 L58,62 L58,68 L50,68 Z" />
+</vector>
