@@ -1,20 +1,16 @@
 package com.sentinel.edge.interceptor
 
 import android.accessibilityservice.AccessibilityService
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
-import android.hardware.HardwareBuffer
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.sentinel.edge.decision.CustomFilterManager
 import com.sentinel.edge.decision.DecisionEngine
-import com.sentinel.edge.decision.DecisionResult
-import com.sentinel.edge.decision.LastBlockedItem
-import com.sentinel.edge.decision.LastInspectionContext
 import com.sentinel.edge.learning.VectorStoreRepository
 import com.sentinel.edge.ml.TFLiteEmbeddingEngine
 import kotlinx.coroutines.CoroutineScope
@@ -26,32 +22,24 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * SentinelAccessibilityService
- * 
+ * SentinelAccessibilityService (CapyGuard Zen Shield)
+ *
  * Core OS interceptor service running with Accessibility privileges:
  * - Throttles capture to 1-2 FPS on TYPE_WINDOW_CONTENT_CHANGED / TYPE_VIEW_SCROLLED.
  * - Inspects AccessibilityNodeInfo trees for browser address bars and explicit terms (< 1ms fast-path).
- * - Dispatches asynchronous takeScreenshot() hardware buffer capture.
- * - Invokes DecisionEngine and enforces immediate GLOBAL_ACTION_HOME + TYPE_ACCESSIBILITY_OVERLAY shield.
+ * - Automatically redirects blocked browser tabs to a clean safe page (like Blum/BlockerX) so Chrome is never locked out.
+ * - Supports a temporary grace period when the user marks a page as "Not NSFW (Allow)".
  */
 class SentinelAccessibilityService : AccessibilityService() {
 
     companion object {
-        private const val TAG = "SentinelA11yService"
-        
-        // Throttling to 1.5 FPS (666ms) to prevent thermal throttling and battery drain
+        private const val TAG = "CapyGuardA11y"
+
+        // Throttling to 1.5 FPS (650ms) to prevent thermal throttling and battery drain
         private const val MIN_FRAME_INTERVAL_MS = 650L
 
-        // Common browser package signatures
-        private val BROWSER_PACKAGES = setOf(
-            "com.android.chrome",
-            "org.mozilla.firefox",
-            "com.sec.android.app.sbrowser",
-            "com.microsoft.emmx",
-            "com.brave.browser",
-            "com.duckduckgo.mobile.android",
-            "com.opera.browser"
-        )
+        // Grace period after user explicitly clicks "Not NSFW (Allow)"
+        private const val ALLOW_GRACE_PERIOD_MS = 15_000L
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -59,21 +47,24 @@ class SentinelAccessibilityService : AccessibilityService() {
 
     private lateinit var tfliteEngine: TFLiteEmbeddingEngine
     private lateinit var vectorStore: VectorStoreRepository
+    private lateinit var customFilterManager: CustomFilterManager
     private lateinit var decisionEngine: DecisionEngine
     private lateinit var overlayManager: BlockOverlayManager
 
     private var lastCaptureTimeMs = 0L
+    private var allowGraceUntilMs = 0L
+    private var lastInterceptionTimeMs = 0L
     private val isEvaluatingFrame = AtomicBoolean(false)
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        Log.i(TAG, "SentinelAccessibilityService connected to Android accessibility manager.")
+        Log.i(TAG, "CapyGuard Zen Shield connected to Android accessibility manager.")
 
-        // Initialize edge ML and vector memory
         tfliteEngine = TFLiteEmbeddingEngine(applicationContext)
         vectorStore = VectorStoreRepository.create(applicationContext)
-        decisionEngine = DecisionEngine(tfliteEngine, vectorStore)
-        overlayManager = BlockOverlayManager(this)
+        customFilterManager = CustomFilterManager(applicationContext)
+        decisionEngine = DecisionEngine(tfliteEngine, vectorStore, customFilterManager)
+        overlayManager = BlockOverlayManager(this, vectorStore)
 
         serviceScope.launch {
             vectorStore.warmUpCache()
@@ -83,9 +74,31 @@ class SentinelAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
 
+        // Do not re-evaluate while the CapyGuard Zen Shield overlay is currently displayed
+        if (::overlayManager.isInitialized && overlayManager.isShowing()) {
+            return
+        }
+
+        val now = SystemClock.elapsedRealtime()
+        // Respect temporary grace period when user clicked "Not NSFW (Allow)"
+        if (now < allowGraceUntilMs) {
+            return
+        }
+
+        // Prevent rapid double-triggers within 1.5s of an interception while browser redirects
+        if (now - lastInterceptionTimeMs < 1500L) {
+            return
+        }
+
         val sourcePackage = event.packageName?.toString() ?: ""
-        // Ignore events originating from SentinelEdge itself or system navigation elements
-        if (sourcePackage == packageName || sourcePackage == "com.android.systemui") {
+        // Ignore events originating from CapyGuard itself, keyboards, or system UI
+        if (sourcePackage.isEmpty() ||
+            sourcePackage == packageName ||
+            sourcePackage == "com.android.systemui" ||
+            sourcePackage.contains("inputmethod") ||
+            sourcePackage.contains("keyboard") ||
+            sourcePackage.contains("launcher")
+        ) {
             return
         }
 
@@ -99,21 +112,22 @@ class SentinelAccessibilityService : AccessibilityService() {
 
         // 1. Fast-Path Text & URL Inspection
         val rootNode = rootInActiveWindow
-        val extractedText = if (rootNode != null) extractTextAndUrls(rootNode, sourcePackage) else ""
+        val extractedText = if (rootNode != null) extractTextAndUrls(rootNode) else ""
 
         val fastPathResult = decisionEngine.evaluateFastPath(extractedText, sourcePackage)
         if (fastPathResult.isMatched) {
             Log.w(TAG, "Fast-path violation triggered: ${fastPathResult.reason}")
+            customFilterManager.recordInterception()
             executeInterception(
                 reason = fastPathResult.reason ?: "Prohibited content detected",
                 sourcePackage = sourcePackage,
-                capturedEmbedding = null
+                capturedEmbedding = null,
+                similarityScore = 0f
             )
             return
         }
 
         // 2. Throttle visual screenshot capture to 1-2 FPS
-        val now = SystemClock.elapsedRealtime()
         if (now - lastCaptureTimeMs < MIN_FRAME_INTERVAL_MS) {
             return
         }
@@ -127,19 +141,18 @@ class SentinelAccessibilityService : AccessibilityService() {
     /**
      * Traverses the active AccessibilityNodeInfo tree to extract browser URLs and visible text.
      */
-    private fun extractTextAndUrls(root: AccessibilityNodeInfo, pkg: String): String {
+    private fun extractTextAndUrls(root: AccessibilityNodeInfo): String {
         val stringBuilder = StringBuilder()
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
 
         var inspectedNodes = 0
-        val maxNodesToInspect = 60 // Bound tree traversal for sub-millisecond execution
+        val maxNodesToInspect = 60
 
         while (queue.isNotEmpty() && inspectedNodes < maxNodesToInspect) {
             val node = queue.removeFirst()
             inspectedNodes++
 
-            // Inspect text and content description
             node.text?.let {
                 if (it.isNotBlank()) stringBuilder.append(it).append(" ")
             }
@@ -147,7 +160,6 @@ class SentinelAccessibilityService : AccessibilityService() {
                 if (it.isNotBlank()) stringBuilder.append(it).append(" ")
             }
 
-            // Check view IDs for browser URL input fields
             node.viewIdResourceName?.let { id ->
                 if (id.contains("url", ignoreCase = true) || id.contains("location_bar", ignoreCase = true)) {
                     node.text?.let { stringBuilder.append(it).append(" ") }
@@ -178,7 +190,6 @@ class SentinelAccessibilityService : AccessibilityService() {
                         try {
                             val bitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, colorSpace)
                             if (bitmap != null) {
-                                // Convert hardware bitmap to software copy for TFLite pixel sampling
                                 val softwareBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false)
                                 bitmap.recycle()
 
@@ -221,7 +232,8 @@ class SentinelAccessibilityService : AccessibilityService() {
                     executeInterception(
                         reason = decision.reason,
                         sourcePackage = sourcePackage,
-                        capturedEmbedding = decision.capturedEmbedding
+                        capturedEmbedding = decision.capturedEmbedding,
+                        similarityScore = decision.similarityScore
                     )
                 }
             } catch (e: Exception) {
@@ -234,26 +246,43 @@ class SentinelAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Immediate Hard Interception:
-     * 1. Directs OS back to Home screen (kicking user out of illicit app)
-     * 2. Draws fullscreen TYPE_ACCESSIBILITY_OVERLAY shield
+     * Immediate Zen Shield Interception:
+     * 1. If in a browser (like Chrome), automatically redirects the active tab to a clean safe page
+     *    so the offending page is replaced and Chrome can be used again without getting locked out!
+     * 2. For non-browser apps, navigates back/home.
+     * 3. Displays the fullscreen Capybara Zen Shield overlay.
      */
     private fun executeInterception(
         reason: String,
         sourcePackage: String,
-        capturedEmbedding: FloatArray?
+        capturedEmbedding: FloatArray?,
+        similarityScore: Float
     ) {
-        Log.w(TAG, "EXECUTING HARD INTERCEPTION on $sourcePackage. Reason: $reason")
-        
-        // 1. Kick out of application
-        performGlobalAction(GLOBAL_ACTION_HOME)
+        Log.w(TAG, "EXECUTING CAPYGUARD ZEN SHIELD on $sourcePackage. Reason: $reason")
+        lastInterceptionTimeMs = SystemClock.elapsedRealtime()
 
-        // 2. Display fullscreen protective shield
-        overlayManager.showBlockOverlay(reason, sourcePackage)
+        if (sourcePackage in BlockOverlayManager.BROWSER_PACKAGES) {
+            // Blum-style browser tab redirection: overwrite the active tab with a safe page
+            overlayManager.redirectBrowserTabToSafePage(sourcePackage)
+        } else {
+            // Navigate back first to exit the explicit view, then Home
+            performGlobalAction(GLOBAL_ACTION_BACK)
+        }
+
+        // Display fullscreen Capybara Zen Shield
+        overlayManager.showBlockOverlay(
+            reason = reason,
+            sourcePackage = sourcePackage,
+            capturedEmbedding = capturedEmbedding,
+            similarityScore = similarityScore,
+            onAllowTemporarily = {
+                allowGraceUntilMs = SystemClock.elapsedRealtime() + ALLOW_GRACE_PERIOD_MS
+            }
+        )
     }
 
     override fun onInterrupt() {
-        Log.w(TAG, "SentinelAccessibilityService interrupted.")
+        Log.w(TAG, "CapyGuard Zen Shield interrupted.")
     }
 
     override fun onDestroy() {

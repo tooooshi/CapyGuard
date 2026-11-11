@@ -23,7 +23,8 @@ import java.util.regex.Pattern
  */
 class DecisionEngine(
     private val tfliteEngine: TFLiteEmbeddingEngine,
-    private val vectorStore: VectorStoreRepository
+    private val vectorStore: VectorStoreRepository,
+    private val customFilterManager: CustomFilterManager? = null
 ) {
     companion object {
         private const val TAG = "DecisionEngine"
@@ -51,7 +52,21 @@ class DecisionEngine(
             return FastPathResult(isMatched = false)
         }
 
-        // 1. Check known explicit domains
+        val lowerPayload = textPayload.lowercase()
+
+        // 0. Check user-defined custom blocked terms first
+        customFilterManager?.getCustomBlockedTerms()?.forEach { term ->
+            if (term.isNotEmpty() && lowerPayload.contains(term)) {
+                Log.w(TAG, "Custom blocklist term matched: $term ($currentPackage)")
+                return FastPathResult(
+                    isMatched = true,
+                    reason = "Custom Block Rule: $term",
+                    matchedKeyword = term
+                )
+            }
+        }
+
+        // 1. Check known explicit domains (never bypassed by whitelist)
         val domainMatcher = EXPLICIT_DOMAINS.matcher(textPayload)
         if (domainMatcher.find()) {
             val matched = domainMatcher.group()
@@ -75,16 +90,23 @@ class DecisionEngine(
             )
         }
 
-        // 3. Check high-confidence explicit terms
-        val keywordMatcher = EXPLICIT_KEYWORDS.matcher(textPayload)
-        if (keywordMatcher.find()) {
-            val matched = keywordMatcher.group()
-            Log.w(TAG, "Fast-path explicit keyword detected: $matched")
-            return FastPathResult(
-                isMatched = true,
-                reason = "Explicit Keyword: $matched",
-                matchedKeyword = matched
-            )
+        // Check if current page is on a user-whitelisted safe domain (avoids false positives on educational articles)
+        val isWhitelistedDomain = customFilterManager?.getWhitelistedDomains()?.any { domain ->
+            domain.isNotEmpty() && lowerPayload.contains(domain)
+        } == true
+
+        if (!isWhitelistedDomain) {
+            // 3. Check high-confidence explicit terms
+            val keywordMatcher = EXPLICIT_KEYWORDS.matcher(textPayload)
+            if (keywordMatcher.find()) {
+                val matched = keywordMatcher.group()
+                Log.w(TAG, "Fast-path explicit keyword detected: $matched")
+                return FastPathResult(
+                    isMatched = true,
+                    reason = "Explicit Keyword: $matched",
+                    matchedKeyword = matched
+                )
+            }
         }
 
         return FastPathResult(isMatched = false)
@@ -188,6 +210,7 @@ class DecisionEngine(
 
     private fun updateLastBlockedContext(result: DecisionResult) {
         if (result.shouldBlock) {
+            customFilterManager?.recordInterception()
             LastInspectionContext.set(
                 LastBlockedItem(
                     timestamp = System.currentTimeMillis(),

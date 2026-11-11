@@ -139,7 +139,7 @@ fun AccountabilityPasscodeDialog(
                                     errorMessage = "Failed to store passcode."
                                 }
                             } else {
-                                val verification = accountabilityManager.verifyPasscode(passcodeInput)
+                                val verification = accountabilityManager.disarmLockdown(passcodeInput)
                                 if (verification.isValid) {
                                     onPasscodeSuccess()
                                 } else {

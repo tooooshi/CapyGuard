@@ -3,36 +3,109 @@ package com.sentinel.edge.interceptor
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.Browser
 import android.view.Gravity
-import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import com.sentinel.edge.decision.DecisionTrigger
+import com.sentinel.edge.decision.LastBlockedItem
+import com.sentinel.edge.decision.LastInspectionContext
+import com.sentinel.edge.learning.VectorStoreRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * BlockOverlayManager
- * 
- * Injects a zero-delay fullscreen overlay using WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY.
- * Because it runs within the AccessibilityService context, this overlay appears above all third-party
- * apps without requiring the standard SYSTEM_ALERT_WINDOW user toggle.
+ *
+ * Injects the CapyGuard Zen Shield fullscreen overlay using WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY.
+ * Features:
+ * - Warm Capybara Zen Guardian artwork & peaceful aesthetic
+ * - Smart Browser Tab Redirection (redirects blocked browser tabs to a clean safe page like BlockerX/Blum so Chrome is never locked out)
+ * - Direct in-overlay Feedback calibration ("Not NSFW" / "Definitely NSFW")
  */
-class BlockOverlayManager(private val service: AccessibilityService) {
+class BlockOverlayManager(
+    private val service: AccessibilityService,
+    private val vectorStore: VectorStoreRepository
+) {
 
     private val windowManager = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var overlayView: View? = null
     private var isOverlayShowing = false
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val overlayScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    fun showBlockOverlay(reason: String, sourcePackage: String) {
+    companion object {
+        const val SAFE_REDIRECT_URL = "https://www.google.com"
+
+        val BROWSER_PACKAGES = setOf(
+            "com.android.chrome",
+            "com.chrome.beta",
+            "com.chrome.dev",
+            "com.chrome.canary",
+            "org.mozilla.firefox",
+            "org.mozilla.fenix",
+            "com.sec.android.app.sbrowser",
+            "com.microsoft.emmx",
+            "com.brave.browser",
+            "com.duckduckgo.mobile.android",
+            "com.opera.browser",
+            "com.opera.mini.native",
+            "com.vivaldi.browser",
+            "com.kiwibrowser.browser"
+        )
+    }
+
+    fun isShowing(): Boolean = isOverlayShowing
+
+    fun showBlockOverlay(
+        reason: String,
+        sourcePackage: String,
+        capturedEmbedding: FloatArray? = null,
+        similarityScore: Float = 0f,
+        onAllowTemporarily: (() -> Unit)? = null
+    ) {
+        // Ensure LastInspectionContext is populated even on Fast-Path blocks so Feedback modal always works
+        if (LastInspectionContext.get() == null || LastInspectionContext.get()?.reason != reason) {
+            LastInspectionContext.set(
+                LastBlockedItem(
+                    timestamp = System.currentTimeMillis(),
+                    trigger = if (capturedEmbedding != null) DecisionTrigger.VECTOR_MEMORY_MATCH else DecisionTrigger.FAST_PATH_TEXT,
+                    reason = reason,
+                    sourcePackage = sourcePackage,
+                    classification = null,
+                    embedding = capturedEmbedding,
+                    matchedVectorId = null,
+                    similarityScore = similarityScore
+                )
+            )
+        }
+
         mainHandler.post {
             if (isOverlayShowing) return@post
 
-            val layoutInflater = LayoutInflater.from(service)
-            val view = createOverlayProgrammaticView(reason, sourcePackage)
+            val view = createCapybaraZenOverlayView(
+                reason = reason,
+                sourcePackage = sourcePackage,
+                capturedEmbedding = capturedEmbedding,
+                similarityScore = similarityScore,
+                onAllowTemporarily = onAllowTemporarily
+            )
             overlayView = view
 
             val params = WindowManager.LayoutParams(
@@ -41,7 +114,6 @@ class BlockOverlayManager(private val service: AccessibilityService) {
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                         WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                         WindowManager.LayoutParams.FLAG_FULLSCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply {
@@ -72,92 +144,327 @@ class BlockOverlayManager(private val service: AccessibilityService) {
         }
     }
 
-    private fun createOverlayProgrammaticView(reason: String, sourcePackage: String): View {
-        // High-contrast, clean dark shield UI matching SentinelEdge anti-tamper aesthetic
-        val root = android.widget.LinearLayout(service).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(0xFA090D16.toInt()) // Deep solid slate/black shield
-            setPadding(64, 96, 64, 96)
-        }
-
-        // Shield Header Icon & Title
-        val icon = android.widget.ImageView(service).apply {
-            setImageResource(android.R.drawable.ic_lock_lock)
-            setColorFilter(0xFFDC2626.toInt()) // Crimson alert
-            layoutParams = android.widget.LinearLayout.LayoutParams(160, 160).apply {
-                bottomMargin = 32
+    /**
+     * Redirects the browser's active blocked tab to a clean safe page so the user can reopen Chrome
+     * immediately without getting stuck in an infinite block loop.
+     */
+    fun redirectBrowserTabToSafePage(sourcePackage: String) {
+        try {
+            val safeUri = Uri.parse(SAFE_REDIRECT_URL)
+            val intent = Intent(Intent.ACTION_VIEW, safeUri).apply {
+                if (sourcePackage in BROWSER_PACKAGES) {
+                    setPackage(sourcePackage)
+                    // Reuse the existing tab in this browser so the offending tab is overwritten
+                    putExtra(Browser.EXTRA_APPLICATION_ID, sourcePackage)
+                }
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            service.startActivity(intent)
+        } catch (e: Exception) {
+            try {
+                val fallback = Intent(Intent.ACTION_VIEW, Uri.parse(SAFE_REDIRECT_URL)).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                service.startActivity(fallback)
+            } catch (ignored: Exception) {
             }
         }
-        root.addView(icon)
+    }
 
-        val title = TextView(service).apply {
-            text = "Content Blocked by SentinelEdge"
-            textSize = 22f
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(0xFFFFFFFF.toInt())
+    private fun dp(value: Int): Int {
+        val density = service.resources.displayMetrics.density
+        return (value * density).toInt()
+    }
+
+    private fun roundedBg(fillColor: Int, strokeColor: Int = 0, strokeWidthDp: Int = 0, radiusDp: Int = 16): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp).toFloat()
+            setColor(fillColor)
+            if (strokeWidthDp > 0 && strokeColor != 0) {
+                setStroke(dp(strokeWidthDp), strokeColor)
+            }
+        }
+    }
+
+    private fun createCapybaraZenOverlayView(
+        reason: String,
+        sourcePackage: String,
+        capturedEmbedding: FloatArray?,
+        similarityScore: Float,
+        onAllowTemporarily: (() -> Unit)?
+    ): View {
+        val scrollRoot = ScrollView(service).apply {
+            setBackgroundColor(Color.parseColor("#FA12100E")) // Warm Capybara Zen Stone Dark
+            isFillViewport = true
+        }
+
+        val root = LinearLayout(service).apply {
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            layoutParams = android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 16 }
+            setPadding(dp(24), dp(40), dp(24), dp(36))
+        }
+
+        // 1. Zen Badge Pill
+        val badge = TextView(service).apply {
+            text = "🍊 CAPYGUARD ZEN SHIELD"
+            textSize = 11f
+            setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(Color.parseColor("#FDE68A"))
+            background = roundedBg(
+                fillColor = Color.parseColor("#451A03"),
+                strokeColor = Color.parseColor("#D97706"),
+                strokeWidthDp = 1,
+                radiusDp = 20
+            )
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(18)
+            }
+        }
+        root.addView(badge)
+
+        // 2. Capybara Zen Guardian Artwork Card
+        val imageContainer = LinearLayout(service).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = roundedBg(
+                fillColor = Color.parseColor("#FAF8F5"),
+                strokeColor = Color.parseColor("#D97706"),
+                strokeWidthDp = 3,
+                radiusDp = 28
+            )
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            layoutParams = LinearLayout.LayoutParams(dp(150), dp(150)).apply {
+                bottomMargin = dp(18)
+            }
+        }
+
+        val capyImage = ImageView(service).apply {
+            setImageResource(R.drawable.capybara_zen_guardian)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+            background = roundedBg(fillColor = Color.parseColor("#FAF8F5"), radiusDp = 22)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        imageContainer.addView(capyImage)
+        root.addView(imageContainer)
+
+        // 3. Zen Greeting & Subtitle
+        val title = TextView(service).apply {
+            text = "Hold on friend, let's stay chill."
+            textSize = 22f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#FEF3C7")) // Warm Amber-100
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
         }
         root.addView(title)
 
         val desc = TextView(service).apply {
-            text = "Prohibited visual or textual content was intercepted in real-time."
+            text = "CapyGuard Zen Shield paused this page to protect your focus and peace of mind."
             textSize = 14f
-            setTextColor(0xFF94A3B8.toInt())
+            setTextColor(Color.parseColor("#A8A29E")) // Stone-400
             gravity = Gravity.CENTER
-            layoutParams = android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 24 }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(20) }
         }
         root.addView(desc)
 
-        // Reason Card
-        val detailBox = android.widget.LinearLayout(service).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setBackgroundColor(0xFF1E293B.toInt())
-            setPadding(32, 24, 32, 24)
-            layoutParams = android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 48 }
+        // 4. Inspection Detail Card
+        val detailBox = LinearLayout(service).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(
+                fillColor = Color.parseColor("#1C1917"),
+                strokeColor = Color.parseColor("#44403C"),
+                strokeWidthDp = 1,
+                radiusDp = 16
+            )
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(20) }
         }
 
         val reasonLabel = TextView(service).apply {
             text = "Trigger: $reason"
             textSize = 13f
-            setTextColor(0xFFF87171.toInt())
-            setTypeface(android.graphics.Typeface.MONOSPACE)
+            setTextColor(Color.parseColor("#FCD34D")) // Amber-300
+            setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
         }
         detailBox.addView(reasonLabel)
 
         val pkgLabel = TextView(service).apply {
-            text = "Source: $sourcePackage"
+            text = "Source App: $sourcePackage"
             textSize = 12f
-            setTextColor(0xFF64748B.toInt())
-            setTypeface(android.graphics.Typeface.MONOSPACE)
+            setTextColor(Color.parseColor("#A8A29E"))
+            setTypeface(Typeface.MONOSPACE)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
         }
         detailBox.addView(pkgLabel)
+
+        if (similarityScore > 0f) {
+            val simLabel = TextView(service).apply {
+                text = "Vector Memory Match: ${"%.1f".format(similarityScore * 100)}%"
+                textSize = 12f
+                setTextColor(Color.parseColor("#F59E0B"))
+                setTypeface(Typeface.MONOSPACE)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4) }
+            }
+            detailBox.addView(simLabel)
+        }
         root.addView(detailBox)
 
-        // Feedback / Action Buttons
-        val buttonRow = android.widget.LinearLayout(service).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
+        // Status Feedback Message
+        val feedbackToast = TextView(service).apply {
+            text = ""
+            textSize = 12f
+            setTextColor(Color.parseColor("#4ADE80"))
             gravity = Gravity.CENTER
-            layoutParams = android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        root.addView(feedbackToast)
+
+        // 5. Primary Action: Clean Safe Tab / Redirect Browser (Blum-style tab reset!)
+        val isBrowser = sourcePackage in BROWSER_PACKAGES
+        val safeTabBtn = Button(service).apply {
+            text = if (isBrowser) "✨ Clean Tab & Open Safe Page" else "✨ Open Clean Safe Tab"
+            isAllCaps = false
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = roundedBg(fillColor = Color.parseColor("#D97706"), radiusDp = 12) // Warm Amber-600
+            setOnClickListener {
+                dismissOverlay()
+                redirectBrowserTabToSafePage(sourcePackage)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(48)
+            ).apply { bottomMargin = dp(10) }
+        }
+        root.addView(safeTabBtn)
+
+        // 6. Quick In-Overlay Calibration Row ("Not NSFW" / "Definitely NSFW")
+        val calibrationRow = LinearLayout(service).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+
+        val notNsfwBtn = Button(service).apply {
+            text = "Not NSFW (Allow)"
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(Color.parseColor("#E7E5E4"))
+            background = roundedBg(
+                fillColor = Color.parseColor("#292524"),
+                strokeColor = Color.parseColor("#57534E"),
+                strokeWidthDp = 1,
+                radiusDp = 10
+            )
+            setOnClickListener {
+                onAllowTemporarily?.invoke()
+                if (capturedEmbedding != null) {
+                    overlayScope.launch {
+                        withContext(Dispatchers.IO) {
+                            vectorStore.removeClosestMatchingEmbedding(capturedEmbedding)
+                        }
+                        dismissOverlay()
+                    }
+                } else {
+                    dismissOverlay()
+                }
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                rightMargin = dp(6)
+            }
+        }
+        calibrationRow.addView(notNsfwBtn)
+
+        val confirmNsfwBtn = Button(service).apply {
+            text = "Definitely NSFW"
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(Color.parseColor("#FECACA"))
+            background = roundedBg(
+                fillColor = Color.parseColor("#450A0A"),
+                strokeColor = Color.parseColor("#991B1B"),
+                strokeWidthDp = 1,
+                radiusDp = 10
+            )
+            setOnClickListener {
+                if (capturedEmbedding != null) {
+                    overlayScope.launch {
+                        withContext(Dispatchers.IO) {
+                            vectorStore.ingestConfirmedNsfw(
+                                vector = capturedEmbedding,
+                                label = "USER_CONFIRMED_NSFW",
+                                sourcePackage = sourcePackage
+                            )
+                        }
+                        feedbackToast.text = "✓ Pattern reinforced in local Vector Memory."
+                        feedbackToast.visibility = View.VISIBLE
+                    }
+                } else {
+                    feedbackToast.text = "✓ Fast-path rule active. Redirecting..."
+                    feedbackToast.visibility = View.VISIBLE
+                    dismissOverlay()
+                    redirectBrowserTabToSafePage(sourcePackage)
+                }
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                leftMargin = dp(6)
+            }
+        }
+        calibrationRow.addView(confirmNsfwBtn)
+        root.addView(calibrationRow)
+
+        // 7. Bottom Row: Open CapyGuard Dashboard & Return to Home
+        val bottomRow = LinearLayout(service).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
 
-        val feedbackBtn = Button(service).apply {
-            text = "Review & Give Feedback"
-            setBackgroundColor(0xFF2563EB.toInt())
-            setTextColor(0xFFFFFFFF.toInt())
+        val reviewInAppBtn = Button(service).apply {
+            text = "Open CapyGuard"
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(Color.parseColor("#FDE68A"))
+            background = roundedBg(
+                fillColor = Color.parseColor("#1C1917"),
+                strokeColor = Color.parseColor("#78350F"),
+                strokeWidthDp = 1,
+                radiusDp = 10
+            )
             setOnClickListener {
                 dismissOverlay()
                 val intent = Intent("com.sentinel.edge.ACTION_FEEDBACK").apply {
@@ -166,29 +473,38 @@ class BlockOverlayManager(private val service: AccessibilityService) {
                 }
                 service.startActivity(intent)
             }
-            layoutParams = android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-                140
-            ).apply { bottomMargin = 16 }
+            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                rightMargin = dp(6)
+            }
         }
-        buttonRow.addView(feedbackBtn)
+        bottomRow.addView(reviewInAppBtn)
 
-        val dismissBtn = Button(service).apply {
+        val homeBtn = Button(service).apply {
             text = "Return to Home"
-            setBackgroundColor(0xFF334155.toInt())
-            setTextColor(0xFFE2E8F0.toInt())
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(Color.parseColor("#A8A29E"))
+            background = roundedBg(
+                fillColor = Color.parseColor("#1C1917"),
+                strokeColor = Color.parseColor("#292524"),
+                strokeWidthDp = 1,
+                radiusDp = 10
+            )
             setOnClickListener {
                 dismissOverlay()
+                if (isBrowser) {
+                    redirectBrowserTabToSafePage(sourcePackage)
+                }
                 service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
             }
-            layoutParams = android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-                140
-            )
+            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                leftMargin = dp(6)
+            }
         }
-        buttonRow.addView(dismissBtn)
+        bottomRow.addView(homeBtn)
+        root.addView(bottomRow)
 
-        root.addView(buttonRow)
-        return root
+        scrollRoot.addView(root)
+        return scrollRoot
     }
 }

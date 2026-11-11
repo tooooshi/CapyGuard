@@ -1,6 +1,6 @@
 package com.sentinel.edge.ui.feedback
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -13,9 +13,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.sentinel.edge.decision.DecisionTrigger
 import com.sentinel.edge.decision.LastBlockedItem
-import com.sentinel.edge.learning.RemovalResult
 import com.sentinel.edge.learning.VectorStoreRepository
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -23,8 +21,8 @@ import java.util.*
 
 /**
  * BlockedContentFeedbackDialog
- * 
- * Production Jetpack Compose dialog allowing users to calibrate the edge ML engine:
+ *
+ * CapyGuard Zen Jetpack Compose dialog allowing users to calibrate the edge ML engine:
  * - 'Not NSFW' (False Positive): Removes closest matching embedding from VectorMemoryDatabase.
  * - 'Definitely NSFW' (True Positive): Ingests current frame's 512-dim embedding with confirmation label.
  */
@@ -38,10 +36,15 @@ fun BlockedContentFeedbackDialog(
     if (lastBlocked == null) {
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text("No Recent Interception") },
-            text = { Text("There are no recent content blocks recorded in memory to review.") },
+            containerColor = Color(0xFF1C1917),
+            titleContentColor = Color(0xFFFEF3C7),
+            textContentColor = Color(0xFFA8A29E),
+            title = { Text("No Recent Interception", fontWeight = FontWeight.Bold) },
+            text = { Text("There are no recent content blocks recorded in this session to review.") },
             confirmButton = {
-                TextButton(onClick = onDismiss) { Text("OK") }
+                TextButton(onClick = onDismiss) {
+                    Text("Close", color = Color(0xFFF59E0B))
+                }
             }
         )
         return
@@ -57,10 +60,11 @@ fun BlockedContentFeedbackDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(
-                containerColor = Color(0xFF0F172A) // Slate-900
+                containerColor = Color(0xFF1C1917) // Warm Capybara Stone Dark
             ),
+            border = BorderStroke(1.dp, Color(0xFF78350F)),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(8.dp)
@@ -70,28 +74,27 @@ fun BlockedContentFeedbackDialog(
                     .fillMaxWidth()
                     .padding(24.dp)
             ) {
-                // Header
                 Text(
-                    text = "Review Blocked Content",
-                    fontSize = 20.sp,
+                    text = "🍊 Review Blocked Content",
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = Color(0xFFFEF3C7)
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
                     text = "Your feedback calibrates on-device k-NN vector memory with zero cloud egress.",
-                    fontSize = 13.sp,
-                    color = Color(0xFF94A3B8)
+                    fontSize = 12.sp,
+                    color = Color(0xFFA8A29E)
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Detail Box
                 Surface(
-                    color = Color(0xFF1E293B),
-                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF12100E),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Color(0xFF292524)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
@@ -101,57 +104,55 @@ fun BlockedContentFeedbackDialog(
                         ) {
                             Text(
                                 text = "App: ${lastBlocked.sourcePackage}",
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
-                                color = Color(0xFFE2E8F0)
+                                color = Color(0xFFE7E5E4)
                             )
                             Text(
                                 text = formattedTime,
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
-                                color = Color(0xFF64748B)
+                                color = Color(0xFF78716C)
                             )
                         }
 
                         Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
-                            text = "Reason: ${lastBlocked.reason}",
+                            text = "Trigger: ${lastBlocked.reason}",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Color(0xFFF87171)
+                            color = Color(0xFFFCD34D)
                         )
 
                         if (lastBlocked.similarityScore > 0f) {
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Vector Similarity: ${"%.3f".format(lastBlocked.similarityScore)}",
+                                text = "Vector Similarity: ${"%.1f".format(lastBlocked.similarityScore * 100)}%",
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
-                                color = Color(0xFF38BDF8)
+                                color = Color(0xFFF59E0B)
                             )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
                 if (feedbackStatus != null) {
                     Text(
                         text = feedbackStatus!!,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         color = Color(0xFF4ADE80),
                         modifier = Modifier.padding(bottom = 12.dp)
                     )
                 }
 
-                // Action Buttons
                 if (!isProcessing) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Option A: False Positive (Not NSFW)
                         Button(
                             onClick = {
                                 isProcessing = true
@@ -162,31 +163,30 @@ fun BlockedContentFeedbackDialog(
                                         val msg = if (result.isRemoved) {
                                             "False positive unlearned: Removed matching vector #${result.removedEntityId}."
                                         } else {
-                                            "No conflicting vector found in local memory (was TFLite/Fast-path block)."
+                                            "No conflicting vector found in local memory."
                                         }
                                         feedbackStatus = msg
                                         onFeedbackProcessed(msg)
                                     } else {
-                                        feedbackStatus = "Fast-path text block; no visual embedding stored."
-                                        onFeedbackProcessed("Fast-path text block.")
+                                        feedbackStatus = "Fast-path text rule triggered this block."
+                                        onFeedbackProcessed("Fast-path text rule noted.")
                                     }
                                     isProcessing = false
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF334155),
-                                contentColor = Color.White
+                                containerColor = Color(0xFF292524),
+                                contentColor = Color(0xFFE7E5E4)
                             ),
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = "Not NSFW\n(False Positive)",
+                                text = "Not NSFW\n(Unlearn)",
                                 fontSize = 12.sp,
                                 maxLines = 2
                             )
                         }
 
-                        // Option B: True Positive (Definitely NSFW)
                         Button(
                             onClick = {
                                 isProcessing = true
@@ -209,7 +209,7 @@ fun BlockedContentFeedbackDialog(
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFFDC2626), // Alert Red
+                                containerColor = Color(0xFFD97706),
                                 contentColor = Color.White
                             ),
                             modifier = Modifier.weight(1f)
@@ -228,11 +228,11 @@ fun BlockedContentFeedbackDialog(
                         onClick = onDismiss,
                         modifier = Modifier.align(Alignment.End)
                     ) {
-                        Text("Close", color = Color(0xFF94A3B8))
+                        Text("Close", color = Color(0xFFA8A29E))
                     }
                 } else {
                     CircularProgressIndicator(
-                        color = Color(0xFF38BDF8),
+                        color = Color(0xFFF59E0B),
                         modifier = Modifier
                             .size(36.dp)
                             .align(Alignment.CenterHorizontally)
