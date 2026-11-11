@@ -39,23 +39,24 @@ class VectorStoreRepository(
     private val cachedVectors = ArrayList<CachedVector>()
     private var isCacheLoaded = false
 
-    @Synchronized
     suspend fun warmUpCache() = withContext(Dispatchers.IO) {
         val entities = dao.getAllEmbeddings()
-        cachedVectors.clear()
-        for (entity in entities) {
-            cachedVectors.add(
-                CachedVector(
-                    id = entity.id,
-                    timestamp = entity.timestamp,
-                    vector = entity.vector,
-                    label = entity.label,
-                    sourcePackage = entity.sourcePackage
+        synchronized(this@VectorStoreRepository) {
+            cachedVectors.clear()
+            for (entity in entities) {
+                cachedVectors.add(
+                    CachedVector(
+                        id = entity.id,
+                        timestamp = entity.timestamp,
+                        vector = entity.vector,
+                        label = entity.label,
+                        sourcePackage = entity.sourcePackage
+                    )
                 )
-            )
+            }
+            isCacheLoaded = true
+            Log.i(TAG, "Vector memory cache loaded: ${cachedVectors.size} entries.")
         }
-        isCacheLoaded = true
-        Log.i(TAG, "Vector memory cache loaded: ${cachedVectors.size} entries.")
     }
 
     fun observeAllEmbeddings(): Flow<List<BlockedEmbeddingEntity>> = dao.observeAllEmbeddings()
