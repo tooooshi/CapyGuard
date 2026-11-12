@@ -257,11 +257,15 @@ class TFLiteEmbeddingEngine(
     }
 
     /**
-     * Built-in 512-dimensional Spatial Perceptual Descriptor & YCbCr Skin-Tone Estimator.
+     * Built-in 512-dimensional Spatial Perceptual Descriptor & YCbCr Skin-Cluster / Bikini Estimator.
      * Divides the 224x224 frame into an 8x8 spatial grid (64 cells x 8 features = 512 dimensions):
      *   [meanR, meanG, meanB, meanY, meanCb, meanCr, skinRatio, edgeVariance]
-     * Always produces a unit-normalized 512-dim vector so on-device Room k-NN Vector Memory
-     * can learn, match, and unlearn visual patterns in < 2ms even without an external .tflite model.
+     *
+     * Specifically engineered for mobile feeds (Instagram / Facebook / TikTok) where the top & bottom
+     * rows are UI chrome and the post image occupies the center 6x6 viewport (gy in 1..6, gx in 1..6):
+     * - Measures overall skin ratio, center-viewport skin ratio, contiguous high-skin cells,
+     *   and vertical torso/body span (skinActiveRows) to distinguish a small face avatar from
+     *   a bikini / lingerie / revealing body post.
      */
     private fun computePerceptualClassification(bitmap: Bitmap, startTime: Long): ClassificationResult {
         val embedding = FloatArray(EMBEDDING_DIM)
@@ -272,6 +276,10 @@ class TFLiteEmbeddingEngine(
 
         var totalSkinPixels = 0
         var centerSkinPixels = 0
+        var highSkinCenterCells = 0
+        var veryHighSkinCenterCells = 0
+        var strapContrastCells = 0
+        val activeCenterRows = BooleanArray(gridSize)
         val totalPixels = (INPUT_WIDTH * INPUT_HEIGHT).toFloat()
 
         for (gy in 0 until gridSize) {
@@ -309,18 +317,18 @@ class TFLiteEmbeddingEngine(
                         sumCr += cr / 255f
                         lumSqSum += (y / 255f) * (y / 255f)
 
-                        // Human skin-tone cluster in YCbCr + RGB rules
-                        val isSkin = (y > 60f) &&
-                                (cb in 77f..127f) &&
-                                (cr in 133f..173f) &&
-                                (r > 95f && g > 40f && b > 20f) &&
+                        // Human skin-tone cluster across diverse skin tones in YCbCr + RGB rules
+                        val isSkin = (y > 55f) &&
+                                (cb in 75f..130f) &&
+                                (cr in 131f..176f) &&
+                                (r > 85f && g > 35f && b > 18f) &&
                                 (r > g && r > b) &&
-                                (r - minOf(g, b) > 15f)
+                                (r - minOf(g, b) > 12f)
 
                         if (isSkin) {
                             cellSkin += 1f
                             totalSkinPixels++
-                            if (gx in 2..5 && gy in 1..6) {
+                            if (gx in 1..6 && gy in 1..6) {
                                 centerSkinPixels++
                             }
                         }
@@ -329,6 +337,22 @@ class TFLiteEmbeddingEngine(
 
                 val meanY = sumY / pixelsPerCell
                 val variance = (lumSqSum / pixelsPerCell - meanY * meanY).coerceAtLeast(0f)
+                val stdDev = Math.sqrt(variance.toDouble()).toFloat()
+                val cellSkinRatio = cellSkin / pixelsPerCell
+
+                if (gx in 1..6 && gy in 1..6) {
+                    if (cellSkinRatio >= 0.30f) {
+                        highSkinCenterCells++
+                        activeCenterRows[gy] = true
+                        if (stdDev >= 0.06f) {
+                            strapContrastCells++
+                        }
+                    }
+                    if (cellSkinRatio >= 0.50f) {
+                        veryHighSkinCenterCells++
+                    }
+                }
+
                 val baseIdx = (gy * gridSize + gx) * 8
                 embedding[baseIdx + 0] = sumR / pixelsPerCell
                 embedding[baseIdx + 1] = sumG / pixelsPerCell
@@ -336,26 +360,40 @@ class TFLiteEmbeddingEngine(
                 embedding[baseIdx + 3] = meanY
                 embedding[baseIdx + 4] = sumCb / pixelsPerCell
                 embedding[baseIdx + 5] = sumCr / pixelsPerCell
-                embedding[baseIdx + 6] = cellSkin / pixelsPerCell
-                embedding[baseIdx + 7] = Math.sqrt(variance.toDouble()).toFloat()
+                embedding[baseIdx + 6] = cellSkinRatio
+                embedding[baseIdx + 7] = stdDev
             }
         }
 
         normalizeVectorInPlace(embedding)
 
         val overallSkinRatio = totalSkinPixels / totalPixels
-        val centerTotal = (4 * 6 * cellW * cellH).toFloat()
+        val centerTotal = (6 * 6 * cellW * cellH).toFloat()
         val centerSkinRatio = centerSkinPixels / centerTotal
+        val skinActiveRows = activeCenterRows.count { it }
 
-        // Composite skin exposure score
-        val exposureScore = (overallSkinRatio * 0.5f + centerSkinRatio * 0.5f).coerceIn(0f, 1f)
-        val sexyScore = (exposureScore * 1.4f).coerceIn(0f, 0.95f)
-        val pornScore = ((exposureScore - 0.15f).coerceAtLeast(0f) * 1.25f).coerceIn(0f, 0.80f)
-        val neutralScore = (1f - maxOf(sexyScore, pornScore)).coerceIn(0.05f, 1f)
+        // Distinguish small face/avatar (1-2 rows) from revealing body/bikini post (3+ vertical rows & 4+ high-skin cells)
+        val torsoClusterBoost = if (skinActiveRows >= 3 && highSkinCenterCells >= 4) {
+            0.22f + (highSkinCenterCells.coerceAtMost(16) * 0.025f) + (strapContrastCells.coerceAtMost(6) * 0.015f)
+        } else {
+            0f
+        }
 
-        // Route any frame with noticeable skin ratio or learned visual signature through AMBIGUOUS
-        // so that the on-device k-NN Vector Memory is always consulted for user-learned blocks!
-        val zone = if (exposureScore >= 0.18f) InferenceZone.AMBIGUOUS else InferenceZone.AMBIGUOUS
+        val exposureScore = (overallSkinRatio * 0.35f + centerSkinRatio * 0.65f).coerceIn(0f, 1f)
+        val sexyScore = (exposureScore * 1.35f + torsoClusterBoost).coerceIn(0f, 0.96f)
+        val pornScore = if (veryHighSkinCenterCells >= 10 && skinActiveRows >= 4) {
+            (0.75f + (veryHighSkinCenterCells - 10) * 0.02f).coerceIn(0.75f, 0.92f)
+        } else {
+            ((exposureScore - 0.15f).coerceAtLeast(0f) * 1.35f).coerceIn(0f, 0.88f)
+        }
+        val neutralScore = (1f - maxOf(sexyScore, pornScore)).coerceIn(0.04f, 1f)
+
+        val zone = if (pornScore > THRESHOLD_HARD_BLOCK) {
+            InferenceZone.HARD_BLOCK
+        } else {
+            // Route through AMBIGUOUS so k-NN Vector Memory & Social Feed Shield thresholds are always evaluated
+            InferenceZone.AMBIGUOUS
+        }
         val duration = SystemClock.elapsedRealtime() - startTime
 
         return ClassificationResult(

@@ -42,14 +42,38 @@ class DecisionEngine(
             """(?i)(/r/nsfw|/r/gonewild|/r/realgirls|/r/porn|nsfw_sub|nsfw_content)"""
         )
 
+        // Instagram & Facebook auto-generate accessibility contentDescription on ImageViews:
+        // e.g., "Photo by X, may be an image of 1 person, bikini, swimwear, beach"
+        val META_AI_REVEALING_ALT_TEXT: Pattern = Pattern.compile(
+            """(?i)(may be an image of|photo by|image may contain)[^.\n]{0,120}\b(bikini|swimsuit|swimwear|lingerie|underwear|panties|thong|bra|cleavage|underboob|sideboob|topless|shirtless|boudoir)\b"""
+        )
+
+        // Revealing / Bikini / Thirst-Trap captions, hashtags, and bio bait on Social Media & Web
+        val SOCIAL_REVEALING_TRIGGERS: Pattern = Pattern.compile(
+            """(?i)(\b(bikini|swimsuit|swimwear|lingerie|underboob|sideboob|cleavage|thong|panties|boudoir|thirst\s*trap|thirsttrap|twerk|booty\s*pic|onlyfans\s*leak|fansly|camgirl|stripchat)\b|#bikini|#swimwear|#lingerie|#thirsttrap|#baddie|#cleavage|#booty|👙)"""
+        )
+
         private val NIGHT_OWL_RISK_TERMS = Pattern.compile(
-            """(?i)\b(thirst\s*trap|lingerie|bikini\s*haul|boudoir|onlyfans\s*leak|camgirl|stripchat|fansly|leaked\s*nudes|18\+|nsfw_twt)\b"""
+            """(?i)\b(thirst\s*trap|lingerie|bikini\s*haul|boudoir|onlyfans\s*leak|camgirl|stripchat|fansly|leaked\s*nudes|18\+|nsfw_twt|after\s*dark|uncensored|spicy\s*link|link\s*in\s*bio)\b"""
+        )
+
+        val SOCIAL_APP_PACKAGES = setOf(
+            "com.instagram.android",
+            "com.instagram.barcelona",
+            "com.facebook.katana",
+            "com.facebook.lite",
+            "com.zhiliaoapp.musically",
+            "com.ss.android.ugc.trill",
+            "com.twitter.android",
+            "com.reddit.frontpage",
+            "com.snapchat.android",
+            "com.pinterest"
         )
     }
 
     /**
-     * Fast-Path Step: Evaluates visible text and URL nodes from AccessibilityNodeInfo.
-     * Bypasses heavy screen capture when an obvious explicit domain or keyword is present.
+     * Fast-Path Step: Evaluates visible text, accessibility alt-text, and URL nodes from AccessibilityNodeInfo.
+     * Bypasses heavy screen capture when an obvious explicit domain, keyword, or Instagram/FB alt-text is present.
      */
     fun evaluateFastPath(textPayload: String, currentPackage: String): FastPathResult {
         if (textPayload.isBlank()) {
@@ -57,6 +81,7 @@ class DecisionEngine(
         }
 
         val lowerPayload = textPayload.lowercase()
+        val isSocialFeedShieldOn = customFilterManager?.isSocialFeedShieldEnabled() ?: true
 
         // 0. Check user-defined custom blocked terms first
         customFilterManager?.getCustomBlockedTerms()?.forEach { term ->
@@ -112,7 +137,32 @@ class DecisionEngine(
                 )
             }
 
-            // 4. Night Owl Zen Mode (11 PM - 6 AM): tighten late-night scrolling rules
+            // 4. Social Feed Shield: Check Instagram / Facebook AI image alt-text & bikini/revealing triggers
+            if (isSocialFeedShieldOn) {
+                val altTextMatcher = META_AI_REVEALING_ALT_TEXT.matcher(textPayload)
+                if (altTextMatcher.find()) {
+                    val matched = altTextMatcher.group()
+                    Log.w(TAG, "Social Feed Shield matched Meta/IG image alt-text: $matched")
+                    return FastPathResult(
+                        isMatched = true,
+                        reason = "👙 Social Feed Shield (Image Alt-Text): '$matched'",
+                        matchedKeyword = matched
+                    )
+                }
+
+                val socialTriggerMatcher = SOCIAL_REVEALING_TRIGGERS.matcher(textPayload)
+                if (socialTriggerMatcher.find()) {
+                    val matched = socialTriggerMatcher.group()
+                    Log.w(TAG, "Social Feed Shield matched revealing trigger: $matched ($currentPackage)")
+                    return FastPathResult(
+                        isMatched = true,
+                        reason = "👙 Social Feed Shield: Revealing trigger '$matched' blocked",
+                        matchedKeyword = matched
+                    )
+                }
+            }
+
+            // 5. Night Owl Zen Mode (11 PM - 6 AM): tighten late-night scrolling rules
             if (customFilterManager?.isNightWatchCurrentlyActive() == true) {
                 val nightRiskMatcher = NIGHT_OWL_RISK_TERMS.matcher(textPayload)
                 if (nightRiskMatcher.find()) {
@@ -141,6 +191,8 @@ class DecisionEngine(
     ): DecisionResult = withContext(Dispatchers.Default) {
         val startTime = System.currentTimeMillis()
         val isNightWatch = customFilterManager?.isNightWatchCurrentlyActive() == true
+        val isSocialFeedShieldOn = customFilterManager?.isSocialFeedShieldEnabled() ?: true
+        val isSocialApp = sourcePackage in SOCIAL_APP_PACKAGES
 
         // 1. Fast-Path Heuristic Check on any text visible in frame
         val fastPath = evaluateFastPath(contextText, sourcePackage)
@@ -219,7 +271,27 @@ class DecisionEngine(
             return@withContext result
         }
 
-        // Night Owl Zen Mode: Also block high-skin-exposure visuals (> 68% Sexy score) late at night
+        // Case D: Social Feed Shield (Bikini / Lingerie / Revealing Body Skin-Cluster Detection)
+        if (isSocialFeedShieldOn) {
+            val revealingThreshold = if (isSocialApp) 0.62f else 0.68f
+            if (classification.sexy >= revealingThreshold) {
+                val appLabel = if (isSocialApp) "Instagram/Social Feed" else "Screen"
+                val result = DecisionResult(
+                    shouldBlock = true,
+                    trigger = DecisionTrigger.TFLITE_HARD_BLOCK,
+                    reason = "👙 Social Feed Shield ($appLabel): Revealing skin-cluster exposure (${(classification.sexy * 100).toInt()}%) paused",
+                    classificationResult = classification,
+                    similarityScore = memoryMatch.bestSimilarity,
+                    evaluatedInMs = System.currentTimeMillis() - startTime,
+                    sourcePackage = sourcePackage,
+                    capturedEmbedding = classification.embedding
+                )
+                updateLastBlockedContext(result)
+                return@withContext result
+            }
+        }
+
+        // Case E: Night Owl Zen Mode: Also block high-skin-exposure visuals (> 68% Sexy score) late at night
         if (isNightWatch && classification.sexy > 0.68f) {
             val result = DecisionResult(
                 shouldBlock = true,

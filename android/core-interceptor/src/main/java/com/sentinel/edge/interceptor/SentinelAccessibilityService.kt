@@ -214,7 +214,7 @@ class SentinelAccessibilityService : AccessibilityService() {
         var mentionsTamperAction: String? = null
 
         var inspectedNodes = 0
-        val maxNodesToInspect = 80
+        val maxNodesToInspect = 140
 
         while (queue.isNotEmpty() && inspectedNodes < maxNodesToInspect) {
             val node = queue.removeFirst()
@@ -361,7 +361,8 @@ class SentinelAccessibilityService : AccessibilityService() {
      * Immediate Zen Shield Interception:
      * 1. If in a browser (like Chrome), automatically redirects the active tab to a clean safe page
      *    so the offending page or Incognito tab is replaced and Chrome can be used again without getting locked out!
-     * 2. For non-browser apps, navigates back.
+     * 2. If in a social feed app (Instagram, Facebook, TikTok, etc.), scrolls the feed past the triggering post
+     *    and navigates back out of any open Reel/Explore post so the user isn't stuck on the same post.
      * 3. Displays the fullscreen Capybara Zen Shield overlay.
      */
     private fun executeInterception(
@@ -376,6 +377,9 @@ class SentinelAccessibilityService : AccessibilityService() {
         if (sourcePackage in BlockOverlayManager.BROWSER_PACKAGES) {
             overlayManager.redirectBrowserTabToSafePage(sourcePackage)
         } else {
+            if (sourcePackage in DecisionEngine.SOCIAL_APP_PACKAGES) {
+                scrollSocialFeedPastPost()
+            }
             performGlobalAction(GLOBAL_ACTION_BACK)
         }
 
@@ -388,6 +392,32 @@ class SentinelAccessibilityService : AccessibilityService() {
                 allowGraceUntilMs = SystemClock.elapsedRealtime() + ALLOW_GRACE_PERIOD_MS
             }
         )
+    }
+
+    /**
+     * Scrolls the active social media feed container forward so that when the user returns to
+     * Instagram / Facebook / TikTok, the triggering bikini/revealing post has already been scrolled past.
+     */
+    private fun scrollSocialFeedPastPost() {
+        try {
+            val root = rootInActiveWindow ?: return
+            val queue = ArrayDeque<AccessibilityNodeInfo>()
+            queue.add(root)
+            var visited = 0
+            while (queue.isNotEmpty() && visited < 60) {
+                val node = queue.removeFirst()
+                visited++
+                if (node.isScrollable) {
+                    node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                    break
+                }
+                for (i in 0 until node.childCount) {
+                    node.getChild(i)?.let { queue.add(it) }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to auto-scroll social feed container", e)
+        }
     }
 
     override fun onInterrupt() {

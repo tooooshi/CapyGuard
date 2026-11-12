@@ -27,8 +27,21 @@ class CustomFilterManager(context: Context) {
         private const val KEY_BLOCK_INCOGNITO = "guard_block_incognito"
         private const val KEY_SETTINGS_SELF_DEFENSE = "guard_settings_self_defense"
         private const val KEY_NIGHT_OWL_MODE = "guard_night_owl_mode"
+        private const val KEY_SOCIAL_FEED_SHIELD = "guard_social_feed_shield"
         private const val KEY_NIGHT_START_HOUR = "guard_night_start_hour"
         private const val KEY_NIGHT_END_HOUR = "guard_night_end_hour"
+
+        /**
+         * Pure helper for checking whether an hour (0..23) falls inside a [startHour, endHour) window,
+         * handling midnight wrap-around (e.g. 23:00 -> 06:00).
+         */
+        fun isHourInNightWindow(hour: Int, startHour: Int = 23, endHour: Int = 6): Boolean {
+            return if (startHour > endHour) {
+                hour >= startHour || hour < endHour
+            } else {
+                hour in startHour until endHour
+            }
+        }
     }
 
     private val prefs: SharedPreferences =
@@ -43,6 +56,7 @@ class CustomFilterManager(context: Context) {
                 .putBoolean(KEY_BLOCK_INCOGNITO, true)
                 .putBoolean(KEY_SETTINGS_SELF_DEFENSE, true)
                 .putBoolean(KEY_NIGHT_OWL_MODE, true)
+                .putBoolean(KEY_SOCIAL_FEED_SHIELD, true)
                 .putInt(KEY_NIGHT_START_HOUR, 23) // 11:00 PM
                 .putInt(KEY_NIGHT_END_HOUR, 6)    // 6:00 AM
                 .apply()
@@ -76,6 +90,14 @@ class CustomFilterManager(context: Context) {
     }
 
     @Synchronized
+    fun isSocialFeedShieldEnabled(): Boolean = prefs.getBoolean(KEY_SOCIAL_FEED_SHIELD, true)
+
+    @Synchronized
+    fun setSocialFeedShieldEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SOCIAL_FEED_SHIELD, enabled).apply()
+    }
+
+    @Synchronized
     fun getNightStartHour(): Int = prefs.getInt(KEY_NIGHT_START_HOUR, 23)
 
     @Synchronized
@@ -89,14 +111,7 @@ class CustomFilterManager(context: Context) {
     fun isNightWatchCurrentlyActive(): Boolean {
         if (!isNightOwlModeEnabled()) return false
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val start = getNightStartHour()
-        val end = getNightEndHour()
-        return if (start > end) {
-            // Spans midnight (e.g. 23:00 to 06:00)
-            hour >= start || hour < end
-        } else {
-            hour in start until end
-        }
+        return isHourInNightWindow(hour, getNightStartHour(), getNightEndHour())
     }
 
     // --- Custom Blocklist & Whitelist ---

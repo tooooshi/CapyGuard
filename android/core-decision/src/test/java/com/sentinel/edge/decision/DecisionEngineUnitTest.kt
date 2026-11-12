@@ -65,4 +65,64 @@ class DecisionEngineUnitTest {
         assertEquals("AMBIGUOUS", evaluateZone(porn = 0.20f, hentai = 0.01f, sexy = 0.65f))
         assertEquals("SAFE", evaluateZone(porn = 0.01f, hentai = 0.01f, sexy = 0.05f))
     }
+
+    @Test
+    fun testSocialFeedShield_metaAiImageAltTextDetection() {
+        val igBikiniAlt = "Photo by summer_vibes on Instagram. May be an image of 1 person, bikini, swimwear, ocean and beach"
+        assertTrue(
+            "Instagram AI alt-text for bikini photo must be detected",
+            DecisionEngine.META_AI_REVEALING_ALT_TEXT.matcher(igBikiniAlt).find()
+        )
+
+        val fbLingerieAlt = "May be an image of 1 person, standing, lingerie, bedroom"
+        assertTrue(
+            "Facebook AI alt-text for lingerie photo must be detected",
+            DecisionEngine.META_AI_REVEALING_ALT_TEXT.matcher(fbLingerieAlt).find()
+        )
+
+        val safeFoodAlt = "Photo by chef_mario. May be an image of food, pasta and indoor"
+        assertFalse(
+            "Safe Instagram food photo alt-text must NOT trigger",
+            DecisionEngine.META_AI_REVEALING_ALT_TEXT.matcher(safeFoodAlt).find()
+        )
+    }
+
+    @Test
+    fun testSocialFeedShield_revealingCaptionsAndHashtags() {
+        assertTrue(
+            "Bikini hashtag must trigger Social Feed Shield",
+            DecisionEngine.SOCIAL_REVEALING_TRIGGERS.matcher("Beach day #bikini #summer").find()
+        )
+        assertTrue(
+            "Swimwear / lingerie caption must trigger Social Feed Shield",
+            DecisionEngine.SOCIAL_REVEALING_TRIGGERS.matcher("New lingerie haul try-on").find()
+        )
+        assertTrue(
+            "Bikini emoji must trigger Social Feed Shield",
+            DecisionEngine.SOCIAL_REVEALING_TRIGGERS.matcher("Poolside vibes 👙☀️").find()
+        )
+        assertFalse(
+            "Normal fitness or coding caption must NOT trigger",
+            DecisionEngine.SOCIAL_REVEALING_TRIGGERS.matcher("Morning 5k run and coffee before work").find()
+        )
+    }
+
+    @Test
+    fun testNightOwlWindow_midnightWrapAround() {
+        // Default window: 23:00 (11 PM) to 06:00 (6 AM)
+        assertTrue("11 PM (23) must be inside Night Owl window", CustomFilterManager.isHourInNightWindow(23, 23, 6))
+        assertTrue("Midnight (0) must be inside Night Owl window", CustomFilterManager.isHourInNightWindow(0, 23, 6))
+        assertTrue("3 AM (3) must be inside Night Owl window", CustomFilterManager.isHourInNightWindow(3, 23, 6))
+        assertTrue("5 AM (5) must be inside Night Owl window", CustomFilterManager.isHourInNightWindow(5, 23, 6))
+        assertFalse("6 AM (6) boundary must exit Night Owl window", CustomFilterManager.isHourInNightWindow(6, 23, 6))
+        assertFalse("2 PM (14) must be outside Night Owl window", CustomFilterManager.isHourInNightWindow(14, 23, 6))
+    }
+
+    @Test
+    fun testSocialAppPackages_coverage() {
+        assertTrue(DecisionEngine.SOCIAL_APP_PACKAGES.contains("com.instagram.android"))
+        assertTrue(DecisionEngine.SOCIAL_APP_PACKAGES.contains("com.facebook.katana"))
+        assertTrue(DecisionEngine.SOCIAL_APP_PACKAGES.contains("com.zhiliaoapp.musically"))
+    }
 }
+

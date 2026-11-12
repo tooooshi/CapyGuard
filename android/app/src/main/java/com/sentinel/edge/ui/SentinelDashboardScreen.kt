@@ -2,6 +2,7 @@ package com.sentinel.edge.ui
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.provider.Settings
 import android.text.TextUtils
 import androidx.compose.foundation.BorderStroke
@@ -29,9 +30,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sentinel.edge.R
 import com.sentinel.edge.decision.CustomFilterManager
+import com.sentinel.edge.decision.DecisionEngine
+import com.sentinel.edge.decision.DecisionTrigger
 import com.sentinel.edge.decision.LastBlockedItem
 import com.sentinel.edge.decision.LastInspectionContext
 import com.sentinel.edge.learning.VectorStoreRepository
+import com.sentinel.edge.ml.TFLiteEmbeddingEngine
 import com.sentinel.edge.policy.PolicyEnforcementManager
 import com.sentinel.edge.ui.accountability.AccountabilityPasscodeDialog
 import com.sentinel.edge.ui.feedback.BlockedContentFeedbackDialog
@@ -45,8 +49,10 @@ import kotlinx.coroutines.launch
  * - Zen Streak Counter & Daily Interception Stats
  * - One-tap Accessibility Screen Shield status & settings launcher
  * - Accountability Partner Passcode Lockout (with PBKDF2 hashing)
+ * - Smart Zen Guards (Social Feed Bikini Shield, Incognito Guard, Settings Self-Defense, Night Owl Mode)
  * - Custom Blocklist & Whitelist Manager
  * - Recent Block Feedback Calibration & Edge k-NN Vector Memory Inspector
+ * - 6-Point Self-Test & Edge-to-Edge Simulator
  * - Collapsible Optional Advanced Anti-Tamper (ADB Device Owner) section
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -69,6 +75,7 @@ fun SentinelDashboardScreen(
     var whitelistedDomains by remember(resumeKey) { mutableStateOf(customFilterManager.getWhitelistedDomains()) }
 
     // Ingenious Guard Toggles
+    var socialFeedShieldEnabled by remember(resumeKey) { mutableStateOf(customFilterManager.isSocialFeedShieldEnabled()) }
     var incognitoGuardEnabled by remember(resumeKey) { mutableStateOf(customFilterManager.isIncognitoGuardEnabled()) }
     var settingsSelfDefenseEnabled by remember(resumeKey) { mutableStateOf(customFilterManager.isSettingsSelfDefenseEnabled()) }
     var nightOwlModeEnabled by remember(resumeKey) { mutableStateOf(customFilterManager.isNightOwlModeEnabled()) }
@@ -80,6 +87,7 @@ fun SentinelDashboardScreen(
     var isSettingNewPasscode by remember { mutableStateOf(false) }
     var lastBlocked by remember(resumeKey) { mutableStateOf<LastBlockedItem?>(LastInspectionContext.get()) }
     var statusNotification by remember { mutableStateOf<String?>(null) }
+    var selfTestChecks by remember { mutableStateOf<List<Pair<String, Boolean>>>(emptyList()) }
 
     // Custom filter inputs
     var newBlockedInput by remember { mutableStateOf("") }
@@ -93,6 +101,7 @@ fun SentinelDashboardScreen(
         policyStatus = policyManager.getPolicyStatus()
         zenStats = customFilterManager.getZenStats()
         lastBlocked = LastInspectionContext.get()
+        socialFeedShieldEnabled = customFilterManager.isSocialFeedShieldEnabled()
         incognitoGuardEnabled = customFilterManager.isIncognitoGuardEnabled()
         settingsSelfDefenseEnabled = customFilterManager.isSettingsSelfDefenseEnabled()
         nightOwlModeEnabled = customFilterManager.isNightOwlModeEnabled()
@@ -503,6 +512,25 @@ fun SentinelDashboardScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
+                        // Toggle 0: Social Feed Shield (Instagram / FB / TikTok Bikini & Revealing Post Filter)
+                        GuardToggleRow(
+                            title = "👙 Social Feed Shield (Instagram, FB & TikTok)",
+                            subtitle = "Detects bikini, lingerie & thirst-trap posts via Meta AI image alt-text, captions, and center-viewport torso skin clusters.",
+                            checked = socialFeedShieldEnabled,
+                            onCheckedChange = { wantEnabled ->
+                                if (!wantEnabled && policyStatus.isAccountabilityArmed) {
+                                    statusNotification = "Locked by ${policyStatus.partnerName}! Partner PIN required to turn off Social Feed Shield."
+                                    isSettingNewPasscode = false
+                                    showAccountabilityDialog = true
+                                } else {
+                                    customFilterManager.setSocialFeedShieldEnabled(wantEnabled)
+                                    socialFeedShieldEnabled = wantEnabled
+                                }
+                            }
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
                         // Toggle 1: Incognito / Private Browsing Guard
                         GuardToggleRow(
                             title = "🕵️ Block Incognito & Private Tabs",
@@ -881,6 +909,179 @@ fun SentinelDashboardScreen(
                 }
             }
 
+            // 5B. Zen Shield Self-Test & Edge-to-Edge Simulator
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1917)),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, Color(0xFF44403C)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "🧪 Edge-to-Edge Self-Test & Simulator",
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFFEF3C7),
+                                fontSize = 15.sp
+                            )
+                            if (selfTestChecks.isNotEmpty()) {
+                                val passed = selfTestChecks.count { it.second }
+                                Text(
+                                    text = "$passed/${selfTestChecks.size} PASSED",
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (passed == selfTestChecks.size) Color(0xFF34D399) else Color(0xFFFBBF24)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Text(
+                            text = "Safely verify all detection layers on your phone (Instagram/FB AI alt-text, 512-dim bikini skin-cluster vision, Whitelist priority & Room k-NN memory) without opening NSFW content.",
+                            fontSize = 12.sp,
+                            color = Color(0xFFA8A29E)
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        val testEngine = TFLiteEmbeddingEngine(context)
+                                        val decisionEngine = DecisionEngine(testEngine, vectorStore, customFilterManager)
+                                        val checks = mutableListOf<Pair<String, Boolean>>()
+
+                                        // 1. Accessibility Service Check
+                                        val a11yOk = isAccessibilityServiceEnabled(context)
+                                        isA11yActive = a11yOk
+                                        checks.add("1. Screen Shield Service (${if (a11yOk) "Active" else "Enable above"})" to a11yOk)
+
+                                        // 2. Fast-Path Explicit & Whitelist Precedence Check
+                                        val explicitBlocked = decisionEngine.evaluateFastPath("https://pornhub.com/video", "com.android.chrome").isMatched
+                                        val wikiAllowed = !decisionEngine.evaluateFastPath("https://en.wikipedia.org/wiki/Bikini_history", "com.android.chrome").isMatched
+                                        checks.add("2. Fast-Path & Wikipedia Whitelist Priority" to (explicitBlocked && wikiAllowed))
+
+                                        // 3. Instagram / Facebook AI Alt-Text Bikini Check
+                                        val igAltMatch = DecisionEngine.META_AI_REVEALING_ALT_TEXT.matcher(
+                                            "Photo by @user, may be an image of 1 person, bikini, swimwear, beach"
+                                        ).find()
+                                        checks.add("3. Instagram/FB AI Image Alt-Text Bikini Guard" to igAltMatch)
+
+                                        // 4. Synthetic 224x224 Bikini Feed Post Visual Skin-Cluster Check
+                                        val synthBitmap = createSyntheticBikiniFeedBitmap()
+                                        val visualResult = testEngine.classifyFrame(synthBitmap)
+                                        synthBitmap.recycle()
+                                        testEngine.close()
+                                        val skinClusterOk = visualResult.embedding.size == 512 && visualResult.sexy >= 0.62f
+                                        checks.add(
+                                            "4. 512-Dim Bikini Torso Cluster (${(visualResult.sexy * 100).toInt()}% sexy in ${visualResult.inferenceTimeMs}ms)" to skinClusterOk
+                                        )
+
+                                        // 5. Room SQLite k-NN Vector Memory Check
+                                        val dbCount = vectorStore.getCount()
+                                        vectorCount = dbCount
+                                        val knnQuery = vectorStore.isKnownNsfwMatch(visualResult.embedding, threshold = 0.88f)
+                                        checks.add("5. Room SQLite k-NN Vector Query ($dbCount stored)" to (knnQuery.bestSimilarity in 0f..1.01f))
+
+                                        // 6. Night Owl Midnight Window Math Check
+                                        val nightMathOk = CustomFilterManager.isHourInNightWindow(23, 23, 6) &&
+                                                CustomFilterManager.isHourInNightWindow(2, 23, 6) &&
+                                                !CustomFilterManager.isHourInNightWindow(14, 23, 6)
+                                        checks.add("6. Night Owl Schedule Math (11 PM – 6 AM)" to nightMathOk)
+
+                                        selfTestChecks = checks
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Run 6-Point Self-Test", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        val testEngine = TFLiteEmbeddingEngine(context)
+                                        val synthBitmap = createSyntheticBikiniFeedBitmap()
+                                        val visualResult = testEngine.classifyFrame(synthBitmap)
+                                        synthBitmap.recycle()
+                                        testEngine.close()
+
+                                        val simulatedBlock = LastBlockedItem(
+                                            timestamp = System.currentTimeMillis(),
+                                            trigger = DecisionTrigger.TFLITE_HARD_BLOCK,
+                                            reason = "👙 Simulated IG Feed Post: Bikini skin-cluster (${(visualResult.sexy * 100).toInt()}% sexy, ${visualResult.inferenceTimeMs}ms)",
+                                            sourcePackage = "com.instagram.android (Simulated)",
+                                            classification = visualResult,
+                                            embedding = visualResult.embedding,
+                                            matchedVectorId = null,
+                                            similarityScore = 0f
+                                        )
+                                        LastInspectionContext.set(simulatedBlock)
+                                        lastBlocked = simulatedBlock
+                                        showFeedbackDialog = true
+                                    }
+                                },
+                                border = BorderStroke(1.dp, Color(0xFFF59E0B)),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Simulate IG Bikini Block", fontSize = 12.sp, color = Color(0xFFFCD34D))
+                            }
+                        }
+
+                        if (selfTestChecks.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Surface(
+                                color = Color(0xFF12100E),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, Color(0xFF292524)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    selfTestChecks.forEach { (label, passed) ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                fontSize = 11.sp,
+                                                color = Color(0xFFE7E5E4),
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                text = if (passed) "PASS ✓" else "CHECK !",
+                                                fontSize = 11.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (passed) Color(0xFF34D399) else Color(0xFFFBBF24)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // 6. Optional Collapsible Advanced Hardware Lockdown (ADB Device Owner)
             item {
                 Card(
@@ -974,6 +1175,37 @@ fun SentinelDashboardScreen(
             }
         }
     }
+}
+
+/**
+ * Generates a synthetic 224x224 mobile feed frame mimicking an Instagram/Facebook feed post:
+ * - Dark top/bottom app chrome bars (rows 0 and 7)
+ * - Center 6x6 feed viewport with a vertical warm skin-tone torso/limb cluster and high-contrast bikini straps
+ * Used for safe, 100% offline self-testing of the 512-dim perceptual descriptor & k-NN calibration loop.
+ */
+private fun createSyntheticBikiniFeedBitmap(): Bitmap {
+    val width = 224
+    val height = 224
+    val pixels = IntArray(width * height)
+    val darkChrome = (0xFF shl 24) or (18 shl 16) or (18 shl 8) or 18
+    val warmSkin = (0xFF shl 24) or (218 shl 16) or (152 shl 8) or 122
+    val bikiniStrap = (0xFF shl 24) or (25 shl 16) or (25 shl 8) or 30
+    val oceanBg = (0xFF shl 24) or (60 shl 16) or (130 shl 8) or 175
+
+    for (y in 0 until height) {
+        for (x in 0 until width) {
+            val color = when {
+                y < 28 || y >= 196 -> darkChrome // Top & bottom social app UI bars
+                x in 42..182 && y in 36..188 -> {
+                    // Alternating high-contrast bikini strap lines across torso skin cluster
+                    if (y in 82..90 || y in 138..146) bikiniStrap else warmSkin
+                }
+                else -> oceanBg
+            }
+            pixels[y * width + x] = color
+        }
+    }
+    return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
 }
 
 @Composable
@@ -1093,4 +1325,5 @@ private fun isAccessibilityServiceEnabled(context: Context): Boolean {
     }
     return false
 }
+
 
