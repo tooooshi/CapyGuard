@@ -26,6 +26,7 @@ dependencies {
     implementation(project(":core-decision"))
     implementation(project(":core-ml"))
     implementation(project(":core-learning"))
+    implementation(project(":core-policy"))
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 

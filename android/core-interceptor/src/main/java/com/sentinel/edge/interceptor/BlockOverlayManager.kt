@@ -11,11 +11,13 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.Browser
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -24,6 +26,7 @@ import com.sentinel.edge.decision.DecisionTrigger
 import com.sentinel.edge.decision.LastBlockedItem
 import com.sentinel.edge.decision.LastInspectionContext
 import com.sentinel.edge.learning.VectorStoreRepository
+import com.sentinel.edge.policy.AccountabilityPasscodeManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,6 +41,7 @@ import kotlinx.coroutines.withContext
  * - Warm Capybara Zen Guardian artwork & peaceful aesthetic
  * - Smart Browser Tab Redirection (redirects blocked browser tabs to a clean safe page like BlockerX/Blum so Chrome is never locked out)
  * - Direct in-overlay Feedback calibration ("Not NSFW" / "Definitely NSFW")
+ * - No-ADB Settings Self-Defense Shield (requires Partner Passcode when user tries to uninstall or disable CapyGuard in Android Settings)
  */
 class BlockOverlayManager(
     private val service: AccessibilityService,
@@ -80,7 +84,6 @@ class BlockOverlayManager(
         similarityScore: Float = 0f,
         onAllowTemporarily: (() -> Unit)? = null
     ) {
-        // Ensure LastInspectionContext is populated even on Fast-Path blocks so Feedback modal always works
         if (LastInspectionContext.get() == null || LastInspectionContext.get()?.reason != reason) {
             LastInspectionContext.set(
                 LastBlockedItem(
@@ -129,6 +132,48 @@ class BlockOverlayManager(
         }
     }
 
+    /**
+     * Displays the No-ADB Settings Self-Defense Shield when the user navigates to CapyGuard's
+     * App Info (Uninstall / Force Stop) or Accessibility toggle page in Android Settings while
+     * Accountability Partner Lock is armed.
+     */
+    fun showSettingsTamperShield(
+        accountabilityManager: AccountabilityPasscodeManager,
+        tamperReason: String,
+        onPartnerUnlocked: () -> Unit
+    ) {
+        mainHandler.post {
+            if (isOverlayShowing) return@post
+
+            val view = createSettingsTamperView(
+                accountabilityManager = accountabilityManager,
+                tamperReason = tamperReason,
+                onPartnerUnlocked = onPartnerUnlocked
+            )
+            overlayView = view
+
+            // Allow soft keyboard input for entering the Partner PIN
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        WindowManager.LayoutParams.FLAG_FULLSCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.CENTER
+                softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            }
+
+            try {
+                windowManager.addView(view, params)
+                isOverlayShowing = true
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
     fun dismissOverlay() {
         mainHandler.post {
             if (isOverlayShowing && overlayView != null) {
@@ -154,7 +199,6 @@ class BlockOverlayManager(
             val intent = Intent(Intent.ACTION_VIEW, safeUri).apply {
                 if (sourcePackage in BROWSER_PACKAGES) {
                     setPackage(sourcePackage)
-                    // Reuse the existing tab in this browser so the offending tab is overwritten
                     putExtra(Browser.EXTRA_APPLICATION_ID, sourcePackage)
                 }
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -185,6 +229,187 @@ class BlockOverlayManager(
                 setStroke(dp(strokeWidthDp), strokeColor)
             }
         }
+    }
+
+    private fun createSettingsTamperView(
+        accountabilityManager: AccountabilityPasscodeManager,
+        tamperReason: String,
+        onPartnerUnlocked: () -> Unit
+    ): View {
+        val partnerName = accountabilityManager.getPartnerName()
+        val scrollRoot = ScrollView(service).apply {
+            setBackgroundColor(Color.parseColor("#FA12100E"))
+            isFillViewport = true
+        }
+
+        val root = LinearLayout(service).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(36), dp(24), dp(36))
+        }
+
+        val badge = TextView(service).apply {
+            text = "🔒 ACCOUNTABILITY SELF-DEFENSE"
+            textSize = 11f
+            setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(Color.parseColor("#FDE68A"))
+            background = roundedBg(
+                fillColor = Color.parseColor("#451A03"),
+                strokeColor = Color.parseColor("#D97706"),
+                strokeWidthDp = 1,
+                radiusDp = 20
+            )
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(16) }
+        }
+        root.addView(badge)
+
+        val imageContainer = LinearLayout(service).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = roundedBg(
+                fillColor = Color.parseColor("#FAF8F5"),
+                strokeColor = Color.parseColor("#D97706"),
+                strokeWidthDp = 3,
+                radiusDp = 26
+            )
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            layoutParams = LinearLayout.LayoutParams(dp(130), dp(130)).apply {
+                bottomMargin = dp(16)
+            }
+        }
+
+        val capyImage = ImageView(service).apply {
+            setImageResource(R.drawable.capybara_shield_emblem)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+            background = roundedBg(fillColor = Color.parseColor("#FAF8F5"), radiusDp = 20)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        imageContainer.addView(capyImage)
+        root.addView(imageContainer)
+
+        val title = TextView(service).apply {
+            text = "Protected by $partnerName"
+            textSize = 21f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#FEF3C7"))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        root.addView(title)
+
+        val desc = TextView(service).apply {
+            text = "CapyGuard Settings Self-Defense paused '$tamperReason'. Hand your phone to $partnerName to enter their passcode if you need to modify or uninstall CapyGuard."
+            textSize = 13f
+            setTextColor(Color.parseColor("#A8A29E"))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(18) }
+        }
+        root.addView(desc)
+
+        val pinInput = EditText(service).apply {
+            hint = "Enter $partnerName's 4–6 Digit PIN"
+            setHintTextColor(Color.parseColor("#78716C"))
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            gravity = Gravity.CENTER
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            background = roundedBg(
+                fillColor = Color.parseColor("#1C1917"),
+                strokeColor = Color.parseColor("#D97706"),
+                strokeWidthDp = 1,
+                radiusDp = 12
+            )
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+        root.addView(pinInput)
+
+        val errorLabel = TextView(service).apply {
+            text = ""
+            textSize = 12f
+            setTextColor(Color.parseColor("#F87171"))
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+        root.addView(errorLabel)
+
+        val stayStrongBtn = Button(service).apply {
+            text = "🍊 Stay Strong & Return Home"
+            isAllCaps = false
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = roundedBg(fillColor = Color.parseColor("#D97706"), radiusDp = 12)
+            setOnClickListener {
+                dismissOverlay()
+                service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(48)
+            ).apply { bottomMargin = dp(10) }
+        }
+        root.addView(stayStrongBtn)
+
+        val unlockBtn = Button(service).apply {
+            text = "Verify Partner PIN & Unlock"
+            isAllCaps = false
+            textSize = 13f
+            setTextColor(Color.parseColor("#FDE68A"))
+            background = roundedBg(
+                fillColor = Color.parseColor("#292524"),
+                strokeColor = Color.parseColor("#78350F"),
+                strokeWidthDp = 1,
+                radiusDp = 12
+            )
+            setOnClickListener {
+                val pin = pinInput.text?.toString()?.trim() ?: ""
+                if (pin.length < 4) {
+                    errorLabel.text = "Please enter at least 4 digits."
+                    errorLabel.visibility = View.VISIBLE
+                    return@setOnClickListener
+                }
+                val verification = accountabilityManager.verifyPasscode(pin)
+                if (verification.isValid) {
+                    accountabilityManager.disarmLockdown(pin)
+                    onPartnerUnlocked()
+                    dismissOverlay()
+                } else {
+                    errorLabel.text = verification.errorMessage ?: "Incorrect partner PIN."
+                    errorLabel.visibility = View.VISIBLE
+                }
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(44)
+            )
+        }
+        root.addView(unlockBtn)
+
+        scrollRoot.addView(root)
+        return scrollRoot
     }
 
     private fun createCapybaraZenOverlayView(
@@ -262,7 +487,7 @@ class BlockOverlayManager(
             text = "Hold on friend, let's stay chill."
             textSize = 22f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#FEF3C7")) // Warm Amber-100
+            setTextColor(Color.parseColor("#FEF3C7"))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -274,7 +499,7 @@ class BlockOverlayManager(
         val desc = TextView(service).apply {
             text = "CapyGuard Zen Shield paused this page to protect your focus and peace of mind."
             textSize = 14f
-            setTextColor(Color.parseColor("#A8A29E")) // Stone-400
+            setTextColor(Color.parseColor("#A8A29E"))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -302,7 +527,7 @@ class BlockOverlayManager(
         val reasonLabel = TextView(service).apply {
             text = "Trigger: $reason"
             textSize = 13f
-            setTextColor(Color.parseColor("#FCD34D")) // Amber-300
+            setTextColor(Color.parseColor("#FCD34D"))
             setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
         }
         detailBox.addView(reasonLabel)
@@ -334,7 +559,6 @@ class BlockOverlayManager(
         }
         root.addView(detailBox)
 
-        // Status Feedback Message
         val feedbackToast = TextView(service).apply {
             text = ""
             textSize = 12f
@@ -348,7 +572,7 @@ class BlockOverlayManager(
         }
         root.addView(feedbackToast)
 
-        // 5. Primary Action: Clean Safe Tab / Redirect Browser (Blum-style tab reset!)
+        // 5. Primary Action: Clean Safe Tab / Redirect Browser
         val isBrowser = sourcePackage in BROWSER_PACKAGES
         val safeTabBtn = Button(service).apply {
             text = if (isBrowser) "✨ Clean Tab & Open Safe Page" else "✨ Open Clean Safe Tab"
@@ -356,7 +580,7 @@ class BlockOverlayManager(
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
-            background = roundedBg(fillColor = Color.parseColor("#D97706"), radiusDp = 12) // Warm Amber-600
+            background = roundedBg(fillColor = Color.parseColor("#D97706"), radiusDp = 12)
             setOnClickListener {
                 dismissOverlay()
                 redirectBrowserTabToSafePage(sourcePackage)

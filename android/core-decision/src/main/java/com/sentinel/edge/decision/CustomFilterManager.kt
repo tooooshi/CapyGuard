@@ -2,11 +2,13 @@ package com.sentinel.edge.decision
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.util.Calendar
 
 /**
  * CustomFilterManager
  *
  * Manages user-defined custom blocked domains/keywords, whitelisted safe domains,
+ * Zen Guard Toggles (Incognito Guard, No-ADB Settings Self-Defense, Night Owl Zen Mode),
  * and Zen Streak & interception telemetry on-device via SharedPreferences.
  */
 class CustomFilterManager(context: Context) {
@@ -20,6 +22,13 @@ class CustomFilterManager(context: Context) {
         private const val KEY_TODAY_INTERCEPTIONS = "today_interceptions_count"
         private const val KEY_LAST_DAY_BUCKET = "last_day_bucket"
         private const val KEY_STREAK_RESET_TIMESTAMP = "streak_reset_timestamp_ms"
+
+        // Ingenious Guard Toggles
+        private const val KEY_BLOCK_INCOGNITO = "guard_block_incognito"
+        private const val KEY_SETTINGS_SELF_DEFENSE = "guard_settings_self_defense"
+        private const val KEY_NIGHT_OWL_MODE = "guard_night_owl_mode"
+        private const val KEY_NIGHT_START_HOUR = "guard_night_start_hour"
+        private const val KEY_NIGHT_END_HOUR = "guard_night_end_hour"
     }
 
     private val prefs: SharedPreferences =
@@ -31,9 +40,66 @@ class CustomFilterManager(context: Context) {
             prefs.edit()
                 .putLong(KEY_INSTALL_TIMESTAMP, now)
                 .putLong(KEY_STREAK_RESET_TIMESTAMP, now)
+                .putBoolean(KEY_BLOCK_INCOGNITO, true)
+                .putBoolean(KEY_SETTINGS_SELF_DEFENSE, true)
+                .putBoolean(KEY_NIGHT_OWL_MODE, true)
+                .putInt(KEY_NIGHT_START_HOUR, 23) // 11:00 PM
+                .putInt(KEY_NIGHT_END_HOUR, 6)    // 6:00 AM
                 .apply()
         }
     }
+
+    // --- Ingenious Guard Settings ---
+
+    @Synchronized
+    fun isIncognitoGuardEnabled(): Boolean = prefs.getBoolean(KEY_BLOCK_INCOGNITO, true)
+
+    @Synchronized
+    fun setIncognitoGuardEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BLOCK_INCOGNITO, enabled).apply()
+    }
+
+    @Synchronized
+    fun isSettingsSelfDefenseEnabled(): Boolean = prefs.getBoolean(KEY_SETTINGS_SELF_DEFENSE, true)
+
+    @Synchronized
+    fun setSettingsSelfDefenseEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SETTINGS_SELF_DEFENSE, enabled).apply()
+    }
+
+    @Synchronized
+    fun isNightOwlModeEnabled(): Boolean = prefs.getBoolean(KEY_NIGHT_OWL_MODE, true)
+
+    @Synchronized
+    fun setNightOwlModeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NIGHT_OWL_MODE, enabled).apply()
+    }
+
+    @Synchronized
+    fun getNightStartHour(): Int = prefs.getInt(KEY_NIGHT_START_HOUR, 23)
+
+    @Synchronized
+    fun getNightEndHour(): Int = prefs.getInt(KEY_NIGHT_END_HOUR, 6)
+
+    /**
+     * Checks if Night Owl Zen Mode is both enabled and currently within the active late-night window
+     * (default 11:00 PM to 6:00 AM local time).
+     */
+    @Synchronized
+    fun isNightWatchCurrentlyActive(): Boolean {
+        if (!isNightOwlModeEnabled()) return false
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val start = getNightStartHour()
+        val end = getNightEndHour()
+        return if (start > end) {
+            // Spans midnight (e.g. 23:00 to 06:00)
+            hour >= start || hour < end
+        } else {
+            hour in start until end
+        }
+    }
+
+    // --- Custom Blocklist & Whitelist ---
 
     @Synchronized
     fun getCustomBlockedTerms(): List<String> {

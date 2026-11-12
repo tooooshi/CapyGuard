@@ -41,6 +41,10 @@ class DecisionEngine(
         private val SOCIAL_NSFW_SUBPATHS = Pattern.compile(
             """(?i)(/r/nsfw|/r/gonewild|/r/realgirls|/r/porn|nsfw_sub|nsfw_content)"""
         )
+
+        private val NIGHT_OWL_RISK_TERMS = Pattern.compile(
+            """(?i)\b(thirst\s*trap|lingerie|bikini\s*haul|boudoir|onlyfans\s*leak|camgirl|stripchat|fansly|leaked\s*nudes|18\+|nsfw_twt)\b"""
+        )
     }
 
     /**
@@ -107,6 +111,20 @@ class DecisionEngine(
                     matchedKeyword = matched
                 )
             }
+
+            // 4. Night Owl Zen Mode (11 PM - 6 AM): tighten late-night scrolling rules
+            if (customFilterManager?.isNightWatchCurrentlyActive() == true) {
+                val nightRiskMatcher = NIGHT_OWL_RISK_TERMS.matcher(textPayload)
+                if (nightRiskMatcher.find()) {
+                    val matched = nightRiskMatcher.group()
+                    Log.w(TAG, "Night Owl Zen Mode intercepted late-night risk term: $matched")
+                    return FastPathResult(
+                        isMatched = true,
+                        reason = "🌙 Night Owl Zen Guard (11 PM–6 AM): '$matched' blocked for restful sleep",
+                        matchedKeyword = matched
+                    )
+                }
+            }
         }
 
         return FastPathResult(isMatched = false)
@@ -114,7 +132,7 @@ class DecisionEngine(
 
     /**
      * Visual & Vector Evaluation: Takes downscaled screen bitmap, runs TFLite dual-tensor
-     * inference, and routes ambiguous frames to on-device k-NN vector memory.
+     * inference (or 512-dim spatial perceptual descriptor), and routes frames to on-device k-NN vector memory.
      */
     suspend fun evaluateScreenFrame(
         screenBitmap: Bitmap,
@@ -122,6 +140,7 @@ class DecisionEngine(
         contextText: String = ""
     ): DecisionResult = withContext(Dispatchers.Default) {
         val startTime = System.currentTimeMillis()
+        val isNightWatch = customFilterManager?.isNightWatchCurrentlyActive() == true
 
         // 1. Fast-Path Heuristic Check on any text visible in frame
         val fastPath = evaluateFastPath(contextText, sourcePackage)
@@ -140,11 +159,15 @@ class DecisionEngine(
             return@withContext result
         }
 
-        // 2. TFLite Dual-Tensor Inference
+        // 2. TFLite Dual-Tensor Inference (or 512-dim Spatial Perceptual Descriptor)
         val classification = tfliteEngine.classifyFrame(screenBitmap)
 
-        // Case A: Hard Block (Porn or Hentai > 0.85)
-        if (classification.zone == InferenceZone.HARD_BLOCK) {
+        // Case A: Hard Block (Porn or Hentai > 0.85, or > 0.72 during Night Owl hours)
+        val hardBlockThreshold = if (isNightWatch) 0.72f else 0.85f
+        if (classification.zone == InferenceZone.HARD_BLOCK ||
+            classification.porn > hardBlockThreshold ||
+            classification.hentai > hardBlockThreshold
+        ) {
             val dominantClass = if (classification.porn > classification.hentai) "Porn" else "Hentai"
             val score = maxOf(classification.porn, classification.hentai)
             val result = DecisionResult(
@@ -175,21 +198,38 @@ class DecisionEngine(
             )
         }
 
-        // Case C: Ambiguous Zone (Sexy > 0.60 or Porn in [0.40, 0.85])
-        // Pass 512-dim embedding to local k-NN Vector Memory
-        val memoryMatch = vectorStore.isKnownNsfwMatch(classification.embedding, threshold = 0.88f)
+        // Case C: Ambiguous Zone -> Pass 512-dim embedding to local k-NN Vector Memory
+        // Night Owl Zen Mode lowers similarity threshold from 0.88 to 0.82 for heightened protection
+        val similarityThreshold = if (isNightWatch) 0.82f else 0.88f
+        val memoryMatch = vectorStore.isKnownNsfwMatch(classification.embedding, threshold = similarityThreshold)
 
         if (memoryMatch.isMatch) {
             val result = DecisionResult(
                 shouldBlock = true,
                 trigger = DecisionTrigger.VECTOR_MEMORY_MATCH,
-                reason = "Vector Memory Match: ${(memoryMatch.bestSimilarity * 100).toInt()}% similarity to known blocked pattern",
+                reason = "Vector Memory Match: ${(memoryMatch.bestSimilarity * 100).toInt()}% similarity to learned pattern",
                 classificationResult = classification,
                 similarityScore = memoryMatch.bestSimilarity,
                 evaluatedInMs = System.currentTimeMillis() - startTime,
                 sourcePackage = sourcePackage,
                 capturedEmbedding = classification.embedding,
                 matchedVectorId = memoryMatch.matchedEntityId
+            )
+            updateLastBlockedContext(result)
+            return@withContext result
+        }
+
+        // Night Owl Zen Mode: Also block high-skin-exposure visuals (> 68% Sexy score) late at night
+        if (isNightWatch && classification.sexy > 0.68f) {
+            val result = DecisionResult(
+                shouldBlock = true,
+                trigger = DecisionTrigger.TFLITE_HARD_BLOCK,
+                reason = "🌙 Night Owl Zen Guard: High visual skin exposure (${(classification.sexy * 100).toInt()}%) paused during late-night hours",
+                classificationResult = classification,
+                similarityScore = memoryMatch.bestSimilarity,
+                evaluatedInMs = System.currentTimeMillis() - startTime,
+                sourcePackage = sourcePackage,
+                capturedEmbedding = classification.embedding
             )
             updateLastBlockedContext(result)
             return@withContext result

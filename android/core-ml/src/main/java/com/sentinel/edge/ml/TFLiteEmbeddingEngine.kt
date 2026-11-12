@@ -147,20 +147,8 @@ class TFLiteEmbeddingEngine(
         logitsOutput[0].fill(0f)
         embeddingsOutput[0].fill(0f)
 
-        // 4. Run inference with dual outputs
-        val tflite = interpreter ?: run {
-            Log.e(TAG, "Interpreter not initialized. Returning synthetic safe result.")
-            return ClassificationResult(
-                neutral = 1.0f,
-                sexy = 0f,
-                porn = 0f,
-                hentai = 0f,
-                drawings = 0f,
-                embedding = FloatArray(EMBEDDING_DIM),
-                zone = InferenceZone.SAFE,
-                inferenceTimeMs = 0
-            )
-        }
+        // 4. Run inference with dual outputs (or fall back to 512-dim spatial perceptual descriptor)
+        val tflite = interpreter ?: return computePerceptualClassification(resized, startTime)
 
         val inputs = arrayOf<Any>(inputBuffer)
         tflite.runForMultipleInputsOutputs(inputs, outputMap)
@@ -266,6 +254,120 @@ class TFLiteEmbeddingEngine(
                 vector[i] /= norm
             }
         }
+    }
+
+    /**
+     * Built-in 512-dimensional Spatial Perceptual Descriptor & YCbCr Skin-Tone Estimator.
+     * Divides the 224x224 frame into an 8x8 spatial grid (64 cells x 8 features = 512 dimensions):
+     *   [meanR, meanG, meanB, meanY, meanCb, meanCr, skinRatio, edgeVariance]
+     * Always produces a unit-normalized 512-dim vector so on-device Room k-NN Vector Memory
+     * can learn, match, and unlearn visual patterns in < 2ms even without an external .tflite model.
+     */
+    private fun computePerceptualClassification(bitmap: Bitmap, startTime: Long): ClassificationResult {
+        val embedding = FloatArray(EMBEDDING_DIM)
+        val gridSize = 8
+        val cellW = INPUT_WIDTH / gridSize // 28
+        val cellH = INPUT_HEIGHT / gridSize // 28
+        val pixelsPerCell = (cellW * cellH).toFloat()
+
+        var totalSkinPixels = 0
+        var centerSkinPixels = 0
+        val totalPixels = (INPUT_WIDTH * INPUT_HEIGHT).toFloat()
+
+        for (gy in 0 until gridSize) {
+            for (gx in 0 until gridSize) {
+                var sumR = 0f
+                var sumG = 0f
+                var sumB = 0f
+                var sumY = 0f
+                var sumCb = 0f
+                var sumCr = 0f
+                var cellSkin = 0f
+                var lumSqSum = 0f
+
+                val startY = gy * cellH
+                val startX = gx * cellW
+
+                for (py in startY until (startY + cellH)) {
+                    val rowOffset = py * INPUT_WIDTH
+                    for (px in startX until (startX + cellW)) {
+                        val pixel = intValues[rowOffset + px]
+                        val r = ((pixel shr 16) and 0xFF).toFloat()
+                        val g = ((pixel shr 8) and 0xFF).toFloat()
+                        val b = (pixel and 0xFF).toFloat()
+
+                        // ITU-R BT.601 YCbCr conversion
+                        val y = 0.299f * r + 0.587f * g + 0.114f * b
+                        val cb = 128f - 0.168736f * r - 0.331264f * g + 0.5f * b
+                        val cr = 128f + 0.5f * r - 0.418688f * g - 0.081312f * b
+
+                        sumR += r / 255f
+                        sumG += g / 255f
+                        sumB += b / 255f
+                        sumY += y / 255f
+                        sumCb += cb / 255f
+                        sumCr += cr / 255f
+                        lumSqSum += (y / 255f) * (y / 255f)
+
+                        // Human skin-tone cluster in YCbCr + RGB rules
+                        val isSkin = (y > 60f) &&
+                                (cb in 77f..127f) &&
+                                (cr in 133f..173f) &&
+                                (r > 95f && g > 40f && b > 20f) &&
+                                (r > g && r > b) &&
+                                (r - minOf(g, b) > 15f)
+
+                        if (isSkin) {
+                            cellSkin += 1f
+                            totalSkinPixels++
+                            if (gx in 2..5 && gy in 1..6) {
+                                centerSkinPixels++
+                            }
+                        }
+                    }
+                }
+
+                val meanY = sumY / pixelsPerCell
+                val variance = (lumSqSum / pixelsPerCell - meanY * meanY).coerceAtLeast(0f)
+                val baseIdx = (gy * gridSize + gx) * 8
+                embedding[baseIdx + 0] = sumR / pixelsPerCell
+                embedding[baseIdx + 1] = sumG / pixelsPerCell
+                embedding[baseIdx + 2] = sumB / pixelsPerCell
+                embedding[baseIdx + 3] = meanY
+                embedding[baseIdx + 4] = sumCb / pixelsPerCell
+                embedding[baseIdx + 5] = sumCr / pixelsPerCell
+                embedding[baseIdx + 6] = cellSkin / pixelsPerCell
+                embedding[baseIdx + 7] = Math.sqrt(variance.toDouble()).toFloat()
+            }
+        }
+
+        normalizeVectorInPlace(embedding)
+
+        val overallSkinRatio = totalSkinPixels / totalPixels
+        val centerTotal = (4 * 6 * cellW * cellH).toFloat()
+        val centerSkinRatio = centerSkinPixels / centerTotal
+
+        // Composite skin exposure score
+        val exposureScore = (overallSkinRatio * 0.5f + centerSkinRatio * 0.5f).coerceIn(0f, 1f)
+        val sexyScore = (exposureScore * 1.4f).coerceIn(0f, 0.95f)
+        val pornScore = ((exposureScore - 0.15f).coerceAtLeast(0f) * 1.25f).coerceIn(0f, 0.80f)
+        val neutralScore = (1f - maxOf(sexyScore, pornScore)).coerceIn(0.05f, 1f)
+
+        // Route any frame with noticeable skin ratio or learned visual signature through AMBIGUOUS
+        // so that the on-device k-NN Vector Memory is always consulted for user-learned blocks!
+        val zone = if (exposureScore >= 0.18f) InferenceZone.AMBIGUOUS else InferenceZone.AMBIGUOUS
+        val duration = SystemClock.elapsedRealtime() - startTime
+
+        return ClassificationResult(
+            neutral = neutralScore,
+            sexy = sexyScore,
+            porn = pornScore,
+            hentai = 0f,
+            drawings = 0f,
+            embedding = embedding,
+            zone = zone,
+            inferenceTimeMs = duration
+        )
     }
 
     override fun close() {

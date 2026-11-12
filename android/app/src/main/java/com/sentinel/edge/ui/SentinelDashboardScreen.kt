@@ -68,6 +68,12 @@ fun SentinelDashboardScreen(
     var customBlockedTerms by remember(resumeKey) { mutableStateOf(customFilterManager.getCustomBlockedTerms()) }
     var whitelistedDomains by remember(resumeKey) { mutableStateOf(customFilterManager.getWhitelistedDomains()) }
 
+    // Ingenious Guard Toggles
+    var incognitoGuardEnabled by remember(resumeKey) { mutableStateOf(customFilterManager.isIncognitoGuardEnabled()) }
+    var settingsSelfDefenseEnabled by remember(resumeKey) { mutableStateOf(customFilterManager.isSettingsSelfDefenseEnabled()) }
+    var nightOwlModeEnabled by remember(resumeKey) { mutableStateOf(customFilterManager.isNightOwlModeEnabled()) }
+    var isNightWatchActiveNow by remember(resumeKey) { mutableStateOf(customFilterManager.isNightWatchCurrentlyActive()) }
+
     var vectorCount by remember { mutableStateOf(0) }
     var showFeedbackDialog by remember(initialShowFeedback) { mutableStateOf(initialShowFeedback) }
     var showAccountabilityDialog by remember { mutableStateOf(false) }
@@ -87,6 +93,10 @@ fun SentinelDashboardScreen(
         policyStatus = policyManager.getPolicyStatus()
         zenStats = customFilterManager.getZenStats()
         lastBlocked = LastInspectionContext.get()
+        incognitoGuardEnabled = customFilterManager.isIncognitoGuardEnabled()
+        settingsSelfDefenseEnabled = customFilterManager.isSettingsSelfDefenseEnabled()
+        nightOwlModeEnabled = customFilterManager.isNightOwlModeEnabled()
+        isNightWatchActiveNow = customFilterManager.isNightWatchCurrentlyActive()
     }
 
     if (showFeedbackDialog) {
@@ -449,6 +459,142 @@ fun SentinelDashboardScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (policyStatus.isAccountabilityArmed) Color(0xFFFDE68A) else Color.White
                             )
+                        }
+                    }
+                }
+            }
+
+            // 3B. Smart Zen Guards (Incognito, Settings Self-Defense, Night Owl, Visual Memory)
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1917)),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, Color(0xFF78350F)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Smart Zen Guards",
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFFEF3C7),
+                                fontSize = 15.sp
+                            )
+                            Text(
+                                text = if (isNightWatchActiveNow) "🌙 NIGHT WATCH ON" else "ACTIVE",
+                                color = if (isNightWatchActiveNow) Color(0xFFFCD34D) else Color(0xFF34D399),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Text(
+                            text = "Proactive OS-level guards that run 100% offline. When Partner Lock is armed, disabling these requires your partner's PIN.",
+                            fontSize = 12.sp,
+                            color = Color(0xFFA8A29E)
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        // Toggle 1: Incognito / Private Browsing Guard
+                        GuardToggleRow(
+                            title = "🕵️ Block Incognito & Private Tabs",
+                            subtitle = "Detects Chrome, Brave, Firefox & Samsung Secret tabs and redirects to a normal safe tab.",
+                            checked = incognitoGuardEnabled,
+                            onCheckedChange = { wantEnabled ->
+                                if (!wantEnabled && policyStatus.isAccountabilityArmed) {
+                                    statusNotification = "Locked by ${policyStatus.partnerName}! Partner PIN required to turn off Incognito Guard."
+                                    isSettingNewPasscode = false
+                                    showAccountabilityDialog = true
+                                } else {
+                                    customFilterManager.setIncognitoGuardEnabled(wantEnabled)
+                                    incognitoGuardEnabled = wantEnabled
+                                }
+                            }
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Toggle 2: No-ADB Settings Self-Defense
+                        GuardToggleRow(
+                            title = "🛡️ Settings Self-Defense (No ADB Needed)",
+                            subtitle = "Blocks uninstalling or turning off CapyGuard in Android Settings unless your Partner enters their PIN.",
+                            checked = settingsSelfDefenseEnabled,
+                            onCheckedChange = { wantEnabled ->
+                                if (!wantEnabled && policyStatus.isAccountabilityArmed) {
+                                    statusNotification = "Locked by ${policyStatus.partnerName}! Partner PIN required to turn off Self-Defense."
+                                    isSettingNewPasscode = false
+                                    showAccountabilityDialog = true
+                                } else {
+                                    customFilterManager.setSettingsSelfDefenseEnabled(wantEnabled)
+                                    settingsSelfDefenseEnabled = wantEnabled
+                                }
+                            }
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Toggle 3: Night Owl Zen Mode (11 PM - 6 AM)
+                        GuardToggleRow(
+                            title = "🌙 Night Owl Zen Mode (11 PM – 6 AM)",
+                            subtitle = "Tightens visual & keyword sensitivity late at night when willpower is lowest.",
+                            checked = nightOwlModeEnabled,
+                            onCheckedChange = { wantEnabled ->
+                                if (!wantEnabled && policyStatus.isAccountabilityArmed) {
+                                    statusNotification = "Locked by ${policyStatus.partnerName}! Partner PIN required to turn off Night Owl Mode."
+                                    isSettingNewPasscode = false
+                                    showAccountabilityDialog = true
+                                } else {
+                                    customFilterManager.setNightOwlModeEnabled(wantEnabled)
+                                    nightOwlModeEnabled = wantEnabled
+                                    isNightWatchActiveNow = customFilterManager.isNightWatchCurrentlyActive()
+                                }
+                            }
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Built-in 512-dim Visual Descriptor Status Pill
+                        Surface(
+                            color = Color(0xFF12100E),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFF292524)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "🧠 512-Dim Spatial Perceptual Descriptor",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFFFDE68A)
+                                    )
+                                    Text(
+                                        text = "Extracts 8x8 YCbCr skin-tone & luminance vectors in < 2ms for instant local Room k-NN learning.",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFFA8A29E)
+                                    )
+                                }
+                                Text(
+                                    text = "ACTIVE",
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF34D399),
+                                    modifier = Modifier.padding(start = 8.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -865,6 +1011,53 @@ private fun ZenStatPill(
 }
 
 @Composable
+private fun GuardToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Surface(
+        color = Color(0xFF12100E),
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, if (checked) Color(0xFF78350F) else Color(0xFF292524)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                Text(
+                    text = title,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (checked) Color(0xFFFEF3C7) else Color(0xFFA8A29E)
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 11.sp,
+                    color = Color(0xFF78716C),
+                    lineHeight = 15.sp
+                )
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = Color(0xFFD97706),
+                    uncheckedThumbColor = Color(0xFFA8A29E),
+                    uncheckedTrackColor = Color(0xFF292524)
+                )
+            )
+        }
+    }
+}
+
+@Composable
 private fun PolicyRow(label: String, active: Boolean) {
     Row(
         modifier = Modifier
@@ -900,3 +1093,4 @@ private fun isAccessibilityServiceEnabled(context: Context): Boolean {
     }
     return false
 }
+
