@@ -129,9 +129,11 @@ class TFLiteEmbeddingEngine(
         return fileChannel.map(FileChannel.MapMode.READ_ONLY, startOffset, declaredLength)
     }
 
+    fun isRealModelLoaded(): Boolean = interpreter != null
+
     /**
      * Executes edge inference on downscaled screen bitmap buffer.
-     * Extracts logits + 512-dim embedding.
+     * Extracts CNN class probabilities + 512-dim spatial embedding.
      */
     @Synchronized
     fun classifyFrame(screenBitmap: Bitmap): ClassificationResult {
@@ -140,34 +142,49 @@ class TFLiteEmbeddingEngine(
         // 1. Resize or reuse bitmap downscale buffer
         val resized = prepareScaledBitmap(screenBitmap)
 
-        // 2. Preprocess pixels into normalized float input tensor
+        // 2. Preprocess pixels into normalized [0, 1] float input tensor
         preprocessBitmap(resized)
 
         // 3. Clear output arrays
         logitsOutput[0].fill(0f)
         embeddingsOutput[0].fill(0f)
 
-        // 4. Run inference with dual outputs (or fall back to 512-dim spatial perceptual descriptor)
+        // 4. Run TFLite CNN inference (or fall back to 512-dim spatial perceptual descriptor)
         val tflite = interpreter ?: return computePerceptualClassification(resized, startTime)
 
-        val inputs = arrayOf<Any>(inputBuffer)
-        tflite.runForMultipleInputsOutputs(inputs, outputMap)
+        val neutral: Float
+        val sexy: Float
+        val porn: Float
+        val hentai: Float
+        val drawings: Float
+        val embeddingVector: FloatArray
+
+        if (tflite.outputTensorCount >= 2) {
+            val inputs = arrayOf<Any>(inputBuffer)
+            tflite.runForMultipleInputsOutputs(inputs, outputMap)
+            val probs = logitsOutput[0]
+            neutral = probs[0]
+            sexy = probs[1]
+            porn = probs[2]
+            hentai = probs[3]
+            drawings = probs[4]
+            embeddingVector = embeddingsOutput[0].clone()
+            normalizeVectorInPlace(embeddingVector)
+        } else {
+            // Single-output MobileNetV2 NSFW model (GantMan/nsfw_model):
+            // Class order from class_labels.txt: [0: drawings, 1: hentai, 2: neutral, 3: porn, 4: sexy]
+            tflite.run(inputBuffer, logitsOutput)
+            val probs = logitsOutput[0]
+            drawings = probs[0]
+            hentai = probs[1]
+            neutral = probs[2]
+            porn = probs[3]
+            sexy = probs[4]
+            // Extract 512-dim spatial perceptual embedding in < 2ms for Room k-NN Vector Memory
+            embeddingVector = computePerceptualClassification(resized, startTime).embedding
+        }
 
         val inferenceDuration = SystemClock.elapsedRealtime() - startTime
-
-        // Extract class probabilities [0: Neutral, 1: Sexy, 2: Porn, 3: Hentai, 4: Drawings]
-        val probs = logitsOutput[0]
-        val neutral = probs[0]
-        val sexy = probs[1]
-        val porn = probs[2]
-        val hentai = probs[3]
-        val drawings = probs[4]
-
-        // Penultimate 512-dim embedding vector
-        val embeddingVector = embeddingsOutput[0].clone()
-
-        // Normalize vector to unit length for fast cosine similarity via dot product:
-        normalizeVectorInPlace(embeddingVector)
 
         // Determine decision zone
         val zone = evaluateThresholdZone(porn = porn, hentai = hentai, sexy = sexy)
@@ -231,10 +248,10 @@ class TFLiteEmbeddingEngine(
         for (i in 0 until INPUT_WIDTH) {
             for (j in 0 until INPUT_HEIGHT) {
                 val pixel = intValues[pixelIndex++]
-                // MobileNetV3 standard RGB normalization [-1, 1]
-                val r = (((pixel shr 16) and 0xFF) - 127.5f) / 127.5f
-                val g = (((pixel shr 8) and 0xFF) - 127.5f) / 127.5f
-                val b = ((pixel and 0xFF) - 127.5f) / 127.5f
+                // MobileNetV2 NSFW standard RGB normalization [0, 1]
+                val r = ((pixel shr 16) and 0xFF) / 255.0f
+                val g = ((pixel shr 8) and 0xFF) / 255.0f
+                val b = (pixel and 0xFF) / 255.0f
 
                 inputBuffer.putFloat(r)
                 inputBuffer.putFloat(g)

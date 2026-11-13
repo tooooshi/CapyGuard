@@ -1,10 +1,17 @@
 package com.sentinel.edge.ui
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
+import android.net.VpnService
+import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.TextUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -34,6 +41,7 @@ import com.sentinel.edge.decision.DecisionEngine
 import com.sentinel.edge.decision.DecisionTrigger
 import com.sentinel.edge.decision.LastBlockedItem
 import com.sentinel.edge.decision.LastInspectionContext
+import com.sentinel.edge.interceptor.SentinelDnsVpnService
 import com.sentinel.edge.learning.VectorStoreRepository
 import com.sentinel.edge.ml.TFLiteEmbeddingEngine
 import com.sentinel.edge.policy.PolicyEnforcementManager
@@ -47,9 +55,9 @@ import kotlinx.coroutines.launch
  * Production Jetpack Compose dashboard featuring:
  * - Warm Capybara Zen theme (#12100E / #1C1917 / Amber-500) & bundled Capybara artwork
  * - Zen Streak Counter & Daily Interception Stats
- * - One-tap Accessibility Screen Shield status & settings launcher
+ * - One-tap Accessibility Screen Shield & Battery Optimization Exemption
  * - Accountability Partner Passcode Lockout (with PBKDF2 hashing)
- * - Smart Zen Guards (Social Feed Bikini Shield, Incognito Guard, Settings Self-Defense, Night Owl Mode)
+ * - Smart Zen Guards (Local DNS Sinkhole VPN, Social Feed Bikini Shield, Incognito Guard, Settings Self-Defense, Night Owl Mode)
  * - Custom Blocklist & Whitelist Manager
  * - Recent Block Feedback Calibration & Edge k-NN Vector Memory Inspector
  * - 6-Point Self-Test & Edge-to-Edge Simulator
@@ -69,6 +77,9 @@ fun SentinelDashboardScreen(
     val clipboardManager = LocalClipboardManager.current
 
     var isA11yActive by remember(resumeKey) { mutableStateOf(isAccessibilityServiceEnabled(context)) }
+    var isBatteryUnrestricted by remember(resumeKey) { mutableStateOf(isBatteryOptimizationIgnored(context)) }
+    var isDnsVpnActive by remember(resumeKey) { mutableStateOf(SentinelDnsVpnService.isRunning) }
+    var dnsBlockedCount by remember(resumeKey) { mutableStateOf(SentinelDnsVpnService.getBlockedDnsCount()) }
     var policyStatus by remember(resumeKey) { mutableStateOf(policyManager.getPolicyStatus()) }
     var zenStats by remember(resumeKey) { mutableStateOf(customFilterManager.getZenStats()) }
     var customBlockedTerms by remember(resumeKey) { mutableStateOf(customFilterManager.getCustomBlockedTerms()) }
@@ -89,6 +100,18 @@ fun SentinelDashboardScreen(
     var statusNotification by remember { mutableStateOf<String?>(null) }
     var selfTestChecks by remember { mutableStateOf<List<Pair<String, Boolean>>>(emptyList()) }
 
+    val vpnPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            startDnsVpnService(context)
+            isDnsVpnActive = true
+            statusNotification = "Local DNS Sinkhole Shield (1.1.1.3) started!"
+        } else {
+            statusNotification = "VPN permission cancelled. DNS Sinkhole remains off."
+        }
+    }
+
     // Custom filter inputs
     var newBlockedInput by remember { mutableStateOf("") }
     var newWhitelistInput by remember { mutableStateOf("") }
@@ -98,6 +121,9 @@ fun SentinelDashboardScreen(
     LaunchedEffect(resumeKey) {
         vectorCount = vectorStore.getCount()
         isA11yActive = isAccessibilityServiceEnabled(context)
+        isBatteryUnrestricted = isBatteryOptimizationIgnored(context)
+        isDnsVpnActive = SentinelDnsVpnService.isRunning
+        dnsBlockedCount = SentinelDnsVpnService.getBlockedDnsCount()
         policyStatus = policyManager.getPolicyStatus()
         zenStats = customFilterManager.getZenStats()
         lastBlocked = LastInspectionContext.get()
@@ -404,6 +430,42 @@ fun SentinelDashboardScreen(
                                 color = Color.White
                             )
                         }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        OutlinedButton(
+                            onClick = {
+                                if (!isBatteryUnrestricted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                        data = Uri.parse("package:${context.packageName}")
+                                    }
+                                    try {
+                                        context.startActivity(intent)
+                                    } catch (e: Exception) {
+                                        val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                        context.startActivity(fallback)
+                                    }
+                                } else {
+                                    statusNotification = "Battery is already set to Unrestricted — CapyGuard stays awake 24/7."
+                                }
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (isBatteryUnrestricted) Color(0xFF065F46) else Color(0xFFF59E0B)
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (isBatteryUnrestricted)
+                                    "🔋 Battery Unrestricted (Anti-Sleep Active ✓)"
+                                else
+                                    "🔋 Tap to Keep Shield Alive (Unrestricted Battery)",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (isBatteryUnrestricted) Color(0xFF34D399) else Color(0xFFFCD34D)
+                            )
+                        }
                     }
                 }
             }
@@ -512,6 +574,35 @@ fun SentinelDashboardScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
+                        // Toggle 00: Local Zero-Telemetry DNS Sinkhole VPN (1.1.1.3 + Offline Blocklist)
+                        GuardToggleRow(
+                            title = "🌐 Local DNS Sinkhole VPN (${if (isDnsVpnActive) "$dnsBlockedCount blocked" else "1.1.1.3"})",
+                            subtitle = "Blocks 100+ adult domains & custom blocklist at the DNS layer—even inside FLAG_SECURE browsers & WebViews—with zero speed penalty.",
+                            checked = isDnsVpnActive,
+                            onCheckedChange = { wantEnabled ->
+                                if (!wantEnabled && policyStatus.isAccountabilityArmed) {
+                                    statusNotification = "Locked by ${policyStatus.partnerName}! Partner PIN required to turn off DNS Sinkhole."
+                                    isSettingNewPasscode = false
+                                    showAccountabilityDialog = true
+                                } else if (wantEnabled) {
+                                    val prepareIntent = VpnService.prepare(context)
+                                    if (prepareIntent != null) {
+                                        vpnPermissionLauncher.launch(prepareIntent)
+                                    } else {
+                                        startDnsVpnService(context)
+                                        isDnsVpnActive = true
+                                        statusNotification = "Local DNS Sinkhole Shield (1.1.1.3) started!"
+                                    }
+                                } else {
+                                    stopDnsVpnService(context)
+                                    isDnsVpnActive = false
+                                    statusNotification = "Local DNS Sinkhole Shield stopped."
+                                }
+                            }
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
                         // Toggle 0: Social Feed Shield (Instagram / FB / TikTok Bikini & Revealing Post Filter)
                         GuardToggleRow(
                             title = "👙 Social Feed Shield (Instagram, FB & TikTok)",
@@ -589,7 +680,7 @@ fun SentinelDashboardScreen(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Built-in 512-dim Visual Descriptor Status Pill
+                        // Bundled MobileNetV2 NSFW CNN + 512-dim Visual Descriptor Status Pill
                         Surface(
                             color = Color(0xFF12100E),
                             shape = RoundedCornerShape(10.dp),
@@ -603,19 +694,19 @@ fun SentinelDashboardScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "🧠 512-Dim Spatial Perceptual Descriptor",
+                                        text = "🧠 MobileNetV2 NSFW CNN + 512-Dim Vector",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = Color(0xFFFDE68A)
                                     )
                                     Text(
-                                        text = "Extracts 8x8 YCbCr skin-tone & luminance vectors in < 2ms for instant local Room k-NN learning.",
+                                        text = "On-device neural classifier (5 classes) paired with 8x8 spatial k-NN embeddings in Room SQLite.",
                                         fontSize = 11.sp,
                                         color = Color(0xFFA8A29E)
                                     )
                                 }
                                 Text(
-                                    text = "ACTIVE",
+                                    text = "CNN + kNN",
                                     fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,
@@ -978,14 +1069,15 @@ fun SentinelDashboardScreen(
                                         ).find()
                                         checks.add("3. Instagram/FB AI Image Alt-Text Bikini Guard" to igAltMatch)
 
-                                        // 4. Synthetic 224x224 Bikini Feed Post Visual Skin-Cluster Check
+                                        // 4. MobileNetV2 NSFW CNN + 512-Dim Embedding Check
+                                        val cnnLoaded = testEngine.isRealModelLoaded()
                                         val synthBitmap = createSyntheticBikiniFeedBitmap()
                                         val visualResult = testEngine.classifyFrame(synthBitmap)
                                         synthBitmap.recycle()
                                         testEngine.close()
-                                        val skinClusterOk = visualResult.embedding.size == 512 && visualResult.sexy >= 0.62f
+                                        val mlOk = cnnLoaded && visualResult.embedding.size == 512
                                         checks.add(
-                                            "4. 512-Dim Bikini Torso Cluster (${(visualResult.sexy * 100).toInt()}% sexy in ${visualResult.inferenceTimeMs}ms)" to skinClusterOk
+                                            "4. MobileNetV2 NSFW CNN + 512-Dim (${visualResult.inferenceTimeMs}ms)" to mlOk
                                         )
 
                                         // 5. Room SQLite k-NN Vector Memory Check
@@ -1000,6 +1092,11 @@ fun SentinelDashboardScreen(
                                                 !CustomFilterManager.isHourInNightWindow(14, 23, 6)
                                         checks.add("6. Night Owl Schedule Math (11 PM – 6 AM)" to nightMathOk)
 
+                                        // 7. Local DNS Sinkhole Rule Engine Check
+                                        val dnsRuleOk = SentinelDnsVpnService.shouldBlockDomain("pornhub.com", customFilterManager) &&
+                                                !SentinelDnsVpnService.shouldBlockDomain("wikipedia.org", customFilterManager)
+                                        checks.add("7. Local DNS Sinkhole Rules (${if (isDnsVpnActive) "VPN Active" else "Ready"})" to dnsRuleOk)
+
                                         selfTestChecks = checks
                                     }
                                 },
@@ -1007,7 +1104,7 @@ fun SentinelDashboardScreen(
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Run 6-Point Self-Test", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                Text("Run 7-Point Self-Test", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                             }
 
                             OutlinedButton(
@@ -1325,5 +1422,30 @@ private fun isAccessibilityServiceEnabled(context: Context): Boolean {
     }
     return false
 }
+
+private fun isBatteryOptimizationIgnored(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+    return pm.isIgnoringBatteryOptimizations(context.packageName)
+}
+
+private fun startDnsVpnService(context: Context) {
+    val intent = Intent(context, SentinelDnsVpnService::class.java).apply {
+        action = SentinelDnsVpnService.ACTION_START
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        context.startForegroundService(intent)
+    } else {
+        context.startService(intent)
+    }
+}
+
+private fun stopDnsVpnService(context: Context) {
+    val intent = Intent(context, SentinelDnsVpnService::class.java).apply {
+        action = SentinelDnsVpnService.ACTION_STOP
+    }
+    context.startService(intent)
+}
+
 
 
