@@ -76,116 +76,130 @@ class SentinelAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         Log.i(TAG, "CapyGuard Zen Shield connected to Android accessibility manager.")
 
-        tfliteEngine = TFLiteEmbeddingEngine(applicationContext)
-        vectorStore = VectorStoreRepository.create(applicationContext)
-        customFilterManager = CustomFilterManager(applicationContext)
-        accountabilityManager = AccountabilityPasscodeManager(applicationContext)
-        decisionEngine = DecisionEngine(tfliteEngine, vectorStore, customFilterManager)
-        overlayManager = BlockOverlayManager(this, vectorStore)
+        try {
+            tfliteEngine = TFLiteEmbeddingEngine(applicationContext)
+            vectorStore = VectorStoreRepository.create(applicationContext)
+            customFilterManager = CustomFilterManager(applicationContext)
+            accountabilityManager = AccountabilityPasscodeManager(applicationContext)
+            decisionEngine = DecisionEngine(tfliteEngine, vectorStore, customFilterManager)
+            overlayManager = BlockOverlayManager(this, vectorStore)
 
-        serviceScope.launch {
-            vectorStore.warmUpCache()
+            serviceScope.launch {
+                try {
+                    vectorStore.warmUpCache()
+                } catch (t: Throwable) {
+                    Log.e(TAG, "Failed to warm up vector cache", t)
+                }
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Error during onServiceConnected", t)
         }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        if (!::decisionEngine.isInitialized || !::overlayManager.isInitialized) return
 
-        // Do not re-evaluate while the CapyGuard Zen Shield overlay is currently displayed
-        if (::overlayManager.isInitialized && overlayManager.isShowing()) {
-            return
-        }
+        try {
+            // Do not re-evaluate while the CapyGuard Zen Shield overlay is currently displayed
+            if (overlayManager.isShowing()) {
+                return
+            }
 
-        val now = SystemClock.elapsedRealtime()
-        val sourcePackage = event.packageName?.toString() ?: ""
+            val now = SystemClock.elapsedRealtime()
+            val sourcePackage = event.packageName?.toString() ?: ""
 
-        // Ignore events originating from CapyGuard itself, keyboards, or system UI
-        if (sourcePackage.isEmpty() ||
-            sourcePackage == packageName ||
-            sourcePackage == "com.android.systemui" ||
-            sourcePackage.contains("inputmethod") ||
-            sourcePackage.contains("keyboard") ||
-            sourcePackage.contains("launcher")
-        ) {
-            return
-        }
+            // Ignore events originating from CapyGuard itself, keyboards, or system UI
+            if (sourcePackage.isEmpty() ||
+                sourcePackage == packageName ||
+                sourcePackage == "com.android.systemui" ||
+                sourcePackage.contains("inputmethod") ||
+                sourcePackage.contains("keyboard") ||
+                sourcePackage.contains("launcher")
+            ) {
+                return
+            }
 
-        val eventType = event.eventType
-        if (eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
-            eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED
-        ) {
-            return
-        }
+            val eventType = event.eventType
+            if (eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+                eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED
+            ) {
+                return
+            }
 
-        val rootNode = rootInActiveWindow
-        val inspection = if (rootNode != null) inspectWindowTree(rootNode, sourcePackage) else WindowInspectionResult("", false, null)
+            val rootNode = rootInActiveWindow
+            val inspection = if (rootNode != null) inspectWindowTree(rootNode, sourcePackage) else WindowInspectionResult("", false, null)
 
-        // 0. No-ADB Settings Self-Defense Guard
-        if (sourcePackage in SETTINGS_PACKAGES &&
-            inspection.settingsTamperReason != null &&
-            now >= partnerSettingsGraceUntilMs &&
-            customFilterManager.isSettingsSelfDefenseEnabled() &&
-            accountabilityManager.isLockdownArmed()
-        ) {
-            Log.w(TAG, "Settings Self-Defense triggered: ${inspection.settingsTamperReason}")
-            lastInterceptionTimeMs = now
-            performGlobalAction(GLOBAL_ACTION_BACK)
-            overlayManager.showSettingsTamperShield(
-                accountabilityManager = accountabilityManager,
-                tamperReason = inspection.settingsTamperReason,
-                onPartnerUnlocked = {
-                    partnerSettingsGraceUntilMs = SystemClock.elapsedRealtime() + PARTNER_SETTINGS_UNLOCK_GRACE_MS
-                }
-            )
-            return
-        }
+            // 0. No-ADB Settings Self-Defense Guard
+            if (sourcePackage in SETTINGS_PACKAGES &&
+                inspection.settingsTamperReason != null &&
+                now >= partnerSettingsGraceUntilMs &&
+                customFilterManager.isSettingsSelfDefenseEnabled() &&
+                accountabilityManager.isLockdownArmed()
+            ) {
+                Log.w(TAG, "Settings Self-Defense triggered: ${inspection.settingsTamperReason}")
+                lastInterceptionTimeMs = now
+                performGlobalAction(GLOBAL_ACTION_BACK)
+                overlayManager.showSettingsTamperShield(
+                    accountabilityManager = accountabilityManager,
+                    tamperReason = inspection.settingsTamperReason,
+                    onPartnerUnlocked = {
+                        partnerSettingsGraceUntilMs = SystemClock.elapsedRealtime() + PARTNER_SETTINGS_UNLOCK_GRACE_MS
+                    }
+                )
+                return
+            }
 
-        // Respect temporary grace period when user clicked "Not NSFW (Allow)"
-        if (now < allowGraceUntilMs) {
-            return
-        }
+            // Respect temporary grace period when user clicked "Not NSFW (Allow)"
+            if (now < allowGraceUntilMs) {
+                return
+            }
 
-        // Prevent rapid double-triggers within 1.5s of an interception while browser redirects
-        if (now - lastInterceptionTimeMs < 1500L) {
-            return
-        }
+            // Prevent rapid double-triggers within 1.5s of an interception while browser redirects
+            if (now - lastInterceptionTimeMs < 1500L) {
+                return
+            }
 
-        // 1. Incognito / Private Browsing Guard
-        if (inspection.isIncognitoDetected && customFilterManager.isIncognitoGuardEnabled()) {
-            Log.w(TAG, "Incognito / Private browsing detected in $sourcePackage")
-            customFilterManager.recordInterception()
-            executeInterception(
-                reason = "🕵️ Incognito / Private Tab Blocked by CapyGuard Zen Shield",
-                sourcePackage = sourcePackage,
-                capturedEmbedding = null,
-                similarityScore = 0f
-            )
-            return
-        }
+            // 1. Incognito / Private Browsing Guard
+            if (inspection.isIncognitoDetected && customFilterManager.isIncognitoGuardEnabled()) {
+                Log.w(TAG, "Incognito / Private browsing detected in $sourcePackage")
+                customFilterManager.recordInterception()
+                executeInterception(
+                    reason = "🕵️ Incognito / Private Tab Blocked by CapyGuard Zen Shield",
+                    sourcePackage = sourcePackage,
+                    capturedEmbedding = null,
+                    similarityScore = 0f
+                )
+                return
+            }
 
-        // 2. Fast-Path Text & URL Inspection
-        val fastPathResult = decisionEngine.evaluateFastPath(inspection.extractedText, sourcePackage)
-        if (fastPathResult.isMatched) {
-            Log.w(TAG, "Fast-path violation triggered: ${fastPathResult.reason}")
-            customFilterManager.recordInterception()
-            executeInterception(
-                reason = fastPathResult.reason ?: "Prohibited content detected",
-                sourcePackage = sourcePackage,
-                capturedEmbedding = null,
-                similarityScore = 0f
-            )
-            return
-        }
+            // 2. Fast-Path Text & URL Inspection
+            val fastPathResult = decisionEngine.evaluateFastPath(inspection.extractedText, sourcePackage)
+            if (fastPathResult.isMatched) {
+                Log.w(TAG, "Fast-path violation triggered: ${fastPathResult.reason}")
+                customFilterManager.recordInterception()
+                executeInterception(
+                    reason = fastPathResult.reason ?: "Prohibited content detected",
+                    sourcePackage = sourcePackage,
+                    capturedEmbedding = null,
+                    similarityScore = 0f
+                )
+                return
+            }
 
-        // 3. Throttle visual screenshot capture to 1-2 FPS
-        if (now - lastCaptureTimeMs < MIN_FRAME_INTERVAL_MS) {
-            return
-        }
+            // 3. Throttle visual screenshot capture to 1-2 FPS
+            if (now - lastCaptureTimeMs < MIN_FRAME_INTERVAL_MS) {
+                return
+            }
 
-        if (isEvaluatingFrame.compareAndSet(false, true)) {
-            lastCaptureTimeMs = now
-            dispatchScreenshotCapture(sourcePackage, inspection.extractedText)
+            if (isEvaluatingFrame.compareAndSet(false, true)) {
+                lastCaptureTimeMs = now
+                dispatchScreenshotCapture(sourcePackage, inspection.extractedText)
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Unhandled error in onAccessibilityEvent", t)
+            isEvaluatingFrame.set(false)
         }
     }
 

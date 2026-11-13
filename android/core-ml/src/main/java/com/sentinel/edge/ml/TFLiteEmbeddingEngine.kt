@@ -73,8 +73,8 @@ class TFLiteEmbeddingEngine(
     private fun initializeInterpreter() {
         val modelBuffer = try {
             loadModelFile(modelAssetName)
-        } catch (e: Exception) {
-            Log.w(TAG, "TFLite model asset '$modelAssetName' not available: ${e.message}. Running in heuristic fallback mode.")
+        } catch (t: Throwable) {
+            Log.w(TAG, "TFLite model asset '$modelAssetName' not available: ${t.message}. Running in heuristic fallback mode.")
             null
         } ?: return
 
@@ -90,9 +90,9 @@ class TFLiteEmbeddingEngine(
             interpreter = Interpreter(modelBuffer, options)
             Log.i(TAG, "TFLite initialized with GPU acceleration.")
             return
-        } catch (e: Exception) {
-            Log.w(TAG, "GPU Delegate failed; attempting NNAPI acceleration.", e)
-            gpuDelegate?.close()
+        } catch (t: Throwable) {
+            Log.w(TAG, "GPU Delegate failed; attempting NNAPI acceleration: ${t.message}")
+            try { gpuDelegate?.close() } catch (_: Throwable) {}
             gpuDelegate = null
         }
 
@@ -106,18 +106,23 @@ class TFLiteEmbeddingEngine(
             interpreter = Interpreter(modelBuffer, nnApiOptions)
             Log.i(TAG, "TFLite initialized with NNAPI acceleration.")
             return
-        } catch (e: Exception) {
-            Log.w(TAG, "NNAPI Delegate failed; falling back to CPU.", e)
-            nnApiDelegate?.close()
+        } catch (t: Throwable) {
+            Log.w(TAG, "NNAPI Delegate failed; falling back to CPU: ${t.message}")
+            try { nnApiDelegate?.close() } catch (_: Throwable) {}
             nnApiDelegate = null
         }
 
         // Standard CPU Interpreter
-        val cpuOptions = Interpreter.Options().apply {
-            setNumThreads(4)
+        try {
+            val cpuOptions = Interpreter.Options().apply {
+                setNumThreads(4)
+            }
+            interpreter = Interpreter(modelBuffer, cpuOptions)
+            Log.i(TAG, "TFLite initialized on CPU fallback.")
+        } catch (t: Throwable) {
+            Log.e(TAG, "TFLite CPU initialization failed; using 512-dim perceptual descriptor fallback.", t)
+            interpreter = null
         }
-        interpreter = Interpreter(modelBuffer, cpuOptions)
-        Log.i(TAG, "TFLite initialized on CPU fallback.")
     }
 
     private fun loadModelFile(assetName: String): ByteBuffer {
@@ -159,29 +164,34 @@ class TFLiteEmbeddingEngine(
         val drawings: Float
         val embeddingVector: FloatArray
 
-        if (tflite.outputTensorCount >= 2) {
-            val inputs = arrayOf<Any>(inputBuffer)
-            tflite.runForMultipleInputsOutputs(inputs, outputMap)
-            val probs = logitsOutput[0]
-            neutral = probs[0]
-            sexy = probs[1]
-            porn = probs[2]
-            hentai = probs[3]
-            drawings = probs[4]
-            embeddingVector = embeddingsOutput[0].clone()
-            normalizeVectorInPlace(embeddingVector)
-        } else {
-            // Single-output MobileNetV2 NSFW model (GantMan/nsfw_model):
-            // Class order from class_labels.txt: [0: drawings, 1: hentai, 2: neutral, 3: porn, 4: sexy]
-            tflite.run(inputBuffer, logitsOutput)
-            val probs = logitsOutput[0]
-            drawings = probs[0]
-            hentai = probs[1]
-            neutral = probs[2]
-            porn = probs[3]
-            sexy = probs[4]
-            // Extract 512-dim spatial perceptual embedding in < 2ms for Room k-NN Vector Memory
-            embeddingVector = computePerceptualClassification(resized, startTime).embedding
+        try {
+            if (tflite.outputTensorCount >= 2) {
+                val inputs = arrayOf<Any>(inputBuffer)
+                tflite.runForMultipleInputsOutputs(inputs, outputMap)
+                val probs = logitsOutput[0]
+                neutral = probs[0]
+                sexy = probs[1]
+                porn = probs[2]
+                hentai = probs[3]
+                drawings = probs[4]
+                embeddingVector = embeddingsOutput[0].clone()
+                normalizeVectorInPlace(embeddingVector)
+            } else {
+                // Single-output MobileNetV2 NSFW model (GantMan/nsfw_model):
+                // Class order from class_labels.txt: [0: drawings, 1: hentai, 2: neutral, 3: porn, 4: sexy]
+                tflite.run(inputBuffer, logitsOutput)
+                val probs = logitsOutput[0]
+                drawings = probs[0]
+                hentai = probs[1]
+                neutral = probs[2]
+                porn = probs[3]
+                sexy = probs[4]
+                // Extract 512-dim spatial perceptual embedding in < 2ms for Room k-NN Vector Memory
+                embeddingVector = computePerceptualClassification(resized, startTime).embedding
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "TFLite inference failed; falling back to 512-dim perceptual descriptor.", t)
+            return computePerceptualClassification(resized, startTime)
         }
 
         val inferenceDuration = SystemClock.elapsedRealtime() - startTime
