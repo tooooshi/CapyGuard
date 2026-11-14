@@ -144,6 +144,56 @@ class DecisionEngine(
             if (lower.contains("recent tabs") || lower.contains("desktop site") || lower.contains("find in page")) menuSignals++
             return menuSignals >= 3
         }
+
+        /**
+         * Structural Sentinel: Detects if an AccessibilityNodeInfo inside ANY app (e.g. Gmail, Outlook,
+         * free games, utility apps) is rendering an embedded WebView (email HTML body, in-app browser,
+         * Chrome Custom Tab) or a mobile Ad-SDK container (AdMob, AppLovin, UnityAds, IronSource, MRAID).
+         */
+        fun isEmbeddedWebViewOrAdNode(className: String, viewId: String, nodeDesc: String = ""): Boolean {
+            val lowerClass = className.lowercase()
+            val lowerId = viewId.lowercase()
+            val lowerDesc = nodeDesc.lowercase()
+
+            // 1. Embedded WebView / In-App Browser / HTML Email Body
+            if (lowerClass.contains("webview") ||
+                lowerClass.contains("geckoview") ||
+                lowerClass.contains("chromium") ||
+                lowerId.contains("webview") ||
+                lowerId.contains("custom_tab") ||
+                lowerId.contains("in_app_browser") ||
+                lowerId.contains("conversation_webview") ||
+                lowerId.contains("message_body")
+            ) {
+                return true
+            }
+
+            // 2. Mobile Ad-SDK Banner / Interstitial / Rewarded Video Container
+            if (lowerClass.contains("adview") ||
+                lowerClass.contains("gms.ads") ||
+                lowerClass.contains("applovin") ||
+                lowerClass.contains("unityads") ||
+                lowerClass.contains("ironsource") ||
+                lowerClass.contains("vungle") ||
+                lowerClass.contains("mbridge") ||
+                lowerClass.contains("chartboost") ||
+                lowerClass.contains("inmobi") ||
+                lowerId.contains("ad_view") ||
+                lowerId.contains("adview") ||
+                lowerId.contains("ad_container") ||
+                lowerId.contains("ad_banner") ||
+                lowerId.contains("interstitial") ||
+                lowerId.contains("admob") ||
+                lowerId.contains("applovin") ||
+                lowerId.contains("unityads") ||
+                lowerDesc.contains("ad_choices") ||
+                lowerDesc == "advertisement"
+            ) {
+                return true
+            }
+
+            return false
+        }
     }
 
     /**
@@ -152,12 +202,14 @@ class DecisionEngine(
      * - [urlBarText]: Browser address bar / omnibox / search bar (strict domain & explicit query matching)
      * - [mediaAltText]: Image/video accessibility contentDescription (Instagram/FB AI alt-text)
      * - [textPayload]: General screen text (chat messages, articles, comments — immune to single-word false positives)
+     * - [hasEmbeddedWebOrAd]: True when an in-app WebView (email body / in-app browser) or Ad container is active
      */
     fun evaluateFastPath(
         textPayload: String,
         currentPackage: String,
         urlBarText: String = "",
-        mediaAltText: String = ""
+        mediaAltText: String = "",
+        hasEmbeddedWebOrAd: Boolean = false
     ): FastPathResult {
         if (textPayload.isBlank() && urlBarText.isBlank() && mediaAltText.isBlank()) {
             return FastPathResult(isMatched = false)
@@ -166,7 +218,7 @@ class DecisionEngine(
         val combinedForUrlCheck = if (urlBarText.isNotBlank()) "$urlBarText $textPayload" else textPayload
         val lowerPayload = combinedForUrlCheck.lowercase()
         val isSocialFeedShieldOn = customFilterManager?.isSocialFeedShieldEnabled() ?: true
-        val isSocialApp = currentPackage in SOCIAL_APP_PACKAGES
+        val isSocialApp = currentPackage in SOCIAL_APP_PACKAGES || hasEmbeddedWebOrAd
 
         // Check if the screen is a benign technical/conversational chat discussing filters (e.g. "NSFW" in chat)
         val isConversationalFilterDiscussion = CONVERSATIONAL_FILTER_CONTEXT.matcher(textPayload).find() &&

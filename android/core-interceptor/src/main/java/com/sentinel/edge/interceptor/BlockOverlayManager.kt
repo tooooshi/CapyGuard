@@ -3,6 +3,7 @@ package com.sentinel.edge.interceptor
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -32,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * BlockOverlayManager
@@ -63,16 +65,80 @@ class BlockOverlayManager(
             "com.chrome.dev",
             "com.chrome.canary",
             "org.mozilla.firefox",
+            "org.mozilla.firefox_beta",
             "org.mozilla.fenix",
+            "org.mozilla.fennec_fdroid",
+            "org.mozilla.focus",
+            "org.mozilla.klar",
+            "us.spotco.fennec_dos", // Mull Browser
             "com.sec.android.app.sbrowser",
             "com.microsoft.emmx",
             "com.brave.browser",
+            "com.brave.browser_beta",
             "com.duckduckgo.mobile.android",
             "com.opera.browser",
             "com.opera.mini.native",
+            "com.opera.gx",
             "com.vivaldi.browser",
-            "com.kiwibrowser.browser"
+            "com.kiwibrowser.browser",
+            "mark.via.gp",          // Via Browser
+            "mark.via",
+            "org.cromite.cromite",  // Cromite
+            "org.bromite.bromite",  // Bromite
+            "org.torproject.torbrowser",
+            "com.UCMobile.intl",    // UC Browser
+            "com.transsion.phoenix", // Phoenix Browser
+            "com.alohamobile.browser",
+            "com.yandex.browser",
+            "com.mi.globalbrowser",
+            "com.naver.whale",
+            "com.cloudmosa.puffinFree",
+            "mobi.mgeek.TunnyBrowser" // Dolphin Browser
         )
+
+        private val dynamicBrowserPackages: MutableSet<String> = ConcurrentHashMap.newKeySet<String>()
+
+        fun isBrowserPackage(pkg: String): Boolean {
+            if (pkg.isEmpty()) return false
+            if (pkg in BROWSER_PACKAGES || pkg in dynamicBrowserPackages) return true
+            val lower = pkg.lowercase()
+            return lower.contains("browser") || lower.contains("sbrowser") || lower.contains("chrom") || lower.contains("firefox")
+        }
+
+        /**
+         * Queries Android PackageManager for all installed apps that handle generic HTTPS browsing
+         * or declare CATEGORY_APP_BROWSER so any newly installed alternative browser is automatically detected.
+         */
+        fun refreshInstalledBrowsers(context: Context): Set<String> {
+            try {
+                val pm = context.packageManager
+                val discovered = HashSet<String>(BROWSER_PACKAGES)
+
+                val categoryIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
+                val categoryResolved = pm.queryIntentActivities(categoryIntent, PackageManager.MATCH_ALL)
+                for (info in categoryResolved) {
+                    val pkg = info.activityInfo?.packageName ?: continue
+                    if (pkg != "android" && !pkg.contains("intentresolver")) {
+                        discovered.add(pkg)
+                    }
+                }
+
+                val browseIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.example.com"))
+                    .addCategory(Intent.CATEGORY_BROWSABLE)
+                val browseResolved = pm.queryIntentActivities(browseIntent, PackageManager.MATCH_ALL)
+                for (info in browseResolved) {
+                    val pkg = info.activityInfo?.packageName ?: continue
+                    if (pkg != "android" && !pkg.contains("intentresolver") && pkg != context.packageName) {
+                        discovered.add(pkg)
+                    }
+                }
+
+                dynamicBrowserPackages.clear()
+                dynamicBrowserPackages.addAll(discovered)
+            } catch (_: Throwable) {
+            }
+            return dynamicBrowserPackages
+        }
     }
 
     fun isShowing(): Boolean = isOverlayShowing
@@ -197,7 +263,7 @@ class BlockOverlayManager(
         try {
             val safeUri = Uri.parse(SAFE_REDIRECT_URL)
             val intent = Intent(Intent.ACTION_VIEW, safeUri).apply {
-                if (sourcePackage in BROWSER_PACKAGES) {
+                if (isBrowserPackage(sourcePackage)) {
                     setPackage(sourcePackage)
                     putExtra(Browser.EXTRA_APPLICATION_ID, sourcePackage)
                 }
@@ -573,7 +639,7 @@ class BlockOverlayManager(
         root.addView(feedbackToast)
 
         // 5. Primary Action: Clean Safe Tab / Redirect Browser
-        val isBrowser = sourcePackage in BROWSER_PACKAGES
+        val isBrowser = isBrowserPackage(sourcePackage)
         val safeTabBtn = Button(service).apply {
             text = if (isBrowser) "✨ Clean Tab & Open Safe Page" else "✨ Open Clean Safe Tab"
             isAllCaps = false

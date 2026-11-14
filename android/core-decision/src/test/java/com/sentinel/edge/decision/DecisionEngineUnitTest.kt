@@ -167,5 +167,33 @@ class DecisionEngineUnitTest {
             )
         )
     }
+
+    @Test
+    fun testStructuralSentinel_webViewEmailAndAdContainers() {
+        // Opened HTML email body or in-app browser WebView must wake the sentinel
+        assertTrue(
+            "Embedded Android WebView (opened email body or in-app browser) must be detected",
+            DecisionEngine.isEmbeddedWebViewOrAdNode(
+                className = "android.webkit.WebView",
+                viewId = "com.google.android.gm:id/conversation_webview"
+            )
+        )
+        // Mobile Ad-SDK container must wake the sentinel
+        assertTrue(
+            "AdMob / AppLovin AdView container must be detected",
+            DecisionEngine.isEmbeddedWebViewOrAdNode(
+                className = "com.google.android.gms.ads.AdView",
+                viewId = "com.example.game:id/ad_container"
+            )
+        )
+        // Normal native views (e.g. Calculator button or Gmail inbox list TextView) must NOT wake the sentinel
+        assertFalse(
+            "Standard native TextView in inbox list or utility app must remain at 0% capture",
+            DecisionEngine.isEmbeddedWebViewOrAdNode(
+                className = "android.widget.TextView",
+                viewId = "com.google.android.gm:id/subject"
+            )
+        )
+    }
 }
 

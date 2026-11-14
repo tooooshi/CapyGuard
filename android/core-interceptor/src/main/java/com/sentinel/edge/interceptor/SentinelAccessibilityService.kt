@@ -1,6 +1,10 @@
 package com.sentinel.edge.interceptor
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
 import android.os.Build
@@ -26,12 +30,12 @@ import java.util.concurrent.atomic.AtomicBoolean
  * SentinelAccessibilityService (CapyGuard Zen Shield)
  *
  * Core OS interceptor service running with Accessibility privileges:
- * - Throttles capture to 1-2 FPS on TYPE_WINDOW_CONTENT_CHANGED / TYPE_VIEW_SCROLLED.
- * - Inspects AccessibilityNodeInfo trees for browser address bars and explicit terms (< 1ms fast-path).
- * - Incognito & Private Tab Guard: detects Chrome/Firefox/Brave/Samsung/Edge private browsing and redirects to a clean normal tab.
- * - No-ADB Settings Self-Defense: protects CapyGuard's App Info & Accessibility Settings screens with Partner PIN when Accountability Lock is armed.
- * - Night Owl Zen Mode (11 PM - 6 AM): tightens sensitivity during late-night scrolling hours.
- * - Built-in 512-dim Spatial Perceptual Descriptor + Room k-NN Vector Memory learning.
+ * - Dynamic Alternative Browser Discovery via PackageManager (catches Via, Cromite, Tor, Fennec, UC, etc.).
+ * - Structural WebView & Ad-SDK Sentinel: stays at 0% CPU in normal apps, but automatically wakes up on
+ *   window/scroll events if an app mounts an embedded WebView (opened email body, in-app browser) or Ad container.
+ * - Inspects AccessibilityNodeInfo trees across 3 semantic channels (URL bar, media alt-text, body text).
+ * - Incognito & Private Tab Guard (immune to 3-dot overflow menu false positives).
+ * - No-ADB Settings Self-Defense with Partner PIN when Accountability Lock is armed.
  */
 class SentinelAccessibilityService : AccessibilityService() {
 
@@ -46,6 +50,9 @@ class SentinelAccessibilityService : AccessibilityService() {
 
         // Minimum interval between AccessibilityNodeInfo tree traversals on noisy content-changed events
         private const val MIN_TREE_INSPECT_INTERVAL_MS = 350L
+
+        // Minimum interval for structural WebView/Ad checks in non-browser/non-social apps (e.g. email/games)
+        private const val MIN_STRUCTURAL_PROBE_INTERVAL_MS = 1200L
 
         // How long after a scroll/window change we consider the user actively navigating
         private const val ACTIVE_SCROLL_WINDOW_MS = 3000L
@@ -64,7 +71,7 @@ class SentinelAccessibilityService : AccessibilityService() {
             "com.miui.securitycenter"
         )
 
-        // Additional media/community apps where visual media feeds exist
+        // Dedicated media/community apps where visual media feeds exist
         private val MONITORED_MEDIA_PACKAGES = setOf(
             "org.telegram.messenger",
             "org.telegram.messenger.web",
@@ -79,20 +86,15 @@ class SentinelAccessibilityService : AccessibilityService() {
         )
 
         /**
-         * Gate 1 (App-Scoped Filter): Determines if an app can display web or social visual media.
-         * Excludes safe utility/system/productivity apps (Calculator, Clock, Maps, Spotify, Gmail, Phone, etc.)
-         * so CapyGuard consumes 0% CPU/GPU while the user uses non-risky apps.
+         * Gate 1 (Primary Visual App Filter): Returns true for dedicated Browsers (including dynamically
+         * discovered alternative browsers via PackageManager), Social Feeds, and Media/Community apps.
          */
         fun isMonitoredVisualPackage(pkg: String): Boolean {
-            if (pkg in BlockOverlayManager.BROWSER_PACKAGES) return true
+            if (BlockOverlayManager.isBrowserPackage(pkg)) return true
             if (pkg in DecisionEngine.SOCIAL_APP_PACKAGES) return true
             if (pkg in MONITORED_MEDIA_PACKAGES) return true
             val lower = pkg.lowercase()
-            return lower.contains("browser") ||
-                    lower.contains("chrome") ||
-                    lower.contains("firefox") ||
-                    lower.contains("sbrowser") ||
-                    lower.contains("webview") ||
+            return lower.contains("webview") ||
                     lower.contains("reddit") ||
                     lower.contains("instagram") ||
                     lower.contains("tiktok") ||
@@ -121,6 +123,16 @@ class SentinelAccessibilityService : AccessibilityService() {
     private var partnerSettingsGraceUntilMs = 0L
     private var lastInterceptionTimeMs = 0L
     private val isEvaluatingFrame = AtomicBoolean(false)
+    private var isPackageReceiverRegistered = false
+
+    private val packageChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            serviceScope.launch(Dispatchers.IO) {
+                val discovered = BlockOverlayManager.refreshInstalledBrowsers(applicationContext)
+                Log.i(TAG, "Updated installed browser registry (${discovered.size} browsers).")
+            }
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -134,15 +146,38 @@ class SentinelAccessibilityService : AccessibilityService() {
             decisionEngine = DecisionEngine(tfliteEngine, vectorStore, customFilterManager)
             overlayManager = BlockOverlayManager(this, vectorStore)
 
-            serviceScope.launch {
+            serviceScope.launch(Dispatchers.IO) {
                 try {
+                    val browsers = BlockOverlayManager.refreshInstalledBrowsers(applicationContext)
+                    Log.i(TAG, "Discovered ${browsers.size} browser packages via PackageManager.")
                     vectorStore.warmUpCache()
                 } catch (t: Throwable) {
-                    Log.e(TAG, "Failed to warm up vector cache", t)
+                    Log.e(TAG, "Failed to warm up caches", t)
                 }
             }
+
+            registerBrowserPackageReceiver()
         } catch (t: Throwable) {
             Log.e(TAG, "Error during onServiceConnected", t)
+        }
+    }
+
+    private fun registerBrowserPackageReceiver() {
+        if (isPackageReceiverRegistered) return
+        try {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_PACKAGE_ADDED)
+                addAction(Intent.ACTION_PACKAGE_REPLACED)
+                addDataScheme("package")
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(packageChangeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(packageChangeReceiver, filter)
+            }
+            isPackageReceiverRegistered = true
+        } catch (t: Throwable) {
+            Log.w(TAG, "Unable to register package change receiver", t)
         }
     }
 
@@ -179,18 +214,29 @@ class SentinelAccessibilityService : AccessibilityService() {
             }
 
             val isSettingsPkg = sourcePackage in SETTINGS_PACKAGES
-            val isVisualTargetPkg = !isSettingsPkg && isMonitoredVisualPackage(sourcePackage)
-
-            // Gate 1: If the app is neither Settings nor a monitored Browser/Social/Media app, exit immediately (0% CPU/GPU)
-            if (!isSettingsPkg && !isVisualTargetPkg) {
-                return
-            }
+            val isPrimaryVisualPkg = !isSettingsPkg && isMonitoredVisualPackage(sourcePackage)
 
             // In Android Settings, only inspect if Settings Self-Defense is actually armed
             if (isSettingsPkg) {
                 if (now < partnerSettingsGraceUntilMs ||
                     !customFilterManager.isSettingsSelfDefenseEnabled() ||
                     !accountabilityManager.isLockdownArmed()
+                ) {
+                    return
+                }
+            }
+
+            // Gate 1B (Structural Sentinel for Email Clients, In-App Browsers & Mobile Ads):
+            // If the app is NOT a primary Browser/Social app (e.g., Gmail, Outlook, games, utility apps):
+            // - Ignore noisy TYPE_WINDOW_CONTENT_CHANGED events completely (0% background drain).
+            // - Only probe on discrete navigation (TYPE_WINDOW_STATE_CHANGED or TYPE_VIEW_SCROLLED) throttled to 1.2s
+            //   to see if an embedded WebView (opened email body / in-app browser) or Ad-SDK container is mounted!
+            if (!isSettingsPkg && !isPrimaryVisualPkg) {
+                if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+                    return
+                }
+                if (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED &&
+                    now - lastTreeInspectTimeMs < MIN_STRUCTURAL_PROBE_INTERVAL_MS
                 ) {
                     return
                 }
@@ -218,9 +264,9 @@ class SentinelAccessibilityService : AccessibilityService() {
 
             val rootNode = rootInActiveWindow
             val inspection = if (rootNode != null) {
-                inspectWindowTree(rootNode, sourcePackage)
+                inspectWindowTree(rootNode, sourcePackage, isPrimaryVisualPkg)
             } else {
-                WindowInspectionResult("", "", "", false, null)
+                WindowInspectionResult("", "", "", false, false, null)
             }
 
             // 0. No-ADB Settings Self-Defense Guard (Never takes screenshots in Settings!)
@@ -237,6 +283,12 @@ class SentinelAccessibilityService : AccessibilityService() {
                         }
                     )
                 }
+                return
+            }
+
+            // If this is a non-primary app (e.g. Email client, utility app, game) and NO embedded WebView
+            // (opened email body / in-app browser) or Ad-SDK view is on screen, exit immediately with 0 screenshots!
+            if (!isPrimaryVisualPkg && !inspection.hasEmbeddedWebOrAd) {
                 return
             }
 
@@ -268,7 +320,8 @@ class SentinelAccessibilityService : AccessibilityService() {
                 textPayload = inspection.extractedText,
                 currentPackage = sourcePackage,
                 urlBarText = inspection.urlBarText,
-                mediaAltText = inspection.mediaAltText
+                mediaAltText = inspection.mediaAltText,
+                hasEmbeddedWebOrAd = inspection.hasEmbeddedWebOrAd
             )
             if (fastPathResult.isMatched) {
                 Log.w(TAG, "Fast-path violation triggered: ${fastPathResult.reason}")
@@ -283,10 +336,11 @@ class SentinelAccessibilityService : AccessibilityService() {
             }
 
             // 3. Gate 2B: Adaptive Visual Capture Backoff
-            // If the screen is static (no scroll/nav in last 3s) and we already verified >= 2 consecutive SAFE frames,
-            // pause screenshot capture completely until the user scrolls or switches tabs/windows.
+            // - In embedded WebViews/Ads inside non-primary apps (emails/games), 1 verified SAFE frame pauses capture until next scroll/open.
+            // - In primary Browser/Social apps, 2 verified SAFE frames pause capture when static.
+            val safeFrameCeiling = if (isPrimaryVisualPkg) 2 else 1
             val isActivelyScrolling = (now - lastScrollOrNavTimeMs) <= ACTIVE_SCROLL_WINDOW_MS
-            if (!isActivelyScrolling && consecutiveSafeFrames >= 2) {
+            if (!isActivelyScrolling && consecutiveSafeFrames >= safeFrameCeiling) {
                 return
             }
 
@@ -310,34 +364,41 @@ class SentinelAccessibilityService : AccessibilityService() {
         val urlBarText: String,
         val mediaAltText: String,
         val isIncognitoDetected: Boolean,
+        val hasEmbeddedWebOrAd: Boolean,
         val settingsTamperReason: String?
     )
 
     /**
      * Traverses the active AccessibilityNodeInfo tree in a single sub-millisecond pass, separating text
      * into semantic channels:
-     * 1. [urlBarText]: Browser address bar / omnibox / search bar nodes ONLY
+     * 1. [urlBarText]: Browser or Custom-Tab address bar / omnibox / search bar nodes ONLY
      * 2. [mediaAltText]: Image/video accessibility contentDescription (e.g. Instagram/FB AI alt-text)
      * 3. [extractedText]: General visible text
      * 4. [isIncognitoDetected]: Active incognito session state (immune to Chrome's 3-dot "New incognito tab" menu item)
-     * 5. [settingsTamperReason]: Settings Self-Defense tamper attempts
+     * 5. [hasEmbeddedWebOrAd]: True if an embedded WebView (opened email body / in-app browser) or Ad-SDK container is present
+     * 6. [settingsTamperReason]: Settings Self-Defense tamper attempts
      */
-    private fun inspectWindowTree(root: AccessibilityNodeInfo, pkg: String): WindowInspectionResult {
+    private fun inspectWindowTree(
+        root: AccessibilityNodeInfo,
+        pkg: String,
+        isPrimaryVisualPkg: Boolean
+    ): WindowInspectionResult {
         val bodyBuilder = StringBuilder()
         val urlBarBuilder = StringBuilder()
         val mediaAltBuilder = StringBuilder()
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
 
-        val isBrowser = pkg in BlockOverlayManager.BROWSER_PACKAGES
+        val isBrowser = BlockOverlayManager.isBrowserPackage(pkg)
         val isSettings = pkg in SETTINGS_PACKAGES
 
         var isIncognitoNodeFound = false
+        var hasEmbeddedWebOrAd = false
         var mentionsCapyGuard = false
         var mentionsTamperAction: String? = null
 
         var inspectedNodes = 0
-        val maxNodesToInspect = if (isSettings) 45 else 85
+        val maxNodesToInspect = if (isSettings || !isPrimaryVisualPkg) 45 else 85
 
         while (queue.isNotEmpty() && inspectedNodes < maxNodesToInspect) {
             val node = queue.removeFirst()
@@ -348,12 +409,18 @@ class SentinelAccessibilityService : AccessibilityService() {
             val viewId = node.viewIdResourceName ?: ""
             val className = node.className?.toString() ?: ""
 
-            val isUrlOrSearchNode = isBrowser && (
+            if (!hasEmbeddedWebOrAd && DecisionEngine.isEmbeddedWebViewOrAdNode(className, viewId, nodeDesc)) {
+                hasEmbeddedWebOrAd = true
+            }
+
+            // Detect URL bars in both standalone browsers AND in-app Custom Tabs / WebView toolbars
+            val isUrlOrSearchNode = (isBrowser || hasEmbeddedWebOrAd) && (
                     viewId.contains("url", ignoreCase = true) ||
                             viewId.contains("location_bar", ignoreCase = true) ||
                             viewId.contains("omnibox", ignoreCase = true) ||
                             viewId.contains("address_bar", ignoreCase = true) ||
                             viewId.contains("mozac_browser_toolbar", ignoreCase = true) ||
+                            viewId.contains("custom_tab", ignoreCase = true) ||
                             viewId.contains("search_box", ignoreCase = true)
                     )
 
@@ -422,6 +489,7 @@ class SentinelAccessibilityService : AccessibilityService() {
             urlBarText = urlBarBuilder.toString(),
             mediaAltText = mediaAltBuilder.toString(),
             isIncognitoDetected = isIncognito,
+            hasEmbeddedWebOrAd = hasEmbeddedWebOrAd,
             settingsTamperReason = tamperReason
         )
     }
@@ -535,7 +603,7 @@ class SentinelAccessibilityService : AccessibilityService() {
         Log.w(TAG, "EXECUTING CAPYGUARD ZEN SHIELD on $sourcePackage. Reason: $reason")
         lastInterceptionTimeMs = SystemClock.elapsedRealtime()
 
-        if (sourcePackage in BlockOverlayManager.BROWSER_PACKAGES) {
+        if (BlockOverlayManager.isBrowserPackage(sourcePackage)) {
             overlayManager.redirectBrowserTabToSafePage(sourcePackage)
         } else {
             if (sourcePackage in DecisionEngine.SOCIAL_APP_PACKAGES) {
@@ -587,6 +655,13 @@ class SentinelAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (isPackageReceiverRegistered) {
+            try {
+                unregisterReceiver(packageChangeReceiver)
+            } catch (_: Throwable) {
+            }
+            isPackageReceiverRegistered = false
+        }
         serviceScope.cancel()
         screenshotExecutor.shutdown()
         if (::tfliteEngine.isInitialized) {

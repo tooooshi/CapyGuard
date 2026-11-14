@@ -53,13 +53,14 @@ class SentinelDnsVpnService : VpnService() {
         fun getBlockedDnsCount(): Int = blockedCounter.get()
 
         private val ADULT_DOMAIN_KEYWORDS = Regex(
-            """(?i)(^|\.)(pornhub|xvideos|xnxx|redtube|xhamster|onlyfans|chaturbate|erome|rule34|nhentai|spankbang|youporn|beeg|eporner|tnaflix|hqporner|brazzers|bangbros|realitykings|naughtyamerica|stripchat|bongacams|camsoda|livejasmin|myfreecams|cam4|fapello|simpcity|coomer|kemono|hanime|hentaihaven|e-hentai|exhentai|hitomi|tsumino|fakku|motherless|xmovies8|txxx|hclips|upornia|vporn|drtuber|nuvid|keezmovies|extremetube|porntrex|thumbzilla|ixxx|porn300|fuq|sunporno|alohatube|tube8|xtube|pornmd|porndig|pornhd|pornerbros|spankwire|4tube|slutload|motherless|fux|ashemaletube|javhd|javlibrary|missav|jable|supjav|18comic|jmcomic|luscious|sankakucomplex|gelbooru|danbooru|yande\.re|konachan|literotica|sexstories|xnxx2|xvideos2|xvideos3|pornhubpremium|fansly|manyvids|clips4sale|iwantclips|chaturbate\.eu|stripchat\.com|jerkmate|flingster|omegle|camwhores|thothub|leakgirls|erothots|nsfwalbum|scrolller|redgifs|gfycat)\."""
+            """(?i)(^|\.)(pornhub|xvideos|xnxx|redtube|xhamster|onlyfans|chaturbate|erome|rule34|nhentai|spankbang|youporn|beeg|eporner|tnaflix|hqporner|brazzers|bangbros|realitykings|naughtyamerica|stripchat|bongacams|camsoda|livejasmin|myfreecams|cam4|fapello|simpcity|coomer|kemono|hanime|hentaihaven|e-hentai|exhentai|hitomi|tsumino|fakku|motherless|xmovies8|txxx|hclips|upornia|vporn|drtuber|nuvid|keezmovies|extremetube|porntrex|thumbzilla|ixxx|porn300|fuq|sunporno|alohatube|tube8|xtube|pornmd|porndig|pornhd|pornerbros|spankwire|4tube|slutload|motherless|fux|ashemaletube|javhd|javlibrary|missav|jable|supjav|18comic|jmcomic|luscious|sankakucomplex|gelbooru|danbooru|yande\.re|konachan|literotica|sexstories|xnxx2|xvideos2|xvideos3|pornhubpremium|fansly|manyvids|clips4sale|iwantclips|chaturbate\.eu|stripchat\.com|jerkmate|flingster|omegle|camwhores|thothub|leakgirls|erothots|nsfwalbum|scrolller|redgifs|gfycat|exoclick|juicyads|trafficjunky|plugrush|ero-advertising|popads|propellerads|adsterra|clickadilla|hilltopads|crakrevenue|bongacash|stripcash|awempire|tsyndicate|realsrv|trafficstars|adxpansion)\."""
         )
 
         private val ADULT_DOMAIN_SUBSTRINGS = listOf(
             "porn", "xxx", "hentai", "nsfw", "camgirl", "stripchat", "chaturbate",
             "xvideos", "xnxx", "redtube", "xhamster", "spankbang", "onlyfans",
-            "youporn", "brazzers", "erome", "nhentai", "rule34", "fapello", "redgifs"
+            "youporn", "brazzers", "erome", "nhentai", "rule34", "fapello", "redgifs",
+            "exoclick", "juicyads", "trafficjunky", "crakrevenue", "bongacash", "stripcash"
         )
 
         private val upstreamInetAddress: InetAddress by lazy {
