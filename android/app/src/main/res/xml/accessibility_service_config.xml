@@ -8,4 +8,4 @@
     android:canTakeScreenshot="true"
     android:canPerformGestures="false"
     android:settingsActivity="com.sentinel.edge.ui.MainActivity"
-    android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows|flagIncludeNotImportantViews" />
+    android:accessibilityFlags="flagDefault|flagReportViewIds" />

@@ -47,6 +47,26 @@ class CustomFilterManager(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    @Volatile
+    private var cachedBlockedTerms: List<String>? = null
+
+    @Volatile
+    private var cachedWhitelistedDomains: List<String>? = null
+
+    @Volatile
+    private var cachedNightWatchActive: Boolean = false
+
+    @Volatile
+    private var lastNightWatchCheckMs: Long = 0L
+
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        when (key) {
+            KEY_CUSTOM_BLOCKED -> cachedBlockedTerms = null
+            KEY_WHITELISTED -> cachedWhitelistedDomains = null
+            KEY_NIGHT_OWL_MODE, KEY_NIGHT_START_HOUR, KEY_NIGHT_END_HOUR -> lastNightWatchCheckMs = 0L
+        }
+    }
+
     init {
         if (!prefs.contains(KEY_INSTALL_TIMESTAMP)) {
             val now = System.currentTimeMillis()
@@ -61,11 +81,11 @@ class CustomFilterManager(context: Context) {
                 .putInt(KEY_NIGHT_END_HOUR, 6)    // 6:00 AM
                 .apply()
         }
+        prefs.registerOnSharedPreferenceChangeListener(prefsListener)
     }
 
     // --- Ingenious Guard Settings ---
 
-    @Synchronized
     fun isIncognitoGuardEnabled(): Boolean = prefs.getBoolean(KEY_BLOCK_INCOGNITO, true)
 
     @Synchronized
@@ -73,7 +93,6 @@ class CustomFilterManager(context: Context) {
         prefs.edit().putBoolean(KEY_BLOCK_INCOGNITO, enabled).apply()
     }
 
-    @Synchronized
     fun isSettingsSelfDefenseEnabled(): Boolean = prefs.getBoolean(KEY_SETTINGS_SELF_DEFENSE, true)
 
     @Synchronized
@@ -81,15 +100,14 @@ class CustomFilterManager(context: Context) {
         prefs.edit().putBoolean(KEY_SETTINGS_SELF_DEFENSE, enabled).apply()
     }
 
-    @Synchronized
     fun isNightOwlModeEnabled(): Boolean = prefs.getBoolean(KEY_NIGHT_OWL_MODE, true)
 
     @Synchronized
     fun setNightOwlModeEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_NIGHT_OWL_MODE, enabled).apply()
+        lastNightWatchCheckMs = 0L
     }
 
-    @Synchronized
     fun isSocialFeedShieldEnabled(): Boolean = prefs.getBoolean(KEY_SOCIAL_FEED_SHIELD, true)
 
     @Synchronized
@@ -97,29 +115,38 @@ class CustomFilterManager(context: Context) {
         prefs.edit().putBoolean(KEY_SOCIAL_FEED_SHIELD, enabled).apply()
     }
 
-    @Synchronized
     fun getNightStartHour(): Int = prefs.getInt(KEY_NIGHT_START_HOUR, 23)
 
-    @Synchronized
     fun getNightEndHour(): Int = prefs.getInt(KEY_NIGHT_END_HOUR, 6)
 
     /**
      * Checks if Night Owl Zen Mode is both enabled and currently within the active late-night window
-     * (default 11:00 PM to 6:00 AM local time).
+     * (default 11:00 PM to 6:00 AM local time). Cached for 60s to avoid Calendar allocations on hot path.
      */
-    @Synchronized
     fun isNightWatchCurrentlyActive(): Boolean {
         if (!isNightOwlModeEnabled()) return false
+        val now = System.currentTimeMillis()
+        if (now - lastNightWatchCheckMs < 60_000L) {
+            return cachedNightWatchActive
+        }
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        return isHourInNightWindow(hour, getNightStartHour(), getNightEndHour())
+        val active = isHourInNightWindow(hour, getNightStartHour(), getNightEndHour())
+        cachedNightWatchActive = active
+        lastNightWatchCheckMs = now
+        return active
     }
 
     // --- Custom Blocklist & Whitelist ---
 
-    @Synchronized
     fun getCustomBlockedTerms(): List<String> {
-        val raw = prefs.getStringSet(KEY_CUSTOM_BLOCKED, emptySet()) ?: emptySet()
-        return raw.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.sorted()
+        cachedBlockedTerms?.let { return it }
+        synchronized(this) {
+            cachedBlockedTerms?.let { return it }
+            val raw = prefs.getStringSet(KEY_CUSTOM_BLOCKED, emptySet()) ?: emptySet()
+            val list = raw.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.sorted()
+            cachedBlockedTerms = list
+            return list
+        }
     }
 
     @Synchronized
@@ -128,6 +155,7 @@ class CustomFilterManager(context: Context) {
         if (cleaned.isEmpty()) return
         val current = prefs.getStringSet(KEY_CUSTOM_BLOCKED, emptySet())?.toMutableSet() ?: mutableSetOf()
         current.add(cleaned)
+        cachedBlockedTerms = null
         prefs.edit().putStringSet(KEY_CUSTOM_BLOCKED, current).apply()
     }
 
@@ -136,14 +164,20 @@ class CustomFilterManager(context: Context) {
         val cleaned = term.trim().lowercase()
         val current = prefs.getStringSet(KEY_CUSTOM_BLOCKED, emptySet())?.toMutableSet() ?: return
         current.remove(cleaned)
+        cachedBlockedTerms = null
         prefs.edit().putStringSet(KEY_CUSTOM_BLOCKED, current).apply()
     }
 
-    @Synchronized
     fun getWhitelistedDomains(): List<String> {
-        val defaultWhitelist = setOf("wikipedia.org", "github.com", "google.com")
-        val raw = prefs.getStringSet(KEY_WHITELISTED, defaultWhitelist) ?: defaultWhitelist
-        return raw.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.sorted()
+        cachedWhitelistedDomains?.let { return it }
+        synchronized(this) {
+            cachedWhitelistedDomains?.let { return it }
+            val defaultWhitelist = setOf("wikipedia.org", "github.com", "google.com")
+            val raw = prefs.getStringSet(KEY_WHITELISTED, defaultWhitelist) ?: defaultWhitelist
+            val list = raw.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.sorted()
+            cachedWhitelistedDomains = list
+            return list
+        }
     }
 
     @Synchronized
@@ -156,6 +190,7 @@ class CustomFilterManager(context: Context) {
         if (cleaned.isEmpty()) return
         val current = getWhitelistedDomains().toMutableSet()
         current.add(cleaned)
+        cachedWhitelistedDomains = null
         prefs.edit().putStringSet(KEY_WHITELISTED, current).apply()
     }
 
@@ -164,6 +199,7 @@ class CustomFilterManager(context: Context) {
         val cleaned = domain.trim().lowercase()
         val current = getWhitelistedDomains().toMutableSet()
         current.remove(cleaned)
+        cachedWhitelistedDomains = null
         prefs.edit().putStringSet(KEY_WHITELISTED, current).apply()
     }
 

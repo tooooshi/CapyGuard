@@ -62,27 +62,45 @@ class SentinelDnsVpnService : VpnService() {
             "youporn", "brazzers", "erome", "nhentai", "rule34", "fapello", "redgifs"
         )
 
+        private val upstreamInetAddress: InetAddress by lazy {
+            InetAddress.getByAddress(byteArrayOf(1, 1, 1, 3))
+        }
+
+        // Bounded LRU cache for built-in adult domain regex/substring lookups
+        private val builtInDomainCache = object : LinkedHashMap<String, Boolean>(256, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean {
+                return size > 512
+            }
+        }
+
         fun shouldBlockDomain(domain: String, customFilterManager: CustomFilterManager? = null): Boolean {
             val clean = domain.trim().lowercase().trimEnd('.')
             if (clean.isEmpty() || !clean.contains('.')) return false
 
-            // 1. Respect user whitelist
+            // 1. Respect user whitelist (in-memory cached in CustomFilterManager)
             val whitelisted = customFilterManager?.getWhitelistedDomains().orEmpty()
             if (whitelisted.any { w -> clean == w || clean.endsWith(".$w") }) {
                 return false
             }
 
-            // 2. Check user custom blocklist
+            // 2. Check user custom blocklist (in-memory cached in CustomFilterManager)
             val customBlocked = customFilterManager?.getCustomBlockedTerms().orEmpty()
             if (customBlocked.any { term -> term.isNotEmpty() && clean.contains(term) }) {
                 return true
             }
 
-            // 3. Built-in adult domain regex + substring match
-            if (ADULT_DOMAIN_KEYWORDS.containsMatchIn(clean)) {
-                return true
+            // 3. Built-in adult domain regex + substring match with O(1) LRU cache
+            synchronized(builtInDomainCache) {
+                builtInDomainCache[clean]?.let { return it }
             }
-            return ADULT_DOMAIN_SUBSTRINGS.any { token -> clean.contains(token) }
+
+            val blocked = ADULT_DOMAIN_KEYWORDS.containsMatchIn(clean) ||
+                    ADULT_DOMAIN_SUBSTRINGS.any { token -> clean.contains(token) }
+
+            synchronized(builtInDomainCache) {
+                builtInDomainCache[clean] = blocked
+            }
+            return blocked
         }
     }
 
@@ -300,8 +318,7 @@ class SentinelDnsVpnService : VpnService() {
             socket = DatagramSocket()
             protect(socket)
             socket.soTimeout = 2500
-            val upstreamAddr = InetAddress.getByName(UPSTREAM_DNS)
-            val outPacket = DatagramPacket(dnsQuery, dnsQuery.size, upstreamAddr, UPSTREAM_PORT)
+            val outPacket = DatagramPacket(dnsQuery, dnsQuery.size, upstreamInetAddress, UPSTREAM_PORT)
             socket.send(outPacket)
 
             val respBuf = ByteArray(4096)

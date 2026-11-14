@@ -59,10 +59,13 @@ class TFLiteEmbeddingEngine(
     // Pre-allocated outputs for dual-tensor extraction
     private val logitsOutput = Array(1) { FloatArray(NUM_CLASSES) }
     private val embeddingsOutput = Array(1) { FloatArray(EMBEDDING_DIM) }
+    private val emptySafeEmbedding = FloatArray(0)
     private val outputMap = HashMap<Int, Any>()
 
     private val intValues = IntArray(INPUT_WIDTH * INPUT_HEIGHT)
     private var scaledBitmapBuffer: Bitmap? = null
+    private var lastSafeDHash: Long = 0L
+    private var hasLastSafeDHash: Boolean = false
 
     init {
         initializeInterpreter()
@@ -78,44 +81,24 @@ class TFLiteEmbeddingEngine(
             null
         } ?: return
 
-        val options = Interpreter.Options().apply {
-            setNumThreads(3)
-        }
-
-        // Attempt GPU acceleration, fallback to NNAPI, then CPU
+        // Prefer 2-thread XNNPACK CPU in always-on AccessibilityService to avoid holding a persistent
+        // background GPU context (which prevents mobile GPU deep sleep states and drains battery).
         try {
-            val gpu = GpuDelegate()
-            options.addDelegate(gpu)
-            gpuDelegate = gpu
-            interpreter = Interpreter(modelBuffer, options)
-            Log.i(TAG, "TFLite initialized with GPU acceleration.")
-            return
-        } catch (t: Throwable) {
-            Log.w(TAG, "GPU Delegate failed; attempting NNAPI acceleration: ${t.message}")
-            try { gpuDelegate?.close() } catch (_: Throwable) {}
-            gpuDelegate = null
-        }
-
-        try {
-            val nnApi = NnApiDelegate()
-            val nnApiOptions = Interpreter.Options().apply {
-                setNumThreads(3)
-                addDelegate(nnApi)
+            val xnnpackOptions = Interpreter.Options().apply {
+                setNumThreads(2)
+                setUseXNNPACK(true)
             }
-            nnApiDelegate = nnApi
-            interpreter = Interpreter(modelBuffer, nnApiOptions)
-            Log.i(TAG, "TFLite initialized with NNAPI acceleration.")
+            interpreter = Interpreter(modelBuffer, xnnpackOptions)
+            Log.i(TAG, "TFLite initialized with battery-optimized XNNPACK CPU (2 threads).")
             return
         } catch (t: Throwable) {
-            Log.w(TAG, "NNAPI Delegate failed; falling back to CPU: ${t.message}")
-            try { nnApiDelegate?.close() } catch (_: Throwable) {}
-            nnApiDelegate = null
+            Log.w(TAG, "XNNPACK CPU init failed; falling back to standard CPU: ${t.message}")
         }
 
-        // Standard CPU Interpreter
+        // Standard CPU Interpreter fallback
         try {
             val cpuOptions = Interpreter.Options().apply {
-                setNumThreads(4)
+                setNumThreads(2)
             }
             interpreter = Interpreter(modelBuffer, cpuOptions)
             Log.i(TAG, "TFLite initialized on CPU fallback.")
@@ -138,23 +121,58 @@ class TFLiteEmbeddingEngine(
 
     /**
      * Executes edge inference on downscaled screen bitmap buffer.
-     * Extracts CNN class probabilities + 512-dim spatial embedding.
+     * When [allowFastGate] is true (live screen frames), applies:
+     * 1. 64-bit Perceptual dHash Frame-Diff Gate (< 0.05ms): skips TFLite if screen hasn't visually changed.
+     * 2. Coarse Skin/Color Pre-Filter Gate (< 0.15ms): skips TFLite on pure text/dark-mode UI screens.
+     * 3. Lazy 512-dim Embedding Extraction: skips the 50,176-pixel YCbCr descriptor loop when frame is SAFE.
      */
     @Synchronized
-    fun classifyFrame(screenBitmap: Bitmap): ClassificationResult {
+    fun classifyFrame(screenBitmap: Bitmap, allowFastGate: Boolean = false): ClassificationResult {
         val startTime = SystemClock.elapsedRealtime()
 
         // 1. Resize or reuse bitmap downscale buffer
         val resized = prepareScaledBitmap(screenBitmap)
+        resized.getPixels(intValues, 0, INPUT_WIDTH, 0, 0, INPUT_WIDTH, INPUT_HEIGHT)
 
-        // 2. Preprocess pixels into normalized [0, 1] float input tensor
-        preprocessBitmap(resized)
+        // 2. Gate 3A: 64-bit Perceptual dHash Frame-Diff Check (< 0.05ms)
+        val currentDHash = computeFastDHash64()
+        if (allowFastGate && hasLastSafeDHash && java.lang.Long.bitCount(currentDHash xor lastSafeDHash) <= 3) {
+            return ClassificationResult(
+                neutral = 0.98f,
+                sexy = 0.01f,
+                porn = 0.0f,
+                hentai = 0.0f,
+                drawings = 0.01f,
+                embedding = emptySafeEmbedding,
+                zone = InferenceZone.SAFE,
+                inferenceTimeMs = SystemClock.elapsedRealtime() - startTime
+            )
+        }
 
-        // 3. Clear output arrays
+        // 3. Preprocess pixels into normalized [0, 1] float input tensor & compute coarse visual activity ratio
+        val visualActivityRatio = preprocessPixelsAndMeasureSkinOrColor()
+
+        // Gate 3B: Skip heavy CNN inference if screen is pure text / dark UI (< 1.5% skin or vibrant media pixels)
+        if (allowFastGate && visualActivityRatio < 0.015f) {
+            lastSafeDHash = currentDHash
+            hasLastSafeDHash = true
+            return ClassificationResult(
+                neutral = 0.99f,
+                sexy = 0.005f,
+                porn = 0.0f,
+                hentai = 0.0f,
+                drawings = 0.005f,
+                embedding = emptySafeEmbedding,
+                zone = InferenceZone.SAFE,
+                inferenceTimeMs = SystemClock.elapsedRealtime() - startTime
+            )
+        }
+
+        // 4. Clear output arrays
         logitsOutput[0].fill(0f)
         embeddingsOutput[0].fill(0f)
 
-        // 4. Run TFLite CNN inference (or fall back to 512-dim spatial perceptual descriptor)
+        // 5. Run TFLite CNN inference (or fall back to 512-dim spatial perceptual descriptor)
         val tflite = interpreter ?: return computePerceptualClassification(resized, startTime)
 
         val neutral: Float
@@ -162,6 +180,7 @@ class TFLiteEmbeddingEngine(
         val porn: Float
         val hentai: Float
         val drawings: Float
+        val zone: InferenceZone
         val embeddingVector: FloatArray
 
         try {
@@ -174,6 +193,7 @@ class TFLiteEmbeddingEngine(
                 porn = probs[2]
                 hentai = probs[3]
                 drawings = probs[4]
+                zone = evaluateThresholdZone(porn = porn, hentai = hentai, sexy = sexy)
                 embeddingVector = embeddingsOutput[0].clone()
                 normalizeVectorInPlace(embeddingVector)
             } else {
@@ -186,18 +206,29 @@ class TFLiteEmbeddingEngine(
                 neutral = probs[2]
                 porn = probs[3]
                 sexy = probs[4]
-                // Extract 512-dim spatial perceptual embedding in < 2ms for Room k-NN Vector Memory
-                embeddingVector = computePerceptualClassification(resized, startTime).embedding
+                zone = evaluateThresholdZone(porn = porn, hentai = hentai, sexy = sexy)
+
+                // Lazy Embedding Extraction: Only run the 50,176-pixel perceptual descriptor if the frame
+                // is AMBIGUOUS / HARD_BLOCK (or when allowFastGate == false during self-test)
+                embeddingVector = if (allowFastGate && zone == InferenceZone.SAFE) {
+                    emptySafeEmbedding
+                } else {
+                    computePerceptualClassification(resized, startTime).embedding
+                }
             }
         } catch (t: Throwable) {
             Log.e(TAG, "TFLite inference failed; falling back to 512-dim perceptual descriptor.", t)
             return computePerceptualClassification(resized, startTime)
         }
 
-        val inferenceDuration = SystemClock.elapsedRealtime() - startTime
+        if (zone == InferenceZone.SAFE) {
+            lastSafeDHash = currentDHash
+            hasLastSafeDHash = true
+        } else {
+            hasLastSafeDHash = false
+        }
 
-        // Determine decision zone
-        val zone = evaluateThresholdZone(porn = porn, hentai = hentai, sexy = sexy)
+        val inferenceDuration = SystemClock.elapsedRealtime() - startTime
 
         return ClassificationResult(
             neutral = neutral,
@@ -209,6 +240,36 @@ class TFLiteEmbeddingEngine(
             zone = zone,
             inferenceTimeMs = inferenceDuration
         )
+    }
+
+    /**
+     * Computes a 64-bit horizontal gradient perceptual hash (dHash) across an 8x9 grid of the 224x224 image.
+     * Executes in ~0.03ms (72 pixel reads).
+     */
+    private fun computeFastDHash64(): Long {
+        var hash = 0L
+        var bit = 0
+        for (gy in 0 until 8) {
+            val y = gy * 28 + 14
+            val rowOffset = y * INPUT_WIDTH
+            var prevLum = -1
+            for (gx in 0..8) {
+                val x = (gx * 24 + 12).coerceAtMost(INPUT_WIDTH - 1)
+                val pixel = intValues[rowOffset + x]
+                val r = (pixel shr 16) and 0xFF
+                val g = (pixel shr 8) and 0xFF
+                val b = pixel and 0xFF
+                val lum = (r * 77 + g * 150 + b * 29) shr 8
+                if (prevLum >= 0) {
+                    if (lum > prevLum) {
+                        hash = hash or (1L shl bit)
+                    }
+                    bit++
+                }
+                prevLum = lum
+            }
+        }
+        return hash
     }
 
     /**
@@ -250,24 +311,40 @@ class TFLiteEmbeddingEngine(
         return buffer
     }
 
-    private fun preprocessBitmap(bitmap: Bitmap) {
+    /**
+     * Normalizes pixels into [inputBuffer] while sampling 1-in-4 pixels for skin-tone or high-chroma
+     * visual media content so pure text/UI screens can bypass neural network execution.
+     */
+    private fun preprocessPixelsAndMeasureSkinOrColor(): Float {
         inputBuffer.rewind()
-        bitmap.getPixels(intValues, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        var activeVisualSamples = 0
+        var totalSamples = 0
+        val totalPixels = INPUT_WIDTH * INPUT_HEIGHT
 
-        var pixelIndex = 0
-        for (i in 0 until INPUT_WIDTH) {
-            for (j in 0 until INPUT_HEIGHT) {
-                val pixel = intValues[pixelIndex++]
-                // MobileNetV2 NSFW standard RGB normalization [0, 1]
-                val r = ((pixel shr 16) and 0xFF) / 255.0f
-                val g = ((pixel shr 8) and 0xFF) / 255.0f
-                val b = (pixel and 0xFF) / 255.0f
+        for (pixelIndex in 0 until totalPixels) {
+            val pixel = intValues[pixelIndex]
+            val rInt = (pixel shr 16) and 0xFF
+            val gInt = (pixel shr 8) and 0xFF
+            val bInt = pixel and 0xFF
 
-                inputBuffer.putFloat(r)
-                inputBuffer.putFloat(g)
-                inputBuffer.putFloat(b)
+            // Sample every 4th pixel for skin-cluster or vibrant anime/media color
+            if ((pixelIndex and 3) == 0) {
+                totalSamples++
+                val maxC = maxOf(rInt, maxOf(gInt, bInt))
+                val minC = minOf(rInt, minOf(gInt, bInt))
+                val isSkinLike = rInt > 80 && gInt > 30 && bInt > 15 && rInt > gInt && (rInt - minC) > 12
+                val isVibrantMedia = maxC > 95 && (maxC - minC) > 65
+                if (isSkinLike || isVibrantMedia) {
+                    activeVisualSamples++
+                }
             }
+
+            inputBuffer.putFloat(rInt * (1.0f / 255.0f))
+            inputBuffer.putFloat(gInt * (1.0f / 255.0f))
+            inputBuffer.putFloat(bInt * (1.0f / 255.0f))
         }
+
+        return if (totalSamples > 0) activeVisualSamples.toFloat() / totalSamples.toFloat() else 1.0f
     }
 
     private fun normalizeVectorInPlace(vector: FloatArray) {

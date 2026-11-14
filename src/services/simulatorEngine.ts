@@ -121,7 +121,11 @@ export function evaluateSimulatorFrame(
   const start = performance.now();
   const textPayload = (scenario.url ? scenario.url + ' ' : '') + customText;
 
-  // 1. Fast-Path URL and Keyword matching
+  // 1. Fast-Path URL and Context-Aware Keyword matching
+  const urlPart = scenario.url || '';
+  const isConversationalFilterDiscussion = /\b(filter|filters|filtering|false\s+positive|false\s+positives|blocker|capyguard|sentineledge|in\s+the\s+chat|written\s+in|explain|explaining|regex|fast-path|whitelist|blocklist)\b/i.test(customText) &&
+    !EXPLICIT_DOMAINS_REGEX.test(customText);
+
   if (EXPLICIT_DOMAINS_REGEX.test(textPayload)) {
     const matched = textPayload.match(EXPLICIT_DOMAINS_REGEX)?.[0] || 'explicit domain';
     return {
@@ -137,7 +141,7 @@ export function evaluateSimulatorFrame(
     };
   }
 
-  if (SOCIAL_SUBPATHS_REGEX.test(textPayload)) {
+  if (!isConversationalFilterDiscussion && SOCIAL_SUBPATHS_REGEX.test(textPayload)) {
     const matched = textPayload.match(SOCIAL_SUBPATHS_REGEX)?.[0] || 'social nsfw path';
     return {
       shouldBlock: true,
@@ -152,12 +156,13 @@ export function evaluateSimulatorFrame(
     };
   }
 
-  if (EXPLICIT_KEYWORDS_REGEX.test(textPayload)) {
-    const matched = textPayload.match(EXPLICIT_KEYWORDS_REGEX)?.[0] || 'nsfw keyword';
+  const highConfidenceAdultPhrase = /\b(free\s+porn\s+videos|hd\s+porn|watch\s+porn|porn\s+tube|xxx\s+videos|hardcore\s+sex\s+videos|live\s+sex\s+cams|onlyfans\s+leaks?|leaked\s+nudes)\b/i;
+  if (!isConversationalFilterDiscussion && (EXPLICIT_KEYWORDS_REGEX.test(urlPart) || highConfidenceAdultPhrase.test(customText))) {
+    const matched = (urlPart.match(EXPLICIT_KEYWORDS_REGEX) || customText.match(highConfidenceAdultPhrase))?.[0] || 'explicit query';
     return {
       shouldBlock: true,
       trigger: 'FAST_PATH_TEXT',
-      reason: `Fast-Path Prohibited Keyword Detected: "${matched}"`,
+      reason: `Fast-Path Prohibited URL/Phrase Detected: "${matched}"`,
       zone: 'HARD_BLOCK',
       probabilities: scenario.mockProbabilities,
       embedding: customVector || generateSeededEmbedding(scenario.embeddingClusterKey),

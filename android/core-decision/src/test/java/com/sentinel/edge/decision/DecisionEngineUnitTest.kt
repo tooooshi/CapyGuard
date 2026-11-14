@@ -124,5 +124,48 @@ class DecisionEngineUnitTest {
         assertTrue(DecisionEngine.SOCIAL_APP_PACKAGES.contains("com.facebook.katana"))
         assertTrue(DecisionEngine.SOCIAL_APP_PACKAGES.contains("com.zhiliaoapp.musically"))
     }
+
+    @Test
+    fun testIncognito_ignoresBrowserThreeDotMenuAndDetectsActiveSession() {
+        // Chrome 3-dot overflow menu item "New incognito tab" and menu resource ID must NOT trigger
+        assertFalse(
+            "Chrome 'New incognito tab' menu item must NOT trigger Incognito Guard",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "New incognito tab",
+                nodeDesc = "",
+                viewId = "com.android.chrome:id/new_incognito_tab_menu_id"
+            )
+        )
+        assertFalse(
+            "Firefox/Brave 'New private tab' menu item must NOT trigger Incognito Guard",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "New private tab",
+                nodeDesc = "",
+                viewId = "org.mozilla.fenix:id/menu_item"
+            )
+        )
+        assertTrue(
+            "Browser 3-dot menu window text (Bookmarks, History, Downloads, New incognito tab) must be recognized as menu",
+            DecisionEngine.isBrowserOverflowMenu("New tab New incognito tab History Downloads Bookmarks Recent tabs Settings")
+        )
+
+        // Active Incognito session indicators MUST trigger
+        assertTrue(
+            "Active Chrome Incognito splash page must trigger Incognito Guard",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "You've gone Incognito",
+                nodeDesc = "",
+                viewId = "com.android.chrome:id/incognito_header"
+            )
+        )
+        assertTrue(
+            "Active 'Close all Incognito tabs' banner must trigger Incognito Guard",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "Close all Incognito tabs",
+                nodeDesc = "",
+                viewId = ""
+            )
+        )
+    }
 }
 

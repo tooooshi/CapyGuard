@@ -38,8 +38,17 @@ class SentinelAccessibilityService : AccessibilityService() {
     companion object {
         private const val TAG = "CapyGuardA11y"
 
-        // Throttling to 1.5 FPS (650ms) to prevent thermal throttling and battery drain
-        private const val MIN_FRAME_INTERVAL_MS = 650L
+        // Base visual frame interval during active scrolling (900ms = ~1.1 FPS)
+        private const val MIN_ACTIVE_FRAME_INTERVAL_MS = 900L
+
+        // Slower interval when content changes without active user scroll (1800ms)
+        private const val MIN_PASSIVE_FRAME_INTERVAL_MS = 1800L
+
+        // Minimum interval between AccessibilityNodeInfo tree traversals on noisy content-changed events
+        private const val MIN_TREE_INSPECT_INTERVAL_MS = 350L
+
+        // How long after a scroll/window change we consider the user actively navigating
+        private const val ACTIVE_SCROLL_WINDOW_MS = 3000L
 
         // Grace period after user explicitly clicks "Not NSFW (Allow)"
         private const val ALLOW_GRACE_PERIOD_MS = 15_000L
@@ -54,6 +63,43 @@ class SentinelAccessibilityService : AccessibilityService() {
             "com.samsung.android.packageinstaller",
             "com.miui.securitycenter"
         )
+
+        // Additional media/community apps where visual media feeds exist
+        private val MONITORED_MEDIA_PACKAGES = setOf(
+            "org.telegram.messenger",
+            "org.telegram.messenger.web",
+            "com.discord",
+            "com.tumblr",
+            "com.imgur.mobile",
+            "tv.twitch.android.app",
+            "com.vkontakte.android",
+            "com.baidu.tieba",
+            "com.zhihu.android",
+            "com.lemon8.app"
+        )
+
+        /**
+         * Gate 1 (App-Scoped Filter): Determines if an app can display web or social visual media.
+         * Excludes safe utility/system/productivity apps (Calculator, Clock, Maps, Spotify, Gmail, Phone, etc.)
+         * so CapyGuard consumes 0% CPU/GPU while the user uses non-risky apps.
+         */
+        fun isMonitoredVisualPackage(pkg: String): Boolean {
+            if (pkg in BlockOverlayManager.BROWSER_PACKAGES) return true
+            if (pkg in DecisionEngine.SOCIAL_APP_PACKAGES) return true
+            if (pkg in MONITORED_MEDIA_PACKAGES) return true
+            val lower = pkg.lowercase()
+            return lower.contains("browser") ||
+                    lower.contains("chrome") ||
+                    lower.contains("firefox") ||
+                    lower.contains("sbrowser") ||
+                    lower.contains("webview") ||
+                    lower.contains("reddit") ||
+                    lower.contains("instagram") ||
+                    lower.contains("tiktok") ||
+                    lower.contains("twitter") ||
+                    lower.contains("telegram") ||
+                    lower.contains("discord")
+        }
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -66,7 +112,11 @@ class SentinelAccessibilityService : AccessibilityService() {
     private lateinit var decisionEngine: DecisionEngine
     private lateinit var overlayManager: BlockOverlayManager
 
+    private var lastTreeInspectTimeMs = 0L
     private var lastCaptureTimeMs = 0L
+    private var lastScrollOrNavTimeMs = 0L
+    private var lastMonitoredPackage = ""
+    private var consecutiveSafeFrames = 0
     private var allowGraceUntilMs = 0L
     private var partnerSettingsGraceUntilMs = 0L
     private var lastInterceptionTimeMs = 0L
@@ -128,26 +178,65 @@ class SentinelAccessibilityService : AccessibilityService() {
                 return
             }
 
-            val rootNode = rootInActiveWindow
-            val inspection = if (rootNode != null) inspectWindowTree(rootNode, sourcePackage) else WindowInspectionResult("", false, null)
+            val isSettingsPkg = sourcePackage in SETTINGS_PACKAGES
+            val isVisualTargetPkg = !isSettingsPkg && isMonitoredVisualPackage(sourcePackage)
 
-            // 0. No-ADB Settings Self-Defense Guard
-            if (sourcePackage in SETTINGS_PACKAGES &&
-                inspection.settingsTamperReason != null &&
-                now >= partnerSettingsGraceUntilMs &&
-                customFilterManager.isSettingsSelfDefenseEnabled() &&
-                accountabilityManager.isLockdownArmed()
+            // Gate 1: If the app is neither Settings nor a monitored Browser/Social/Media app, exit immediately (0% CPU/GPU)
+            if (!isSettingsPkg && !isVisualTargetPkg) {
+                return
+            }
+
+            // In Android Settings, only inspect if Settings Self-Defense is actually armed
+            if (isSettingsPkg) {
+                if (now < partnerSettingsGraceUntilMs ||
+                    !customFilterManager.isSettingsSelfDefenseEnabled() ||
+                    !accountabilityManager.isLockdownArmed()
+                ) {
+                    return
+                }
+            }
+
+            // Track active user scroll or window/tab switch to drive adaptive screenshot backoff
+            if (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED ||
+                eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                sourcePackage != lastMonitoredPackage
             ) {
-                Log.w(TAG, "Settings Self-Defense triggered: ${inspection.settingsTamperReason}")
-                lastInterceptionTimeMs = now
-                performGlobalAction(GLOBAL_ACTION_BACK)
-                overlayManager.showSettingsTamperShield(
-                    accountabilityManager = accountabilityManager,
-                    tamperReason = inspection.settingsTamperReason,
-                    onPartnerUnlocked = {
-                        partnerSettingsGraceUntilMs = SystemClock.elapsedRealtime() + PARTNER_SETTINGS_UNLOCK_GRACE_MS
-                    }
-                )
+                lastScrollOrNavTimeMs = now
+                if (sourcePackage != lastMonitoredPackage || eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                    lastMonitoredPackage = sourcePackage
+                    consecutiveSafeFrames = 0
+                }
+            }
+
+            // Gate 2A: Throttle AccessibilityNodeInfo IPC tree traversal on noisy content-changed events
+            if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+                now - lastTreeInspectTimeMs < MIN_TREE_INSPECT_INTERVAL_MS
+            ) {
+                return
+            }
+            lastTreeInspectTimeMs = now
+
+            val rootNode = rootInActiveWindow
+            val inspection = if (rootNode != null) {
+                inspectWindowTree(rootNode, sourcePackage)
+            } else {
+                WindowInspectionResult("", "", "", false, null)
+            }
+
+            // 0. No-ADB Settings Self-Defense Guard (Never takes screenshots in Settings!)
+            if (isSettingsPkg) {
+                if (inspection.settingsTamperReason != null) {
+                    Log.w(TAG, "Settings Self-Defense triggered: ${inspection.settingsTamperReason}")
+                    lastInterceptionTimeMs = now
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                    overlayManager.showSettingsTamperShield(
+                        accountabilityManager = accountabilityManager,
+                        tamperReason = inspection.settingsTamperReason,
+                        onPartnerUnlocked = {
+                            partnerSettingsGraceUntilMs = SystemClock.elapsedRealtime() + PARTNER_SETTINGS_UNLOCK_GRACE_MS
+                        }
+                    )
+                }
                 return
             }
 
@@ -161,7 +250,7 @@ class SentinelAccessibilityService : AccessibilityService() {
                 return
             }
 
-            // 1. Incognito / Private Browsing Guard
+            // 1. Incognito / Private Browsing Guard (ignores 3-dot overflow menu items like "New incognito tab")
             if (inspection.isIncognitoDetected && customFilterManager.isIncognitoGuardEnabled()) {
                 Log.w(TAG, "Incognito / Private browsing detected in $sourcePackage")
                 customFilterManager.recordInterception()
@@ -174,8 +263,13 @@ class SentinelAccessibilityService : AccessibilityService() {
                 return
             }
 
-            // 2. Fast-Path Text & URL Inspection
-            val fastPathResult = decisionEngine.evaluateFastPath(inspection.extractedText, sourcePackage)
+            // 2. Context-Aware Fast-Path Text, URL Bar & Media Alt-Text Inspection
+            val fastPathResult = decisionEngine.evaluateFastPath(
+                textPayload = inspection.extractedText,
+                currentPackage = sourcePackage,
+                urlBarText = inspection.urlBarText,
+                mediaAltText = inspection.mediaAltText
+            )
             if (fastPathResult.isMatched) {
                 Log.w(TAG, "Fast-path violation triggered: ${fastPathResult.reason}")
                 customFilterManager.recordInterception()
@@ -188,8 +282,16 @@ class SentinelAccessibilityService : AccessibilityService() {
                 return
             }
 
-            // 3. Throttle visual screenshot capture to 1-2 FPS
-            if (now - lastCaptureTimeMs < MIN_FRAME_INTERVAL_MS) {
+            // 3. Gate 2B: Adaptive Visual Capture Backoff
+            // If the screen is static (no scroll/nav in last 3s) and we already verified >= 2 consecutive SAFE frames,
+            // pause screenshot capture completely until the user scrolls or switches tabs/windows.
+            val isActivelyScrolling = (now - lastScrollOrNavTimeMs) <= ACTIVE_SCROLL_WINDOW_MS
+            if (!isActivelyScrolling && consecutiveSafeFrames >= 2) {
+                return
+            }
+
+            val requiredIntervalMs = if (isActivelyScrolling) MIN_ACTIVE_FRAME_INTERVAL_MS else MIN_PASSIVE_FRAME_INTERVAL_MS
+            if (now - lastCaptureTimeMs < requiredIntervalMs) {
                 return
             }
 
@@ -205,30 +307,37 @@ class SentinelAccessibilityService : AccessibilityService() {
 
     private data class WindowInspectionResult(
         val extractedText: String,
+        val urlBarText: String,
+        val mediaAltText: String,
         val isIncognitoDetected: Boolean,
         val settingsTamperReason: String?
     )
 
     /**
-     * Traverses the active AccessibilityNodeInfo tree in a single sub-millisecond pass to extract:
-     * 1. Browser URLs & visible text
-     * 2. Incognito / Private browsing state
-     * 3. Settings Self-Defense tamper attempts (Uninstall / Force Stop / Disable Accessibility)
+     * Traverses the active AccessibilityNodeInfo tree in a single sub-millisecond pass, separating text
+     * into semantic channels:
+     * 1. [urlBarText]: Browser address bar / omnibox / search bar nodes ONLY
+     * 2. [mediaAltText]: Image/video accessibility contentDescription (e.g. Instagram/FB AI alt-text)
+     * 3. [extractedText]: General visible text
+     * 4. [isIncognitoDetected]: Active incognito session state (immune to Chrome's 3-dot "New incognito tab" menu item)
+     * 5. [settingsTamperReason]: Settings Self-Defense tamper attempts
      */
     private fun inspectWindowTree(root: AccessibilityNodeInfo, pkg: String): WindowInspectionResult {
-        val stringBuilder = StringBuilder()
+        val bodyBuilder = StringBuilder()
+        val urlBarBuilder = StringBuilder()
+        val mediaAltBuilder = StringBuilder()
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
 
         val isBrowser = pkg in BlockOverlayManager.BROWSER_PACKAGES
         val isSettings = pkg in SETTINGS_PACKAGES
 
-        var isIncognito = false
+        var isIncognitoNodeFound = false
         var mentionsCapyGuard = false
         var mentionsTamperAction: String? = null
 
         var inspectedNodes = 0
-        val maxNodesToInspect = 140
+        val maxNodesToInspect = if (isSettings) 45 else 85
 
         while (queue.isNotEmpty() && inspectedNodes < maxNodesToInspect) {
             val node = queue.removeFirst()
@@ -237,28 +346,37 @@ class SentinelAccessibilityService : AccessibilityService() {
             val nodeText = node.text?.toString() ?: ""
             val nodeDesc = node.contentDescription?.toString() ?: ""
             val viewId = node.viewIdResourceName ?: ""
+            val className = node.className?.toString() ?: ""
 
-            if (nodeText.isNotBlank()) stringBuilder.append(nodeText).append(" ")
-            if (nodeDesc.isNotBlank()) stringBuilder.append(nodeDesc).append(" ")
+            val isUrlOrSearchNode = isBrowser && (
+                    viewId.contains("url", ignoreCase = true) ||
+                            viewId.contains("location_bar", ignoreCase = true) ||
+                            viewId.contains("omnibox", ignoreCase = true) ||
+                            viewId.contains("address_bar", ignoreCase = true) ||
+                            viewId.contains("mozac_browser_toolbar", ignoreCase = true) ||
+                            viewId.contains("search_box", ignoreCase = true)
+                    )
 
-            if (viewId.contains("url", ignoreCase = true) || viewId.contains("location_bar", ignoreCase = true)) {
-                if (nodeText.isNotBlank()) stringBuilder.append(nodeText).append(" ")
+            val isImageOrMediaNode = className.contains("Image", ignoreCase = true) ||
+                    viewId.contains("image", ignoreCase = true) ||
+                    viewId.contains("photo", ignoreCase = true) ||
+                    viewId.contains("media", ignoreCase = true)
+
+            if (isUrlOrSearchNode && nodeText.isNotBlank()) {
+                urlBarBuilder.append(nodeText).append(" ")
             }
 
-            // Detect Incognito / Private Browsing in browsers
-            if (isBrowser && !isIncognito) {
-                val combinedLower = "$nodeText $nodeDesc $viewId".lowercase()
-                if (combinedLower.contains("you've gone incognito") ||
-                    combinedLower.contains("you have gone incognito") ||
-                    combinedLower.contains("incognito tab") ||
-                    combinedLower.contains("close all incognito tabs") ||
-                    combinedLower.contains("inprivate browsing") ||
-                    combinedLower.contains("private browsing") ||
-                    combinedLower.contains("secret mode") ||
-                    viewId.contains("incognito", ignoreCase = true) ||
-                    viewId.contains("private_tab", ignoreCase = true)
-                ) {
-                    isIncognito = true
+            if (isImageOrMediaNode && nodeDesc.isNotBlank()) {
+                mediaAltBuilder.append(nodeDesc).append(" ")
+            }
+
+            if (nodeText.isNotBlank()) bodyBuilder.append(nodeText).append(" ")
+            if (nodeDesc.isNotBlank()) bodyBuilder.append(nodeDesc).append(" ")
+
+            // Detect Active Incognito / Private Browsing in browsers (ignoring 3-dot menu items)
+            if (isBrowser && !isIncognitoNodeFound) {
+                if (DecisionEngine.isActiveIncognitoNode(nodeText, nodeDesc, viewId)) {
+                    isIncognitoNodeFound = true
                 }
             }
 
@@ -287,6 +405,12 @@ class SentinelAccessibilityService : AccessibilityService() {
             }
         }
 
+        val fullBodyText = bodyBuilder.toString()
+
+        // Extra safeguard: If the browser's 3-dot overflow menu is currently open (Bookmarks, History, New tab, etc.),
+        // never trigger Incognito Guard on the menu list.
+        val isIncognito = isIncognitoNodeFound && !DecisionEngine.isBrowserOverflowMenu(fullBodyText)
+
         val tamperReason = if (isSettings && mentionsCapyGuard && mentionsTamperAction != null) {
             "CapyGuard Settings ($mentionsTamperAction)"
         } else {
@@ -294,7 +418,9 @@ class SentinelAccessibilityService : AccessibilityService() {
         }
 
         return WindowInspectionResult(
-            extractedText = stringBuilder.toString(),
+            extractedText = fullBodyText,
+            urlBarText = urlBarBuilder.toString(),
+            mediaAltText = mediaAltBuilder.toString(),
             isIncognitoDetected = isIncognito,
             settingsTamperReason = tamperReason
         )
@@ -302,6 +428,8 @@ class SentinelAccessibilityService : AccessibilityService() {
 
     /**
      * Asynchronously captures the screen buffer via Android 11+ takeScreenshot API.
+     * Downscales the GPU HardwareBuffer directly to 224x224 before copying to CPU memory,
+     * eliminating ~18MB per-frame full-resolution RAM copies.
      */
     private fun dispatchScreenshotCapture(sourcePackage: String, extractedText: String) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -314,13 +442,23 @@ class SentinelAccessibilityService : AccessibilityService() {
                         val colorSpace = screenshotResult.colorSpace
 
                         try {
-                            val bitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, colorSpace)
-                            if (bitmap != null) {
-                                val softwareBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false)
-                                bitmap.recycle()
+                            val hwBitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, colorSpace)
+                            if (hwBitmap != null) {
+                                // Downscale directly from HardwareBuffer to 224x224 before copying into CPU ARGB_8888 memory
+                                val scaledHw = Bitmap.createScaledBitmap(
+                                    hwBitmap,
+                                    TFLiteEmbeddingEngine.INPUT_WIDTH,
+                                    TFLiteEmbeddingEngine.INPUT_HEIGHT,
+                                    true
+                                )
+                                val smallSoftwareBitmap = scaledHw.copy(Bitmap.Config.ARGB_8888, false)
+                                if (scaledHw !== hwBitmap) {
+                                    scaledHw.recycle()
+                                }
+                                hwBitmap.recycle()
 
-                                if (softwareBitmap != null) {
-                                    processScreenBuffer(softwareBitmap, sourcePackage, extractedText)
+                                if (smallSoftwareBitmap != null) {
+                                    processScreenBuffer(smallSoftwareBitmap, sourcePackage, extractedText)
                                 } else {
                                     isEvaluatingFrame.set(false)
                                 }
@@ -353,14 +491,23 @@ class SentinelAccessibilityService : AccessibilityService() {
     ) {
         serviceScope.launch {
             try {
-                val decision = decisionEngine.evaluateScreenFrame(bitmap, sourcePackage, extractedText)
+                // skipFastPath = true because onAccessibilityEvent already evaluated FastPath before capturing
+                val decision = decisionEngine.evaluateScreenFrame(
+                    screenBitmap = bitmap,
+                    sourcePackage = sourcePackage,
+                    contextText = extractedText,
+                    skipFastPath = true
+                )
                 if (decision.shouldBlock) {
+                    consecutiveSafeFrames = 0
                     executeInterception(
                         reason = decision.reason,
                         sourcePackage = sourcePackage,
                         capturedEmbedding = decision.capturedEmbedding,
                         similarityScore = decision.similarityScore
                     )
+                } else {
+                    consecutiveSafeFrames++
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error evaluating screen frame", e)
