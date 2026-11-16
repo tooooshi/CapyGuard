@@ -6,6 +6,10 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.10.2] - 2026-11-16 (`versionCode = 20`)
+### Fixed
+- **Web Simulator CI Dependency Resolution**: Updated `esbuild` devDependency to `^0.28.0` and synced `package-lock.json` to resolve the `npm ci` `ERESOLVE` conflict with `vite@8.3.8`.
+
 ## [0.10.1] - 2026-11-15 (`versionCode = 19`)
 ### Fixed
 - **Incognito Tab Detection in Chrome**: Normalized Unicode curly apostrophes (`You’ve gone Incognito`), added Chrome tab-switcher active count detection (`1 incognito tab`), added `incognito_ntp` / `new_tab_incognito` view IDs, increased browser node inspection cap to `120`, and lowered post-window-transition debounce to `80ms` so newly opened Incognito tabs are caught immediately without waiting for typing.
