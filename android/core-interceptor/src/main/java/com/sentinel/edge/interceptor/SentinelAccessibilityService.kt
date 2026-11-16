@@ -117,6 +117,7 @@ class SentinelAccessibilityService : AccessibilityService() {
     private var lastTreeInspectTimeMs = 0L
     private var lastCaptureTimeMs = 0L
     private var lastScrollOrNavTimeMs = 0L
+    private var lastWindowStateChangeMs = 0L
     private var lastMonitoredPackage = ""
     private var consecutiveSafeFrames = 0
     private var allowGraceUntilMs = 0L
@@ -248,6 +249,9 @@ class SentinelAccessibilityService : AccessibilityService() {
                 sourcePackage != lastMonitoredPackage
             ) {
                 lastScrollOrNavTimeMs = now
+                if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                    lastWindowStateChangeMs = now
+                }
                 if (sourcePackage != lastMonitoredPackage || eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                     lastMonitoredPackage = sourcePackage
                     consecutiveSafeFrames = 0
@@ -255,8 +259,14 @@ class SentinelAccessibilityService : AccessibilityService() {
             }
 
             // Gate 2A: Throttle AccessibilityNodeInfo IPC tree traversal on noisy content-changed events
+            // (Use a short 80ms debounce right after a browser window transition so Incognito NTP inflation isn't dropped)
+            val treeDebounceMs = if (now - lastWindowStateChangeMs < 1200L && BlockOverlayManager.isBrowserPackage(sourcePackage)) {
+                80L
+            } else {
+                MIN_TREE_INSPECT_INTERVAL_MS
+            }
             if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
-                now - lastTreeInspectTimeMs < MIN_TREE_INSPECT_INTERVAL_MS
+                now - lastTreeInspectTimeMs < treeDebounceMs
             ) {
                 return
             }
@@ -398,7 +408,11 @@ class SentinelAccessibilityService : AccessibilityService() {
         var mentionsTamperAction: String? = null
 
         var inspectedNodes = 0
-        val maxNodesToInspect = if (isSettings || !isPrimaryVisualPkg) 45 else 85
+        val maxNodesToInspect = when {
+            isSettings || !isPrimaryVisualPkg -> 45
+            isBrowser -> 120
+            else -> 85
+        }
 
         while (queue.isNotEmpty() && inspectedNodes < maxNodesToInspect) {
             val node = queue.removeFirst()

@@ -74,7 +74,7 @@ class DecisionEngine(
 
         // Positive indicators that the user is actively INSIDE an incognito / private browsing session
         private val ACTIVE_INCOGNITO_INDICATORS = Pattern.compile(
-            """(?i)\b(you've\s+gone\s+incognito|you\s+have\s+gone\s+incognito|now\s+you\s+can\s+browse\s+privately|close\s+all\s+incognito\s+tabs|incognito\s+mode\s+is\s+on|browsing\s+in\s+private\s+mode|you\s+are\s+in\s+inprivate|inprivate\s+browsing\s+is\s+active|secret\s+mode\s+is\s+on|leave\s+incognito)\b"""
+            """(?i)(\b(you('ve|\s+have)?\s+gone\s+incognito|gone\s+incognito|now\s+you\s+can\s+browse\s+privately|browse\s+privately|chrome\s+won't\s+save|close\s+all\s+incognito\s+tabs|incognito\s+mode\s+is\s+on|browsing\s+in\s+private\s+mode|you\s+are\s+in\s+inprivate|you('re|\s+are)\s+in\s+incognito|inprivate\s+browsing\s+is\s+active|secret\s+mode\s+is\s+on|leave\s+incognito)\b|\b\d+\s+incognito\s+tabs?\b)"""
         )
 
         val SOCIAL_APP_PACKAGES = setOf(
@@ -96,31 +96,36 @@ class DecisionEngine(
          * resource IDs like `new_incognito_tab_menu_id`.
          */
         fun isActiveIncognitoNode(nodeText: String, nodeDesc: String, viewId: String): Boolean {
-            val combined = "$nodeText $nodeDesc".trim()
+            val combined = "$nodeText $nodeDesc"
+                .replace('\u2019', '\'')
+                .replace('\u2018', '\'')
+                .replace('\u02BC', '\'')
+                .trim()
             val lowerViewId = viewId.lowercase()
 
-            // 1. Never trigger on menu items, buttons to open a new incognito tab, or tab-switcher toggles
+            // 1. Never trigger on menu items, buttons to open a new incognito tab, or toggles
             if (INCOGNITO_MENU_EXCLUSIONS.matcher(combined).find()) {
                 return false
             }
             if (lowerViewId.contains("menu") ||
                 lowerViewId.contains("new_incognito") ||
                 lowerViewId.contains("new_private") ||
-                lowerViewId.contains("tab_switcher") ||
                 lowerViewId.contains("toggle")
             ) {
                 return false
             }
 
-            // 2. Check positive active incognito page/banner phrases
+            // 2. Check positive active incognito page/banner/tab-counter phrases
             if (ACTIVE_INCOGNITO_INDICATORS.matcher(combined).find()) {
                 return true
             }
 
-            // 3. Check dedicated active toolbar badge resource IDs (when not a menu item)
+            // 3. Check dedicated active toolbar badge / Incognito NTP container resource IDs
             if (lowerViewId.endsWith("incognito_badge") ||
                 lowerViewId.endsWith("incognito_icon") ||
-                lowerViewId.endsWith("private_browsing_indicator")
+                lowerViewId.endsWith("private_browsing_indicator") ||
+                lowerViewId.contains("incognito_ntp") ||
+                lowerViewId.contains("new_tab_incognito")
             ) {
                 return true
             }

@@ -159,6 +159,22 @@ class DecisionEngineUnitTest {
             )
         )
         assertTrue(
+            "Active Chrome Incognito splash page with curly apostrophe must trigger Incognito Guard",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "You’ve gone Incognito",
+                nodeDesc = "",
+                viewId = "com.android.chrome:id/new_tab_incognito_title"
+            )
+        )
+        assertTrue(
+            "Chrome toolbar tab-switcher showing '1 incognito tab' must trigger Incognito Guard",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "",
+                nodeDesc = "1 incognito tab, tap to switch tabs",
+                viewId = "com.android.chrome:id/tab_switcher_button"
+            )
+        )
+        assertTrue(
             "Active 'Close all Incognito tabs' banner must trigger Incognito Guard",
             DecisionEngine.isActiveIncognitoNode(
                 nodeText = "Close all Incognito tabs",
