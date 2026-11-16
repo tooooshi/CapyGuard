@@ -1,7 +1,12 @@
 # Antidegen (CapyGuard) Agent Instructions
 
+## 0. Mandatory Start-of-Session Check: Single Change vs. Multi-Change Batch
+At the **start of any coding task or session** (before making changes or pushing), **always ask the user** whether this is:
+- **A Single-Change Session:** Bump the version, tag, and push to GitHub immediately once the change is complete (triggering the GitHub Actions APK build for Obtainium).
+- **A Multi-Change Batch Session:** Make and verify each change locally without bumping the version or pushing after every step, and wait until the user says the batch is complete before doing **one single** version bump, `CHANGELOG.md` entry, annotated git tag, and push.
+
 ## Mandatory Release & Versioning Convention
-Whenever code changes are made to this repository (in any chat, new or old), **always** keep version tracking in sync before committing and pushing:
+Whenever a release is ready to be committed and pushed to GitHub (either immediately in a single-change session, or at the end of a multi-change batch session), **always** keep version tracking in sync:
 
 1. **Semantic Version Bump (`0.X.Y`):**
    - **Minor bump (`0.X.0`)** for new features (`feat`).
