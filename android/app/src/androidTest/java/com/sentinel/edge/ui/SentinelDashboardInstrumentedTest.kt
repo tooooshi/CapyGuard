@@ -1,0 +1,64 @@
+package com.sentinel.edge.ui
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * End-to-end Compose UI instrumentation tests for CapyGuard.
+ * Runs on an Android Emulator in CI via `connectedDebugAndroidTest`.
+ */
+@RunWith(AndroidJUnit4::class)
+class SentinelDashboardInstrumentedTest {
+
+    @get:Rule
+    val composeTestRule = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun dashboardLoadsAndRunsSevenPointSelfTest() {
+        // Scroll to and tap "Run 7-Point Self-Test"
+        val selfTestButton = composeTestRule.onNodeWithText("Run 7-Point Self-Test")
+        selfTestButton.performScrollTo()
+        selfTestButton.assertIsDisplayed()
+        selfTestButton.performClick()
+
+        // Wait for the async 7-point self-test coroutine to render results
+        composeTestRule.waitUntil(timeoutMillis = 10_000) {
+            composeTestRule
+                .onAllNodesWithText("7. Local DNS Sinkhole Rules", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+
+        composeTestRule
+            .onNodeWithText("6. Night Owl Schedule Math", substring = true)
+            .assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText("7. Local DNS Sinkhole Rules", substring = true)
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun simulateIgBikiniBlockTriggersFeedbackDialog() {
+        val simButton = composeTestRule.onNodeWithText("Simulate IG Bikini Block")
+        simButton.performScrollTo()
+        simButton.assertIsDisplayed()
+        simButton.performClick()
+
+        // Verify the simulated block feedback dialog opens
+        composeTestRule.waitUntil(timeoutMillis = 10_000) {
+            composeTestRule
+                .onAllNodes(hasText("Simulated IG Feed Post", substring = true))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+    }
+}

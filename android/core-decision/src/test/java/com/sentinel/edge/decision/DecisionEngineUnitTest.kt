@@ -195,5 +195,17 @@ class DecisionEngineUnitTest {
             )
         )
     }
+
+    @Test
+    fun testFastPath_highConfidenceAdultPhrases() {
+        assertTrue(
+            "Explicit multi-word adult phrase must trigger fast-path",
+            DecisionEngine.HIGH_CONFIDENCE_ADULT_PHRASES.matcher("watch free porn videos hd").find()
+        )
+        assertFalse(
+            "Normal educational phrase must NOT trigger",
+            DecisionEngine.HIGH_CONFIDENCE_ADULT_PHRASES.matcher("watch physics lecture videos").find()
+        )
+    }
 }
 

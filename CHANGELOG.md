@@ -6,6 +6,12 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.10.0] - 2026-11-15 (`versionCode = 18`)
+### Added
+- **Automated Web Simulator Test Suite (`vitest`)**: Unit tests for `vectorMath` and `simulatorEngine` plus React Testing Library smoke tests for `App.tsx`.
+- **Android Compose UI & Instrumentation Tests**: Added `SentinelDashboardInstrumentedTest` covering the 7-Point Self-Test and Simulated IG Bikini Block flows, plus expanded `DecisionEngineUnitTest`.
+- **GitHub Actions CI**: Added `web-test` and `emulator-test` (`reactivecircus/android-emulator-runner` API 34) jobs to `.github/workflows/build-apk.yml`.
+
 ## [0.9.1] - 2026-11-15 (`versionCode = 17`)
 ### Added
 - Automated GitHub Release APK publishing (`CapyGuard-vX.Y.Z.apk`) in GitHub Actions for direct **Obtainium** integration and over-the-air APK updates.
