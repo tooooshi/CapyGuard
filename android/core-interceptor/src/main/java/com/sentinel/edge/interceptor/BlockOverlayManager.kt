@@ -59,6 +59,21 @@ class BlockOverlayManager(
     companion object {
         const val SAFE_REDIRECT_URL = "https://www.google.com"
 
+        /**
+         * High-confidence blocks (explicit adult domains, incognito tabs, custom block rules,
+         * and TFLite HARD_BLOCK Porn/Hentai > 0.85) must NOT offer a "Not NSFW (Allow)" bypass.
+         */
+        fun isHighConfidenceBlock(reason: String): Boolean {
+            return reason.contains("Explicit Domain", ignoreCase = true) ||
+                reason.contains("Explicit Search/URL", ignoreCase = true) ||
+                reason.contains("Explicit Content", ignoreCase = true) ||
+                reason.contains("Social NSFW Subpath", ignoreCase = true) ||
+                reason.contains("Custom Block Rule", ignoreCase = true) ||
+                reason.contains("Incognito", ignoreCase = true) ||
+                reason.contains("Visual Model: Porn", ignoreCase = true) ||
+                reason.contains("Visual Model: Hentai", ignoreCase = true)
+        }
+
         val BROWSER_PACKAGES = setOf(
             "com.android.chrome",
             "com.chrome.beta",
@@ -667,35 +682,39 @@ class BlockOverlayManager(
             ).apply { bottomMargin = dp(10) }
         }
 
-        val notNsfwBtn = Button(service).apply {
-            text = "Not NSFW (Allow)"
-            isAllCaps = false
-            textSize = 12f
-            setTextColor(Color.parseColor("#E7E5E4"))
-            background = roundedBg(
-                fillColor = Color.parseColor("#292524"),
-                strokeColor = Color.parseColor("#57534E"),
-                strokeWidthDp = 1,
-                radiusDp = 10
-            )
-            setOnClickListener {
-                onAllowTemporarily?.invoke()
-                if (capturedEmbedding != null) {
-                    overlayScope.launch {
-                        withContext(Dispatchers.IO) {
-                            vectorStore.removeClosestMatchingEmbedding(capturedEmbedding)
+        val allowFalsePositiveFeedback = !isHighConfidenceBlock(reason)
+
+        if (allowFalsePositiveFeedback) {
+            val notNsfwBtn = Button(service).apply {
+                text = "Not NSFW (Allow)"
+                isAllCaps = false
+                textSize = 12f
+                setTextColor(Color.parseColor("#E7E5E4"))
+                background = roundedBg(
+                    fillColor = Color.parseColor("#292524"),
+                    strokeColor = Color.parseColor("#57534E"),
+                    strokeWidthDp = 1,
+                    radiusDp = 10
+                )
+                setOnClickListener {
+                    onAllowTemporarily?.invoke()
+                    if (capturedEmbedding != null) {
+                        overlayScope.launch {
+                            withContext(Dispatchers.IO) {
+                                vectorStore.removeClosestMatchingEmbedding(capturedEmbedding)
+                            }
+                            dismissOverlay()
                         }
+                    } else {
                         dismissOverlay()
                     }
-                } else {
-                    dismissOverlay()
+                }
+                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                    rightMargin = dp(6)
                 }
             }
-            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
-                rightMargin = dp(6)
-            }
+            calibrationRow.addView(notNsfwBtn)
         }
-        calibrationRow.addView(notNsfwBtn)
 
         val confirmNsfwBtn = Button(service).apply {
             text = "Definitely NSFW"

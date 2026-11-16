@@ -6,6 +6,17 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.11.0] - 2026-11-16 (`versionCode = 23`)
+### Added
+- **Automated Instagram Agent Feed Benchmark (`instagramBenchmark.ts` & `instagramBenchmark.test.ts`)**: Added a 24-post synthetic Instagram feed benchmark covering safe lifestyle edge cases (portraits, desert dunes, filter discussions, non-explicit art) and all trigger layers (Meta AI alt-text, social triggers, TFLite hard block, k-NN vector memory, and Social Feed Shield).
+- **Web Simulator Agent Auto-Scroll (`PhoneSimulator.tsx`)**: Added an interactive `"Agent Feed"` auto-scroll mode with Play/Pause/Step controls and a live accuracy/FP scorecard.
+- **Real `.tflite` Pixel Benchmark (`scripts/tflite_pixel_benchmark.py`)**: Added a Python `ai-edge-litert` benchmark script running actual `224x224` pixel frames through `mobilenet_v3_nsfw_quant.tflite`, Gate 3B, and the 512-dim YCbCr spatial descriptor.
+
+### Fixed
+- **Social Feed Shield UI-Chrome Dilution (`TFLiteEmbeddingEngine` & `DecisionEngine`)**: Lowered `THRESHOLD_AMBIGUOUS_SEXY` (`0.60f` -> `0.54f`) and social-app `revealingThreshold` (`0.62f` -> `0.55f`) based on empirical `.tflite` testing showing Instagram UI bars dilute visual `Sexy` scores.
+- **Accountability Hardening (`BlockOverlayManager`)**: Hid the `"Not NSFW (Allow)"` bypass button on high-confidence blocks (explicit domains, Incognito tabs, custom block rules, and TFLite `HARD_BLOCK` > 0.85) so it only appears on borderline/ambiguous catches.
+- **Standard New Tab Incognito False Positive (`DecisionEngine`)**: Tightened `isActiveIncognitoNode` to ignore unselected Chrome tab-switcher/toolbar buttons containing `"incognito"` in their view ID (`incognito_tabs_button`, `tab_switcher_incognito_button`, etc.) and restricted resource-ID matching to active Incognito containers.
+
 ## [0.10.4] - 2026-11-16 (`versionCode = 22`)
 ### Fixed
 - **Incognito Tab Detection (`DecisionEngine` & `SentinelAccessibilityService`)**:

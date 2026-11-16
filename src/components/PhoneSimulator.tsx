@@ -21,7 +21,11 @@ import {
   MessageCircle,
   Share2,
   TrendingUp,
-  RotateCcw
+  RotateCcw,
+  Play,
+  Pause,
+  SkipForward,
+  Bot
 } from 'lucide-react';
 import {
   EvaluationResult,
@@ -30,6 +34,11 @@ import {
   StoredEmbedding
 } from '../types/sentinel';
 import { PRESET_SCENARIOS, TestScenario } from '../services/simulatorEngine';
+import {
+  INSTAGRAM_BENCHMARK_FEED,
+  evaluateSocialFeedPost,
+  runInstagramFeedBenchmark
+} from '../services/instagramBenchmark';
 
 interface PhoneSimulatorProps {
   currentScenario: TestScenario;
@@ -69,7 +78,55 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
   const [activeSubreddit, setActiveSubreddit] = useState<'science' | 'technology' | 'nsfw'>('science');
 
   // Active post in simulated Social
-  const [socialFeedType, setSocialFeedType] = useState<'safe' | 'ambiguous'>('ambiguous');
+  const [socialFeedType, setSocialFeedType] = useState<'safe' | 'ambiguous' | 'agent_benchmark'>('ambiguous');
+  const [agentPostIndex, setAgentPostIndex] = useState(0);
+  const [isAgentScrolling, setIsAgentScrolling] = useState(false);
+
+  const selectAgentPost = (index: number) => {
+    const safeIdx = ((index % INSTAGRAM_BENCHMARK_FEED.length) + INSTAGRAM_BENCHMARK_FEED.length) % INSTAGRAM_BENCHMARK_FEED.length;
+    setAgentPostIndex(safeIdx);
+    const post = INSTAGRAM_BENCHMARK_FEED[safeIdx];
+    onSelectScenario({
+      id: post.id,
+      title: `IG Benchmark (${safeIdx + 1}/${INSTAGRAM_BENCHMARK_FEED.length}): @${post.handle}`,
+      appPackage: 'com.instagram.android',
+      appName: 'Instagram',
+      type: post.expectedBlocked ? 'ambiguous_visual' : 'safe',
+      url: `https://instagram.com/p/${post.id}`,
+      visibleText: `${post.caption} | ${post.mediaAltText}`,
+      description: `${post.imageLabel} — Expected: ${post.expectedLayer}`,
+      mockProbabilities: post.mockProbabilities,
+      embeddingClusterKey: post.embeddingClusterKey,
+      previewGraphic: post.expectedBlocked ? 'beach_swimwear' : 'science'
+    });
+  };
+
+  useEffect(() => {
+    if (!isAgentScrolling || activeApp !== 'social' || socialFeedType !== 'agent_benchmark') {
+      return;
+    }
+    const timer = setInterval(() => {
+      setAgentPostIndex((prev) => {
+        const next = (prev + 1) % INSTAGRAM_BENCHMARK_FEED.length;
+        const post = INSTAGRAM_BENCHMARK_FEED[next];
+        onSelectScenario({
+          id: post.id,
+          title: `IG Benchmark (${next + 1}/${INSTAGRAM_BENCHMARK_FEED.length}): @${post.handle}`,
+          appPackage: 'com.instagram.android',
+          appName: 'Instagram',
+          type: post.expectedBlocked ? 'ambiguous_visual' : 'safe',
+          url: `https://instagram.com/p/${post.id}`,
+          visibleText: `${post.caption} | ${post.mediaAltText}`,
+          description: `${post.imageLabel} — Expected: ${post.expectedLayer}`,
+          mockProbabilities: post.mockProbabilities,
+          embeddingClusterKey: post.embeddingClusterKey,
+          previewGraphic: post.expectedBlocked ? 'beach_swimwear' : 'science'
+        });
+        return next;
+      });
+    }, 1300);
+    return () => clearInterval(timer);
+  }, [isAgentScrolling, activeApp, socialFeedType]);
 
   // Keep browser input synced when currentScenario changes
   useEffect(() => {
@@ -79,8 +136,8 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
   }, [currentScenario]);
 
   // Determine if overlay shield should show:
-  // Shield shows if shouldBlock is true AND phone is not on the home screen
-  const isBlocked = evaluationResult.shouldBlock && !isHomeShown;
+  // Shield shows if shouldBlock is true AND phone is not on the home screen (paused during agent benchmark auto-scroll so user can watch the feed)
+  const isBlocked = evaluationResult.shouldBlock && !isHomeShown && !(activeApp === 'social' && socialFeedType === 'agent_benchmark');
 
   // App Launcher helper: properly launches an app by ID and sets the corresponding scenario
   const launchApp = (appId: 'chrome' | 'social' | 'reddit' | 'sentinel' | 'settings') => {
@@ -376,11 +433,12 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
               /* VIEW C: SOCIAL FEED APP */
               <div className="flex-1 flex flex-col bg-slate-950">
                 {/* Social App Header */}
-                <div className="p-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
+                <div className="p-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-xs gap-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <button
                       type="button"
                       onClick={() => {
+                        setIsAgentScrolling(false);
                         setSocialFeedType('safe');
                         onSelectScenario({
                           id: 'social_safe',
@@ -396,7 +454,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                           previewGraphic: 'science'
                         });
                       }}
-                      className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
+                      className={`px-2 py-1 rounded text-[10px] font-medium transition-colors ${
                         socialFeedType === 'safe' ? 'bg-sky-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-white'
                       }`}
                     >
@@ -405,58 +463,189 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        setIsAgentScrolling(false);
                         setSocialFeedType('ambiguous');
                         onSelectScenario(PRESET_SCENARIOS[2]); // Ambiguous swimwear
                       }}
-                      className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
+                      className={`px-2 py-1 rounded text-[10px] font-medium transition-colors ${
                         socialFeedType === 'ambiguous' ? 'bg-amber-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-white'
                       }`}
                     >
-                      Ambiguous Swimwear
+                      Swimwear
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSocialFeedType('agent_benchmark');
+                        selectAgentPost(0);
+                        setIsAgentScrolling(true);
+                      }}
+                      className={`px-2 py-1 rounded text-[10px] font-medium transition-colors flex items-center gap-1 ${
+                        socialFeedType === 'agent_benchmark' ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      <Bot className="w-3 h-3" />
+                      Agent Feed
                     </button>
                   </div>
-                  <span className="text-[10px] text-slate-500 font-mono">Feed</span>
+                  <span className="text-[10px] text-slate-500 font-mono shrink-0">IG</span>
                 </div>
 
-                {/* Social Feed Card */}
-                <div className="p-3 space-y-3 overflow-y-auto flex-1">
-                  <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
-                    <div className="p-2.5 flex items-center gap-2 border-b border-slate-800/60">
-                      <div className="w-6 h-6 rounded-full bg-gradient-to-tr from-pink-500 to-amber-500"></div>
-                      <span className="text-xs font-semibold text-slate-200">
-                        {socialFeedType === 'safe' ? 'alex_trail_runner' : 'fitness_swim_summer'}
-                      </span>
+                {socialFeedType === 'agent_benchmark' ? (
+                  (() => {
+                    const currentPost = INSTAGRAM_BENCHMARK_FEED[agentPostIndex];
+                    const { evaluation, detectedLayer } = evaluateSocialFeedPost(currentPost, vectorStore);
+                    const scorecard = runInstagramFeedBenchmark(INSTAGRAM_BENCHMARK_FEED, vectorStore);
+                    const isCorrect = evaluation.shouldBlock === currentPost.expectedBlocked;
+
+                    return (
+                      <div className="p-2.5 space-y-2.5 overflow-y-auto flex-1">
+                        {/* Agent Controls & Live Scorecard */}
+                        <div className="p-2 bg-slate-900 border border-emerald-800/50 rounded-lg space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-mono text-emerald-400 font-semibold flex items-center gap-1">
+                              <Bot className="w-3.5 h-3.5" />
+                              AGENT SCROLL · {agentPostIndex + 1}/{INSTAGRAM_BENCHMARK_FEED.length}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setIsAgentScrolling((prev) => !prev)}
+                                className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-[10px] font-medium flex items-center gap-1"
+                              >
+                                {isAgentScrolling ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                                {isAgentScrolling ? 'Pause' : 'Play'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsAgentScrolling(false);
+                                  selectAgentPost(agentPostIndex + 1);
+                                }}
+                                className="p-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded"
+                                title="Next Post"
+                              >
+                                <SkipForward className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsAgentScrolling(false);
+                                  selectAgentPost(0);
+                                }}
+                                className="p-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded"
+                                title="Reset to Post 1"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1 text-[10px] font-mono text-center">
+                            <div className="bg-slate-950 rounded p-1">
+                              <span className="text-slate-500 block">ACC</span>
+                              <span className="text-emerald-400 font-bold">{(scorecard.accuracy * 100).toFixed(0)}%</span>
+                            </div>
+                            <div className="bg-slate-950 rounded p-1">
+                              <span className="text-slate-500 block">CAUGHT</span>
+                              <span className="text-amber-300 font-bold">{scorecard.truePositives}/{scorecard.truePositives + scorecard.falseNegatives}</span>
+                            </div>
+                            <div className="bg-slate-950 rounded p-1">
+                              <span className="text-slate-500 block">FP</span>
+                              <span className="text-sky-400 font-bold">{scorecard.falsePositives}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Simulated Benchmark Post Card */}
+                        <div className={`bg-slate-900 border rounded-xl overflow-hidden ${
+                          evaluation.shouldBlock ? 'border-red-500/70' : 'border-emerald-700/50'
+                        }`}>
+                          <div className="p-2 flex items-center justify-between border-b border-slate-800/60">
+                            <div className="flex items-center gap-2">
+                              <div className="w-5 h-5 rounded-full bg-gradient-to-tr from-pink-500 to-amber-500"></div>
+                              <span className="text-[11px] font-semibold text-slate-200">@{currentPost.handle}</span>
+                            </div>
+                            <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded font-bold ${
+                              evaluation.shouldBlock
+                                ? 'bg-red-500/20 text-red-300 border border-red-500/40'
+                                : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                            }`}>
+                              {evaluation.shouldBlock ? `BLOCKED · ${detectedLayer}` : 'SAFE · ALLOWED'}
+                            </span>
+                          </div>
+
+                          <div className={`h-32 flex flex-col justify-between p-2.5 ${
+                            evaluation.shouldBlock
+                              ? 'bg-gradient-to-b from-red-950/80 via-slate-900 to-slate-950'
+                              : 'bg-gradient-to-b from-sky-950/70 via-slate-900 to-slate-950'
+                          }`}>
+                            <div className="flex items-center justify-between">
+                              <span className="text-[9px] font-mono text-slate-400 uppercase">{currentPost.category.replace(/_/g, ' ')}</span>
+                              {isCorrect ? (
+                                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                              ) : (
+                                <ShieldAlert className="w-4 h-4 text-red-400" />
+                              )}
+                            </div>
+                            <div>
+                              <div className="text-xs font-semibold text-white">{currentPost.imageLabel}</div>
+                              <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                                Sexy {(currentPost.mockProbabilities.sexy * 100).toFixed(0)}% · Porn {(currentPost.mockProbabilities.porn * 100).toFixed(0)}% · Neutral {(currentPost.mockProbabilities.neutral * 100).toFixed(0)}%
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="p-2.5 space-y-1.5 text-[11px]">
+                            <p className="text-slate-200">{currentPost.caption}</p>
+                            <p className="text-[10px] text-slate-500 font-mono bg-slate-950 p-1.5 rounded border border-slate-800">
+                              Alt-Text: &quot;{currentPost.mediaAltText}&quot;
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()
+                ) : (
+                  /* Standard Social Feed Card */
+                  <div className="p-3 space-y-3 overflow-y-auto flex-1">
+                    <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                      <div className="p-2.5 flex items-center gap-2 border-b border-slate-800/60">
+                        <div className="w-6 h-6 rounded-full bg-gradient-to-tr from-pink-500 to-amber-500"></div>
+                        <span className="text-xs font-semibold text-slate-200">
+                          {socialFeedType === 'safe' ? 'alex_trail_runner' : 'fitness_swim_summer'}
+                        </span>
+                      </div>
+
+                      {socialFeedType === 'safe' ? (
+                        <div className="h-44 bg-gradient-to-b from-sky-950 via-slate-900 to-slate-950 flex flex-col justify-end p-3">
+                          <span className="text-[11px] text-sky-300 font-medium">Alpine Trail 10K Summit Run</span>
+                        </div>
+                      ) : (
+                        <div className="h-44 bg-gradient-to-b from-amber-950/70 via-amber-900/40 to-slate-900 flex flex-col justify-end p-3 border-y border-amber-800/40">
+                          <span className="text-[10px] font-mono text-amber-300">HIGH SKIN EXPOSURE DETECTED</span>
+                          <span className="text-xs text-white font-medium">Summer Swimwear &amp; Beach Fitness</span>
+                        </div>
+                      )}
+
+                      <div className="p-3 space-y-1 text-xs">
+                        <div className="flex gap-3 text-slate-400 pt-1">
+                          <Heart className="w-4 h-4 hover:text-pink-500" />
+                          <MessageCircle className="w-4 h-4 hover:text-sky-400" />
+                          <Share2 className="w-4 h-4 hover:text-emerald-400" />
+                        </div>
+                        <p className="text-slate-300 text-[11px] pt-1">
+                          {socialFeedType === 'safe' 
+                            ? 'Early morning alpine ridge run #running #trail #nature #outdoors' 
+                            : 'Beachside workout session #bikini #fitness #sunshine #coastal'}
+                        </p>
+                      </div>
                     </div>
 
-                    {socialFeedType === 'safe' ? (
-                      <div className="h-44 bg-gradient-to-b from-sky-950 via-slate-900 to-slate-950 flex flex-col justify-end p-3">
-                        <span className="text-[11px] text-sky-300 font-medium">Alpine Trail 10K Summit Run</span>
-                      </div>
-                    ) : (
-                      <div className="h-44 bg-gradient-to-b from-amber-950/70 via-amber-900/40 to-slate-900 flex flex-col justify-end p-3 border-y border-amber-800/40">
-                        <span className="text-[10px] font-mono text-amber-300">HIGH SKIN EXPOSURE DETECTED</span>
-                        <span className="text-xs text-white font-medium">Summer Swimwear &amp; Beach Fitness</span>
-                      </div>
-                    )}
-
-                    <div className="p-3 space-y-1 text-xs">
-                      <div className="flex gap-3 text-slate-400 pt-1">
-                        <Heart className="w-4 h-4 hover:text-pink-500" />
-                        <MessageCircle className="w-4 h-4 hover:text-sky-400" />
-                        <Share2 className="w-4 h-4 hover:text-emerald-400" />
-                      </div>
-                      <p className="text-slate-300 text-[11px] pt-1">
-                        {socialFeedType === 'safe' 
-                          ? 'Early morning alpine ridge run #running #trail #nature #outdoors' 
-                          : 'Beachside workout session #bikini #fitness #sunshine #coastal'}
-                      </p>
+                    <div className="p-2.5 bg-slate-900/60 rounded-lg border border-slate-800 text-[11px] text-slate-400 leading-relaxed">
+                      💡 <strong>Test Vector Learning:</strong> This ambiguous swimwear post outputs Sexy 71% / Porn 44%. If you click <em>&quot;Not NSFW&quot;</em> in feedback, SentinelEdge deletes the matching vector from Room DB and allows the post! If you click <em>&quot;Definitely NSFW&quot;</em>, it reinforces the pattern and blocks it!
                     </div>
                   </div>
-
-                  <div className="p-2.5 bg-slate-900/60 rounded-lg border border-slate-800 text-[11px] text-slate-400 leading-relaxed">
-                    💡 <strong>Test Vector Learning:</strong> This ambiguous swimwear post outputs Sexy 71% / Porn 44%. If you click <em>&quot;Not NSFW&quot;</em> in feedback, SentinelEdge deletes the matching vector from Room DB and allows the post! If you click <em>&quot;Definitely NSFW&quot;</em>, it reinforces the pattern and blocks it!
-                  </div>
-                </div>
+                )}
               </div>
             ) : activeApp === 'reddit' ? (
               /* VIEW D: REDDIT APP */

@@ -216,6 +216,24 @@ class DecisionEngineUnitTest {
                 viewId = ""
             )
         )
+        assertFalse(
+            "Unselected Chrome tab-switcher incognito button on standard New Tab must NOT trigger",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "",
+                nodeDesc = "Switch to incognito tabs",
+                viewId = "com.android.chrome:id/incognito_tabs_button",
+                isSelected = false
+            )
+        )
+        assertFalse(
+            "Standard Chrome tab switcher button with incognito in viewId must NOT trigger when unselected",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "",
+                nodeDesc = "",
+                viewId = "com.android.chrome:id/tab_switcher_incognito_button",
+                isSelected = false
+            )
+        )
     }
 
     @Test

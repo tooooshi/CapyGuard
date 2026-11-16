@@ -41,7 +41,7 @@ class TFLiteEmbeddingEngine(
 
         // Decision Thresholds
         const val THRESHOLD_HARD_BLOCK = 0.85f
-        const val THRESHOLD_AMBIGUOUS_SEXY = 0.60f
+        const val THRESHOLD_AMBIGUOUS_SEXY = 0.54f
         const val THRESHOLD_AMBIGUOUS_PORN_MIN = 0.40f
     }
 

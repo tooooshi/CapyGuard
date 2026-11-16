@@ -165,7 +165,13 @@ class DecisionEngine(
             ) {
                 return false
             }
-            if (lowerViewId.contains("toggle")) {
+            if (lowerViewId.contains("toggle") ||
+                lowerViewId.contains("switcher") ||
+                lowerViewId.contains("incognito_tabs_button") ||
+                lowerViewId.contains("incognito_tab_button") ||
+                lowerViewId.contains("incognito_button") ||
+                lowerViewId.contains("tab_switcher_incognito")
+            ) {
                 return isSelected && (lowerViewId.contains("incognito") || combined.lowercase().contains("incognito"))
             }
 
@@ -184,12 +190,18 @@ class DecisionEngine(
                 return true
             }
 
-            // 4. Check dedicated active toolbar badge / Incognito NTP container resource IDs
+            // 4. Check dedicated active Incognito NTP / banner / badge container resource IDs
+            // (Avoid matching generic tab-switcher or menu buttons that merely contain "incognito")
             val resourceEntry = lowerViewId.substringAfterLast('/')
-            if (resourceEntry.contains("incognito") ||
-                resourceEntry.contains("inprivate") ||
-                resourceEntry.contains("private_browsing") ||
-                resourceEntry.contains("secret_mode")
+            if (resourceEntry.contains("incognito_ntp") ||
+                resourceEntry.contains("new_tab_incognito") ||
+                resourceEntry.contains("incognito_header") ||
+                resourceEntry.contains("incognito_badge") ||
+                resourceEntry.contains("incognito_banner") ||
+                resourceEntry.contains("incognito_indicator") ||
+                resourceEntry.contains("private_browsing_banner") ||
+                resourceEntry.contains("inprivate_banner") ||
+                resourceEntry.contains("secret_mode_banner")
             ) {
                 return true
             }
@@ -554,7 +566,7 @@ class DecisionEngine(
 
         // Case D: Social Feed Shield (Bikini / Lingerie / Revealing Body Skin-Cluster Detection)
         if (isSocialFeedShieldOn) {
-            val revealingThreshold = if (isSocialApp) 0.62f else 0.68f
+            val revealingThreshold = if (isSocialApp) 0.55f else 0.68f
             if (classification.sexy >= revealingThreshold) {
                 val appLabel = if (isSocialApp) "Instagram/Social Feed" else "Screen"
                 val result = DecisionResult(
