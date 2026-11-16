@@ -6,6 +6,14 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.10.4] - 2026-11-16 (`versionCode = 22`)
+### Fixed
+- **Incognito Tab Detection (`DecisionEngine` & `SentinelAccessibilityService`)**:
+  - Fixed a false-positive in `isBrowserOverflowMenu` where Chrome's Incognito New Tab Page prose (*"However, downloads, bookmarks and reading list items will be saved... Your browsing history"*) matched 3 menu keywords (`downloads`, `bookmarks`, `history`) and suppressed Incognito Guard on every Chrome Incognito New Tab Page.
+  - Added immediate `TYPE_VIEW_CLICKED` interception (`isIncognitoLaunchClick`) when tapping `"New incognito tab"` / `"New private tab"`.
+  - Added trailing settled-window inspection on throttled `TYPE_WINDOW_CONTENT_CHANGED` events, lowered XML `notificationTimeout` to `80ms`, and enabled `flagIncludeNotImportantViews` + `flagRetrieveInteractiveWindows`.
+  - Added OS-level `FLAG_SECURE` (`ERROR_TAKE_SCREENSHOT_SECURE_WINDOW`) browser window detection so Incognito/Private tabs are caught even after navigating away from the New Tab Page.
+
 ## [0.10.3] - 2026-11-16 (`versionCode = 21`)
 ### Fixed
 - **Android Emulator UI Tests (`SentinelDashboardInstrumentedTest`)**: Replaced `performScrollTo()` with `hasScrollToNodeAction().performScrollToNode(...)` so off-screen `LazyColumn` dashboard buttons and expanded self-test rows are scrolled into composition before assertions.

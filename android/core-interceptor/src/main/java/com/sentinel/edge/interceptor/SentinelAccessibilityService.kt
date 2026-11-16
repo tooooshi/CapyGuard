@@ -106,6 +106,7 @@ class SentinelAccessibilityService : AccessibilityService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val screenshotExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private lateinit var tfliteEngine: TFLiteEmbeddingEngine
     private lateinit var vectorStore: VectorStoreRepository
@@ -125,6 +126,13 @@ class SentinelAccessibilityService : AccessibilityService() {
     private var lastInterceptionTimeMs = 0L
     private val isEvaluatingFrame = AtomicBoolean(false)
     private var isPackageReceiverRegistered = false
+    private var pendingTrailingBrowserPkg: String? = null
+
+    private val trailingBrowserInspectRunnable = Runnable {
+        val pkg = pendingTrailingBrowserPkg ?: return@Runnable
+        pendingTrailingBrowserPkg = null
+        runSettledBrowserInspection(pkg)
+    }
 
     private val packageChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -193,7 +201,7 @@ class SentinelAccessibilityService : AccessibilityService() {
             }
 
             val now = SystemClock.elapsedRealtime()
-            val sourcePackage = event.packageName?.toString() ?: ""
+            val sourcePackage = event.packageName?.toString() ?: lastMonitoredPackage
 
             // Ignore events originating from CapyGuard itself, keyboards, or system UI
             if (sourcePackage.isEmpty() ||
@@ -209,13 +217,48 @@ class SentinelAccessibilityService : AccessibilityService() {
             val eventType = event.eventType
             if (eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
                 eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-                eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED
+                eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED &&
+                eventType != AccessibilityEvent.TYPE_VIEW_CLICKED &&
+                eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED
             ) {
                 return
             }
 
             val isSettingsPkg = sourcePackage in SETTINGS_PACKAGES
+            val isBrowserPkg = !isSettingsPkg && BlockOverlayManager.isBrowserPackage(sourcePackage)
             val isPrimaryVisualPkg = !isSettingsPkg && isMonitoredVisualPackage(sourcePackage)
+
+            // Fast-Action Layer 0: If the user explicitly taps "New incognito tab" / "New private tab" in a browser menu
+            if (isBrowserPkg && eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+                val clickedText = event.text?.joinToString(" ") ?: ""
+                val clickedDesc = event.contentDescription?.toString() ?: ""
+                val clickedSource = try { event.source } catch (_: Throwable) { null }
+                val clickedViewId = clickedSource?.viewIdResourceName ?: ""
+                val fullClickedText = "$clickedText ${clickedSource?.text ?: ""}".trim()
+                val fullClickedDesc = "$clickedDesc ${clickedSource?.contentDescription ?: ""}".trim()
+
+                if (customFilterManager.isIncognitoGuardEnabled() &&
+                    now >= allowGraceUntilMs &&
+                    now - lastInterceptionTimeMs >= 1500L &&
+                    DecisionEngine.isIncognitoLaunchClick(fullClickedText, fullClickedDesc, clickedViewId)
+                ) {
+                    Log.w(TAG, "Incognito launch click intercepted in $sourcePackage ($fullClickedText / $clickedViewId)")
+                    customFilterManager.recordInterception()
+                    // Also schedule a delayed redirect so once Chrome finishes creating the Incognito tab, it flips back to a normal tab
+                    mainHandler.postDelayed({
+                        overlayManager.redirectBrowserTabToSafePage(sourcePackage)
+                    }, 180L)
+                    executeInterception(
+                        reason = "🕵️ Incognito / Private Tab Blocked by CapyGuard Zen Shield",
+                        sourcePackage = sourcePackage,
+                        capturedEmbedding = null,
+                        similarityScore = 0f
+                    )
+                    return
+                }
+                // Schedule a settled follow-up check after any browser click (e.g., switching tabs in Tab Switcher)
+                scheduleTrailingBrowserInspection(sourcePackage, 180L)
+            }
 
             // In Android Settings, only inspect if Settings Self-Defense is actually armed
             if (isSettingsPkg) {
@@ -243,24 +286,37 @@ class SentinelAccessibilityService : AccessibilityService() {
                 }
             }
 
-            // Track active user scroll or window/tab switch to drive adaptive screenshot backoff
+            // Track active user scroll, click, or window/tab switch to drive adaptive screenshot backoff
             if (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED ||
                 eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
+                eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
                 sourcePackage != lastMonitoredPackage
             ) {
                 lastScrollOrNavTimeMs = now
-                if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                    eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
+                    eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+                ) {
                     lastWindowStateChangeMs = now
+                    if (isBrowserPkg) {
+                        scheduleTrailingBrowserInspection(sourcePackage, 220L)
+                    }
                 }
-                if (sourcePackage != lastMonitoredPackage || eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                if (sourcePackage != lastMonitoredPackage ||
+                    eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                    eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
+                    eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+                ) {
                     lastMonitoredPackage = sourcePackage
                     consecutiveSafeFrames = 0
                 }
             }
 
             // Gate 2A: Throttle AccessibilityNodeInfo IPC tree traversal on noisy content-changed events
-            // (Use a short 80ms debounce right after a browser window transition so Incognito NTP inflation isn't dropped)
-            val treeDebounceMs = if (now - lastWindowStateChangeMs < 1200L && BlockOverlayManager.isBrowserPackage(sourcePackage)) {
+            // (Use a short 80ms debounce right after a browser transition, AND schedule a trailing check so
+            // the final settled Incognito NTP state is NEVER dropped!)
+            val treeDebounceMs = if (now - lastWindowStateChangeMs < 1500L && isBrowserPkg) {
                 80L
             } else {
                 MIN_TREE_INSPECT_INTERVAL_MS
@@ -268,16 +324,15 @@ class SentinelAccessibilityService : AccessibilityService() {
             if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
                 now - lastTreeInspectTimeMs < treeDebounceMs
             ) {
+                if (isBrowserPkg) {
+                    val remainingMs = (treeDebounceMs - (now - lastTreeInspectTimeMs)).coerceAtLeast(70L)
+                    scheduleTrailingBrowserInspection(sourcePackage, remainingMs)
+                }
                 return
             }
             lastTreeInspectTimeMs = now
 
-            val rootNode = rootInActiveWindow
-            val inspection = if (rootNode != null) {
-                inspectWindowTree(rootNode, sourcePackage, isPrimaryVisualPkg)
-            } else {
-                WindowInspectionResult("", "", "", false, false, null)
-            }
+            val inspection = collectWindowInspection(sourcePackage, isPrimaryVisualPkg, event)
 
             // 0. No-ADB Settings Self-Defense Guard (Never takes screenshots in Settings!)
             if (isSettingsPkg) {
@@ -369,6 +424,105 @@ class SentinelAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun scheduleTrailingBrowserInspection(sourcePackage: String, delayMs: Long) {
+        pendingTrailingBrowserPkg = sourcePackage
+        mainHandler.removeCallbacks(trailingBrowserInspectRunnable)
+        mainHandler.postDelayed(trailingBrowserInspectRunnable, delayMs)
+    }
+
+    /**
+     * Runs after a short settle delay when browser events were throttled or after a tab/menu transition,
+     * ensuring a newly inflated Incognito New Tab Page is inspected even if the browser becomes static.
+     */
+    private fun runSettledBrowserInspection(sourcePackage: String) {
+        try {
+            if (!::decisionEngine.isInitialized || !::overlayManager.isInitialized) return
+            if (overlayManager.isShowing()) return
+            val now = SystemClock.elapsedRealtime()
+            if (now < allowGraceUntilMs || now - lastInterceptionTimeMs < 1500L) return
+
+            lastTreeInspectTimeMs = now
+            val inspection = collectWindowInspection(sourcePackage, isPrimaryVisualPkg = true, event = null)
+
+            if (inspection.isIncognitoDetected && customFilterManager.isIncognitoGuardEnabled()) {
+                Log.w(TAG, "Settled browser inspection detected Incognito in $sourcePackage")
+                customFilterManager.recordInterception()
+                executeInterception(
+                    reason = "🕵️ Incognito / Private Tab Blocked by CapyGuard Zen Shield",
+                    sourcePackage = sourcePackage,
+                    capturedEmbedding = null,
+                    similarityScore = 0f
+                )
+                return
+            }
+
+            val fastPathResult = decisionEngine.evaluateFastPath(
+                textPayload = inspection.extractedText,
+                currentPackage = sourcePackage,
+                urlBarText = inspection.urlBarText,
+                mediaAltText = inspection.mediaAltText,
+                hasEmbeddedWebOrAd = inspection.hasEmbeddedWebOrAd
+            )
+            if (fastPathResult.isMatched) {
+                Log.w(TAG, "Settled browser inspection triggered fast-path: ${fastPathResult.reason}")
+                customFilterManager.recordInterception()
+                executeInterception(
+                    reason = fastPathResult.reason ?: "Prohibited content detected",
+                    sourcePackage = sourcePackage,
+                    capturedEmbedding = null,
+                    similarityScore = 0f
+                )
+                return
+            }
+
+            // Also dispatch a screenshot probe if not currently evaluating so OS FLAG_SECURE windows are caught
+            if (now - lastCaptureTimeMs >= 450L && isEvaluatingFrame.compareAndSet(false, true)) {
+                lastCaptureTimeMs = now
+                dispatchScreenshotCapture(sourcePackage, inspection.extractedText)
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Error in runSettledBrowserInspection", t)
+            isEvaluatingFrame.set(false)
+        }
+    }
+
+    private fun collectWindowInspection(
+        sourcePackage: String,
+        isPrimaryVisualPkg: Boolean,
+        event: AccessibilityEvent?
+    ): WindowInspectionResult {
+        val roots = ArrayList<AccessibilityNodeInfo>(4)
+        try {
+            rootInActiveWindow?.let { roots.add(it) }
+        } catch (_: Throwable) {
+        }
+        try {
+            val evtSource = event?.source
+            if (evtSource != null && !roots.contains(evtSource)) {
+                roots.add(evtSource)
+            }
+        } catch (_: Throwable) {
+        }
+        // In browsers, also check interactive windows belonging to the browser package if available
+        if (BlockOverlayManager.isBrowserPackage(sourcePackage)) {
+            try {
+                for (win in windows) {
+                    val winRoot = win.root ?: continue
+                    val winPkg = winRoot.packageName?.toString() ?: ""
+                    if ((winPkg.isEmpty() || winPkg == sourcePackage) && !roots.contains(winRoot)) {
+                        roots.add(winRoot)
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+
+        if (roots.isEmpty()) {
+            return WindowInspectionResult("", "", "", false, false, null)
+        }
+        return inspectWindowTree(roots, sourcePackage, isPrimaryVisualPkg, event)
+    }
+
     private data class WindowInspectionResult(
         val extractedText: String,
         val urlBarText: String,
@@ -379,7 +533,7 @@ class SentinelAccessibilityService : AccessibilityService() {
     )
 
     /**
-     * Traverses the active AccessibilityNodeInfo tree in a single sub-millisecond pass, separating text
+     * Traverses the active AccessibilityNodeInfo trees in a single sub-millisecond pass, separating text
      * into semantic channels:
      * 1. [urlBarText]: Browser or Custom-Tab address bar / omnibox / search bar nodes ONLY
      * 2. [mediaAltText]: Image/video accessibility contentDescription (e.g. Instagram/FB AI alt-text)
@@ -389,15 +543,18 @@ class SentinelAccessibilityService : AccessibilityService() {
      * 6. [settingsTamperReason]: Settings Self-Defense tamper attempts
      */
     private fun inspectWindowTree(
-        root: AccessibilityNodeInfo,
+        roots: List<AccessibilityNodeInfo>,
         pkg: String,
-        isPrimaryVisualPkg: Boolean
+        isPrimaryVisualPkg: Boolean,
+        event: AccessibilityEvent? = null
     ): WindowInspectionResult {
         val bodyBuilder = StringBuilder()
         val urlBarBuilder = StringBuilder()
         val mediaAltBuilder = StringBuilder()
         val queue = ArrayDeque<AccessibilityNodeInfo>()
-        queue.add(root)
+        for (r in roots) {
+            queue.add(r)
+        }
 
         val isBrowser = BlockOverlayManager.isBrowserPackage(pkg)
         val isSettings = pkg in SETTINGS_PACKAGES
@@ -407,10 +564,21 @@ class SentinelAccessibilityService : AccessibilityService() {
         var mentionsCapyGuard = false
         var mentionsTamperAction: String? = null
 
+        // Check top-level AccessibilityEvent text/contentDescription as well (e.g. window transition announcements)
+        if (event != null && event.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            val evtText = event.text?.joinToString(" ") ?: ""
+            val evtDesc = event.contentDescription?.toString() ?: ""
+            if (evtText.isNotBlank()) bodyBuilder.append(evtText).append(" ")
+            if (evtDesc.isNotBlank()) bodyBuilder.append(evtDesc).append(" ")
+            if (isBrowser && DecisionEngine.isActiveIncognitoNode(evtText, evtDesc, "")) {
+                isIncognitoNodeFound = true
+            }
+        }
+
         var inspectedNodes = 0
         val maxNodesToInspect = when {
             isSettings || !isPrimaryVisualPkg -> 45
-            isBrowser -> 120
+            isBrowser -> 250
             else -> 85
         }
 
@@ -422,6 +590,7 @@ class SentinelAccessibilityService : AccessibilityService() {
             val nodeDesc = node.contentDescription?.toString() ?: ""
             val viewId = node.viewIdResourceName ?: ""
             val className = node.className?.toString() ?: ""
+            val isNodeSelected = node.isSelected || node.isChecked
 
             if (!hasEmbeddedWebOrAd && DecisionEngine.isEmbeddedWebViewOrAdNode(className, viewId, nodeDesc)) {
                 hasEmbeddedWebOrAd = true
@@ -456,7 +625,7 @@ class SentinelAccessibilityService : AccessibilityService() {
 
             // Detect Active Incognito / Private Browsing in browsers (ignoring 3-dot menu items)
             if (isBrowser && !isIncognitoNodeFound) {
-                if (DecisionEngine.isActiveIncognitoNode(nodeText, nodeDesc, viewId)) {
+                if (DecisionEngine.isActiveIncognitoNode(nodeText, nodeDesc, viewId, isNodeSelected)) {
                     isIncognitoNodeFound = true
                 }
             }
@@ -558,6 +727,31 @@ class SentinelAccessibilityService : AccessibilityService() {
                     override fun onFailure(errorCode: Int) {
                         Log.w(TAG, "takeScreenshot failed with error code: $errorCode")
                         isEvaluatingFrame.set(false)
+
+                        // OS-Level FLAG_SECURE Incognito Detection:
+                        // Android browsers (Chrome, Brave, Firefox, Edge, Samsung Internet) set FLAG_SECURE
+                        // on Incognito / Private windows, causing takeScreenshot to fail with ERROR_TAKE_SCREENSHOT_SECURE_WINDOW (2).
+                        if (errorCode == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW &&
+                            BlockOverlayManager.isBrowserPackage(sourcePackage) &&
+                            customFilterManager.isIncognitoGuardEnabled() &&
+                            !DecisionEngine.isBrowserPasswordOrPaymentScreen(extractedText) &&
+                            !DecisionEngine.isBrowserOverflowMenu(extractedText)
+                        ) {
+                            val now = SystemClock.elapsedRealtime()
+                            if (now >= allowGraceUntilMs &&
+                                now - lastInterceptionTimeMs >= 1500L &&
+                                !overlayManager.isShowing()
+                            ) {
+                                Log.w(TAG, "OS FLAG_SECURE window detected in browser $sourcePackage -> Blocking Incognito/Private tab")
+                                customFilterManager.recordInterception()
+                                executeInterception(
+                                    reason = "🕵️ Incognito / Private Tab Blocked by CapyGuard Zen Shield",
+                                    sourcePackage = sourcePackage,
+                                    capturedEmbedding = null,
+                                    similarityScore = 0f
+                                )
+                            }
+                        }
                     }
                 }
             )
@@ -616,6 +810,8 @@ class SentinelAccessibilityService : AccessibilityService() {
     ) {
         Log.w(TAG, "EXECUTING CAPYGUARD ZEN SHIELD on $sourcePackage. Reason: $reason")
         lastInterceptionTimeMs = SystemClock.elapsedRealtime()
+        pendingTrailingBrowserPkg = null
+        mainHandler.removeCallbacks(trailingBrowserInspectRunnable)
 
         if (BlockOverlayManager.isBrowserPackage(sourcePackage)) {
             overlayManager.redirectBrowserTabToSafePage(sourcePackage)
@@ -669,6 +865,7 @@ class SentinelAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        mainHandler.removeCallbacksAndMessages(null)
         if (isPackageReceiverRegistered) {
             try {
                 unregisterReceiver(packageChangeReceiver)

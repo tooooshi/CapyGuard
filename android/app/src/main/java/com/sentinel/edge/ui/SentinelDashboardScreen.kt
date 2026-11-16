@@ -1058,12 +1058,15 @@ fun SentinelDashboardScreen(
                                         isA11yActive = a11yOk
                                         checks.add("1. Screen Shield Service (${if (a11yOk) "Active" else "Enable above"})" to a11yOk)
 
-                                        // 2. Fast-Path Explicit, Whitelist & Chat/Menu False-Positive Immunity Check
+                                        // 2. Fast-Path Explicit, Whitelist & Chat/Menu/Incognito Check
                                         val explicitBlocked = decisionEngine.evaluateFastPath("https://pornhub.com/video", "com.android.chrome").isMatched
                                         val wikiAllowed = !decisionEngine.evaluateFastPath("https://en.wikipedia.org/wiki/Bikini_history", "com.android.chrome").isMatched
                                         val chatNsfwAllowed = !decisionEngine.evaluateFastPath("In these chats when you explain the filters in which NSFW is written in the chat", "com.android.chrome").isMatched
                                         val menuIncognitoAllowed = !DecisionEngine.isActiveIncognitoNode("New incognito tab", "", "com.android.chrome:id/new_incognito_tab_menu_id")
-                                        checks.add("2. Fast-Path, Whitelist & Chat/Menu Immunity" to (explicitBlocked && wikiAllowed && chatNsfwAllowed && menuIncognitoAllowed))
+                                        val chromeIncognitoNtpText = "You’ve gone Incognito Now you can browse privately. However, downloads, bookmarks and reading list items will be saved. Your browsing history"
+                                        val activeIncognitoCaught = DecisionEngine.isActiveIncognitoNode("You’ve gone Incognito", "", "com.android.chrome:id/new_tab_incognito_title") &&
+                                                !DecisionEngine.isBrowserOverflowMenu(chromeIncognitoNtpText)
+                                        checks.add("2. Fast-Path, Whitelist & Incognito Guard" to (explicitBlocked && wikiAllowed && chatNsfwAllowed && menuIncognitoAllowed && activeIncognitoCaught))
 
                                         // 3. Instagram / Facebook AI Alt-Text Bikini Check
                                         val igAltMatch = DecisionEngine.META_AI_REVEALING_ALT_TEXT.matcher(

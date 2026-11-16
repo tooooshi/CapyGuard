@@ -149,6 +149,32 @@ class DecisionEngineUnitTest {
             DecisionEngine.isBrowserOverflowMenu("New tab New incognito tab History Downloads Bookmarks Recent tabs Settings")
         )
 
+        // Critical regression test: Chrome's Incognito New Tab Page prose mentions "downloads", "bookmarks",
+        // and "Your browsing history", which MUST NEVER be misclassified as the 3-dot overflow menu!
+        val fullChromeIncognitoNtpBody = """
+            You’ve gone Incognito
+            Now you can browse privately, and other people who use this device won’t see your activity.
+            However, downloads, bookmarks and reading list items will be saved.
+            Chrome won’t save the following information:
+            Your browsing history
+            Cookies and site data
+            Information entered in forms
+        """.trimIndent()
+        assertFalse(
+            "Chrome Incognito NTP body text (which mentions downloads, bookmarks, and history) must NOT be treated as a 3-dot overflow menu",
+            DecisionEngine.isBrowserOverflowMenu(fullChromeIncognitoNtpBody)
+        )
+
+        // Direct tap on "New incognito tab" (TYPE_VIEW_CLICKED) MUST be caught by isIncognitoLaunchClick
+        assertTrue(
+            "Direct click on 'New incognito tab' menu item must trigger isIncognitoLaunchClick",
+            DecisionEngine.isIncognitoLaunchClick(
+                nodeText = "New incognito tab",
+                nodeDesc = "",
+                viewId = "com.android.chrome:id/new_incognito_tab_menu_id"
+            )
+        )
+
         // Active Incognito session indicators MUST trigger
         assertTrue(
             "Active Chrome Incognito splash page must trigger Incognito Guard",
@@ -172,6 +198,14 @@ class DecisionEngineUnitTest {
                 nodeText = "",
                 nodeDesc = "1 incognito tab, tap to switch tabs",
                 viewId = "com.android.chrome:id/tab_switcher_button"
+            )
+        )
+        assertTrue(
+            "Standalone Chrome toolbar 'Incognito' badge on normal webpages inside an Incognito tab must trigger",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "",
+                nodeDesc = "Incognito",
+                viewId = "com.android.chrome:id/optional_toolbar_button"
             )
         )
         assertTrue(

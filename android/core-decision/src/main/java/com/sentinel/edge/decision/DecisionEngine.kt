@@ -67,14 +67,34 @@ class DecisionEngine(
             """(?i)\b(filter|filters|filtering|false\s+positive|false\s+positives|blocker|capyguard|sentineledge|in\s+the\s+chat|written\s+in|explain|explaining|regex|fast-path|whitelist|blocklist|self-test|accessibility\s+service)\b"""
         )
 
-        // Browser menu options that merely offer to open a new incognito tab (NOT an active incognito session)
+        // Browser menu options that offer to open a new incognito tab (ignored during passive tree scans,
+        // but intercepted immediately when the user explicitly clicks them via TYPE_VIEW_CLICKED)
         private val INCOGNITO_MENU_EXCLUSIONS = Pattern.compile(
-            """(?i)\b(new\s+incognito\s+(tab|window)|open\s+in\s+incognito|new\s+private\s+(tab|window|browsing)|open\s+in\s+private|new\s+inprivate\s+(tab|window)|new\s+secret\s+tab|switch\s+to\s+incognito|turn\s+on\s+incognito)\b"""
+            """(?i)\b(new\s+incognito\s+(tab|window)|open\s+in\s+incognito(\s+tab|\s+window)?|new\s+private\s+(tab|window|browsing)|open\s+in\s+private(\s+tab|\s+window)?|new\s+inprivate\s+(tab|window)|new\s+secret\s+tab|switch\s+to\s+incognito|turn\s+on\s+incognito)\b"""
         )
 
         // Positive indicators that the user is actively INSIDE an incognito / private browsing session
         private val ACTIVE_INCOGNITO_INDICATORS = Pattern.compile(
-            """(?i)(\b(you('ve|\s+have)?\s+gone\s+incognito|gone\s+incognito|now\s+you\s+can\s+browse\s+privately|browse\s+privately|chrome\s+won't\s+save|close\s+all\s+incognito\s+tabs|incognito\s+mode\s+is\s+on|browsing\s+in\s+private\s+mode|you\s+are\s+in\s+inprivate|you('re|\s+are)\s+in\s+incognito|inprivate\s+browsing\s+is\s+active|secret\s+mode\s+is\s+on|leave\s+incognito)\b|\b\d+\s+incognito\s+tabs?\b)"""
+            """(?i)(\b(you('ve|\s+have)?\s+gone\s+incognito|gone\s+incognito|now\s+you\s+can\s+browse\s+privately|browse\s+privately|chrome\s+won't\s+save|close\s+all\s+incognito\s+tabs|close\s+all\s+private\s+tabs|incognito\s+mode\s+is\s+on|browsing\s+in\s+private\s+mode|private\s+browsing\s+mode|this\s+is\s+a\s+private\s+window|you\s+are\s+in\s+inprivate|you('re|\s+are)\s+in\s+incognito|inprivate\s+browsing(\s+is\s+active)?|secret\s+mode(\s+is\s+on)?|leave\s+incognito|switch\s+or\s+close\s+incognito\s+tabs|search\s+or\s+type\s+url\s+in\s+incognito)\b|\b\d+\s+(incognito|private|inprivate|secret)\s+tabs?\b)"""
+        )
+
+        // Standalone toolbar / profile badge labels shown in Chrome, Brave, Firefox, Edge, Samsung Internet when Incognito is active
+        private val STANDALONE_INCOGNITO_BADGE_LABELS = setOf(
+            "incognito",
+            "incognito mode",
+            "incognito tab",
+            "incognito tabs, selected",
+            "inprivate",
+            "inprivate mode",
+            "inprivate tab",
+            "private tab",
+            "private browsing",
+            "private mode",
+            "secret mode"
+        )
+
+        private val BROWSER_PASSWORD_OR_PAYMENT_SCREEN = Pattern.compile(
+            """(?i)\b(password\s+manager|saved\s+passwords|check\s+passwords|payment\s+methods|credit\s+cards|safety\s+check|autofill\s+and\s+passwords)\b"""
         )
 
         val SOCIAL_APP_PACKAGES = setOf(
@@ -90,29 +110,63 @@ class DecisionEngine(
             "com.pinterest"
         )
 
+        private fun normalizeApostrophes(input: String): String {
+            return input
+                .replace('\u2019', '\'')
+                .replace('\u2018', '\'')
+                .replace('\u02BC', '\'')
+                .replace('\u2032', '\'')
+                .replace('`', '\'')
+        }
+
+        /**
+         * Returns true when a user explicitly taps (`TYPE_VIEW_CLICKED`) a menu item or shortcut
+         * that launches a new Incognito / Private browsing tab (e.g. "New incognito tab" in Chrome's 3-dot menu).
+         */
+        fun isIncognitoLaunchClick(nodeText: String, nodeDesc: String, viewId: String): Boolean {
+            val combined = normalizeApostrophes("$nodeText $nodeDesc").trim()
+            val lowerViewId = viewId.lowercase()
+            if (INCOGNITO_MENU_EXCLUSIONS.matcher(combined).find()) {
+                return true
+            }
+            if (lowerViewId.contains("new_incognito") ||
+                lowerViewId.contains("new_private") ||
+                lowerViewId.contains("new_inprivate") ||
+                lowerViewId.contains("open_in_incognito") ||
+                lowerViewId.contains("open_in_private")
+            ) {
+                return true
+            }
+            return false
+        }
+
         /**
          * Determines whether a single Accessibility node represents an ACTIVE incognito session,
          * explicitly ignoring browser 3-dot overflow menu items like "New incognito tab" or
          * resource IDs like `new_incognito_tab_menu_id`.
          */
-        fun isActiveIncognitoNode(nodeText: String, nodeDesc: String, viewId: String): Boolean {
-            val combined = "$nodeText $nodeDesc"
-                .replace('\u2019', '\'')
-                .replace('\u2018', '\'')
-                .replace('\u02BC', '\'')
-                .trim()
+        fun isActiveIncognitoNode(
+            nodeText: String,
+            nodeDesc: String,
+            viewId: String,
+            isSelected: Boolean = false
+        ): Boolean {
+            val combined = normalizeApostrophes("$nodeText $nodeDesc").trim()
             val lowerViewId = viewId.lowercase()
 
-            // 1. Never trigger on menu items, buttons to open a new incognito tab, or toggles
+            // 1. Never trigger on menu items or buttons to open a new incognito tab during passive tree traversal
             if (INCOGNITO_MENU_EXCLUSIONS.matcher(combined).find()) {
                 return false
             }
             if (lowerViewId.contains("menu") ||
                 lowerViewId.contains("new_incognito") ||
                 lowerViewId.contains("new_private") ||
-                lowerViewId.contains("toggle")
+                lowerViewId.contains("new_inprivate")
             ) {
                 return false
+            }
+            if (lowerViewId.contains("toggle")) {
+                return isSelected && (lowerViewId.contains("incognito") || combined.lowercase().contains("incognito"))
             }
 
             // 2. Check positive active incognito page/banner/tab-counter phrases
@@ -120,12 +174,22 @@ class DecisionEngine(
                 return true
             }
 
-            // 3. Check dedicated active toolbar badge / Incognito NTP container resource IDs
-            if (lowerViewId.endsWith("incognito_badge") ||
-                lowerViewId.endsWith("incognito_icon") ||
-                lowerViewId.endsWith("private_browsing_indicator") ||
-                lowerViewId.contains("incognito_ntp") ||
-                lowerViewId.contains("new_tab_incognito")
+            // 3. Check standalone toolbar / profile badge labels (e.g. Chrome's "Incognito" toolbar badge)
+            val normText = normalizeApostrophes(nodeText).trim().lowercase()
+            val normDesc = normalizeApostrophes(nodeDesc).trim().lowercase()
+            if (normText in STANDALONE_INCOGNITO_BADGE_LABELS || normDesc in STANDALONE_INCOGNITO_BADGE_LABELS) {
+                return true
+            }
+            if (isSelected && (normText == "incognito tabs" || normDesc == "incognito tabs")) {
+                return true
+            }
+
+            // 4. Check dedicated active toolbar badge / Incognito NTP container resource IDs
+            val resourceEntry = lowerViewId.substringAfterLast('/')
+            if (resourceEntry.contains("incognito") ||
+                resourceEntry.contains("inprivate") ||
+                resourceEntry.contains("private_browsing") ||
+                resourceEntry.contains("secret_mode")
             ) {
                 return true
             }
@@ -135,19 +199,39 @@ class DecisionEngine(
 
         /**
          * Detects if the currently visible window is the browser's 3-dot overflow menu
-         * (containing standard items like Bookmarks, History, Downloads, Settings, New tab).
+         * (containing standard items like Bookmarks, History, Downloads, Settings, New tab)
+         * AND not an active Incognito page (since Chrome's Incognito NTP prose mentions
+         * "downloads, bookmarks... and Your browsing history"!).
          */
         fun isBrowserOverflowMenu(windowText: String): Boolean {
             if (windowText.isBlank()) return false
-            val lower = windowText.lowercase()
-            var menuSignals = 0
+            val normalized = normalizeApostrophes(windowText)
+            if (ACTIVE_INCOGNITO_INDICATORS.matcher(normalized).find()) {
+                return false
+            }
+            val lower = normalized.lowercase()
+            val hasNewIncognitoMenuOption = lower.contains("new incognito tab") ||
+                    lower.contains("new private tab") ||
+                    lower.contains("new inprivate tab") ||
+                    lower.contains("new secret tab")
+            if (!hasNewIncognitoMenuOption) return false
+
+            var menuSignals = 1
             if (lower.contains("new tab")) menuSignals++
-            if (lower.contains("new incognito tab") || lower.contains("new private tab") || lower.contains("new inprivate tab")) menuSignals++
             if (lower.contains("history")) menuSignals++
             if (lower.contains("bookmarks")) menuSignals++
             if (lower.contains("downloads")) menuSignals++
             if (lower.contains("recent tabs") || lower.contains("desktop site") || lower.contains("find in page")) menuSignals++
             return menuSignals >= 3
+        }
+
+        /**
+         * Returns true if the browser is currently displaying its built-in Password Manager or Payment Methods
+         * settings screen (which also sets FLAG_SECURE, so we don't confuse it with an Incognito tab).
+         */
+        fun isBrowserPasswordOrPaymentScreen(windowText: String): Boolean {
+            if (windowText.isBlank()) return false
+            return BROWSER_PASSWORD_OR_PAYMENT_SCREEN.matcher(windowText).find()
         }
 
         /**
