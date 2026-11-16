@@ -6,6 +6,10 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.10.3] - 2026-11-16 (`versionCode = 21`)
+### Fixed
+- **Android Emulator UI Tests (`SentinelDashboardInstrumentedTest`)**: Replaced `performScrollTo()` with `hasScrollToNodeAction().performScrollToNode(...)` so off-screen `LazyColumn` dashboard buttons and expanded self-test rows are scrolled into composition before assertions.
+
 ## [0.10.2] - 2026-11-16 (`versionCode = 20`)
 ### Fixed
 - **Web Simulator CI Dependency Resolution**: Updated `esbuild` devDependency to `^0.28.0` and synced `package-lock.json` to resolve the `npm ci` `ERESOLVE` conflict with `vite@8.3.8`.
