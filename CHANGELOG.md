@@ -6,6 +6,10 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.9.1] - 2026-11-15 (`versionCode = 17`)
+### Added
+- Automated GitHub Release APK publishing (`CapyGuard-vX.Y.Z.apk`) in GitHub Actions for direct **Obtainium** integration and over-the-air APK updates.
+
 ## [0.9.0] - 2026-11-14 (`versionCode = 16`)
 ### Added
 - Dynamic `PackageManager` alternative browser discovery (Via, Cromite, Bromite, Tor, Fennec, Mull, UC, Phoenix, Aloha, Yandex, Opera GX, Dolphin, Puffin, and newly installed browsers).
