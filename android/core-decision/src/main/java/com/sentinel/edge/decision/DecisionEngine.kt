@@ -166,7 +166,7 @@ class DecisionEngine(
                 return false
             }
             if (lowerViewId.contains("toggle") ||
-                lowerViewId.contains("switcher") ||
+                lowerViewId.contains("incognito_switcher") ||
                 lowerViewId.contains("incognito_tabs_button") ||
                 lowerViewId.contains("incognito_tab_button") ||
                 lowerViewId.contains("incognito_button") ||

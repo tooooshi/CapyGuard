@@ -6,6 +6,10 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.11.1] - 2026-11-16 (`versionCode = 24`)
+### Fixed
+- **Incognito Tab-Switcher Unit Test (`DecisionEngine`)**: Scoped `isActiveIncognitoNode` switcher exclusion to `incognito_switcher` instead of generic `switcher`, preserving `"1 incognito tab"` detection on Chrome's main `tab_switcher_button`.
+
 ## [0.11.0] - 2026-11-16 (`versionCode = 23`)
 ### Added
 - **Automated Instagram Agent Feed Benchmark (`instagramBenchmark.ts` & `instagramBenchmark.test.ts`)**: Added a 24-post synthetic Instagram feed benchmark covering safe lifestyle edge cases (portraits, desert dunes, filter discussions, non-explicit art) and all trigger layers (Meta AI alt-text, social triggers, TFLite hard block, k-NN vector memory, and Social Feed Shield).
