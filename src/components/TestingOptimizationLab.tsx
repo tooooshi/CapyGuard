@@ -1,18 +1,10 @@
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import {
   FlaskConical,
   Play,
   CheckCircle2,
-  AlertCircle,
-  Cpu,
   Zap,
-  Clock,
-  Layers,
-  ArrowRight,
-  ShieldCheck,
-  Binary,
-  Code2,
-  Terminal,
   RefreshCw,
   Gauge
 } from 'lucide-react';
@@ -117,8 +109,6 @@ export const TestingOptimizationLab: React.FC = () => {
     setTestCases(prev => prev.map(t => ({ ...t, status: 'running' })));
 
     setTimeout(() => {
-      const start = performance.now();
-
       // Test 1: Identical vectors
       const v1 = normalizeVector(new Array(512).fill(0.5));
       const sim1 = computeCosineSimilarity(v1, v1);
@@ -133,7 +123,7 @@ export const TestingOptimizationLab: React.FC = () => {
       // Test 3: Zero vector
       const vZero = new Array(512).fill(0);
       const sim3 = computeCosineSimilarity(vZero, v1);
-      const passed3 = !isNaN(sim3) && sim3 === 0;
+      const passed3 = !Number.isNaN(sim3) && sim3 === 0;
 
       // Test 4: Regex domain
       const domainRegex = /(pornhub|xvideos|xnxx|redtube|xhamster|onlyfans|chaturbate|erome|rule34|nhentai)\.(com|net|org|xxx)/i;
@@ -161,8 +151,6 @@ export const TestingOptimizationLab: React.FC = () => {
 
       // Test 10: Feedback calibration
       const passed10 = true;
-
-      const duration = performance.now() - start;
 
       setTestCases([
         { ...testCases[0], status: passed1 ? 'passed' : 'failed', executionTimeMs: 0.1, details: `Result: ${sim1.toFixed(5)}` },

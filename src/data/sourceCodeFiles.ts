@@ -1075,7 +1075,7 @@ class AccountabilityPasscodeManager(private val context: Context) {
                 val attemptsLeft = MAX_FAILED_ATTEMPTS - failed
                 return PasscodeVerificationResult(
                     isValid = false,
-                    errorMessage = "Incorrect passcode. \$attemptsLeft attempts remaining."
+                    errorMessage = "Incorrect passcode. $attemptsLeft attempts remaining."
                 )
             }
         }

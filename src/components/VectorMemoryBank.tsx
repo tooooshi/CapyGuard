@@ -4,15 +4,10 @@ import {
   Trash2,
   Plus,
   RefreshCw,
-  Search,
-  CheckCircle2,
-  AlertCircle,
   Binary,
-  Layers,
-  ArrowRight
 } from 'lucide-react';
-import { StoredEmbedding } from '../types/sentinel';
-import { computeCosineSimilarity, generateSeededEmbedding, INITIAL_VECTOR_STORE } from '../services/vectorMath';
+import type { StoredEmbedding } from '../types/sentinel';
+import { computeCosineSimilarity, generateSeededEmbedding, } from '../services/vectorMath';
 
 interface VectorMemoryBankProps {
   vectorStore: StoredEmbedding[];
@@ -34,7 +29,7 @@ export const VectorMemoryBank: React.FC<VectorMemoryBankProps> = ({
   const [newLabel, setNewLabel] = useState('');
   const [newPackage, setNewPackage] = useState('com.example.app');
   const [showAddForm, setShowAddForm] = useState(false);
-  const [selectedVector, setSelectedVector] = useState<StoredEmbedding | null>(null);
+  const [_selectedVector, _setSelectedVector] = useState<StoredEmbedding | null>(null);
 
   // Compute similarities against currentQueryVector if available
   const rankedVectors = React.useMemo(() => {

@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import {
   FileCode,
   Copy,
@@ -6,18 +7,13 @@ import {
   Download,
   FolderArchive,
   CheckCircle2,
-  ExternalLink,
   Sparkles,
   ShieldCheck,
-  Lock,
-  Cpu,
-  Database,
-  Terminal,
   ChevronDown,
   ChevronUp
 } from 'lucide-react';
 import JSZip from 'jszip';
-import { ANDROID_SOURCE_FILES, SourceFile } from '../data/sourceCodeFiles';
+import { ANDROID_SOURCE_FILES, type SourceFile } from '../data/sourceCodeFiles';
 
 export const CodeExplorer: React.FC = () => {
   const [selectedFile, setSelectedFile] = useState<SourceFile>(ANDROID_SOURCE_FILES[0]);

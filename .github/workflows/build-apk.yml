@@ -40,6 +40,23 @@ jobs:
       - name: Build Web Simulator
         run: npm run build
 
+      - name: Install Playwright Chromium
+        run: npx playwright install chromium --with-deps
+
+      - name: Run Web Simulator E2E Tests
+        run: npm run test:e2e
+
+      - name: Upload Playwright Verification Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-simulator-e2e-artifacts
+          path: |
+            playwright-artifacts/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
   emulator-test:
     name: Android Emulator UI & Instrumentation Tests
     runs-on: ubuntu-latest

@@ -1,21 +1,10 @@
-import React, { useState, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import {
-  Shield,
   Smartphone,
-  Cpu,
-  Database,
-  Terminal,
-  FileCode,
-  Download,
-  AlertCircle,
   CheckCircle2,
   Lock,
-  Layers,
-  ArrowRight,
-  ExternalLink,
-  Info
 } from 'lucide-react';
-import {
+import type {
   EvaluationResult,
   LastBlockedContext,
   PolicyState,
@@ -24,13 +13,12 @@ import {
 } from './types/sentinel';
 import {
   PRESET_SCENARIOS,
-  TestScenario,
+  type TestScenario,
   evaluateSimulatorFrame
 } from './services/simulatorEngine';
 import {
   INITIAL_VECTOR_STORE,
   computeCosineSimilarity,
-  generateSeededEmbedding
 } from './services/vectorMath';
 import { PhoneSimulator } from './components/PhoneSimulator';
 import { PipelineInspector } from './components/PipelineInspector';
@@ -122,7 +110,7 @@ export default function App() {
     if (res.shouldBlock) {
       setTimeout(() => {
         setLastBlocked({
-          id: 'block_' + Date.now(),
+          id: `block_${Date.now()}`,
           timestamp: Date.now(),
           trigger: res.trigger,
           reason: res.reason,
@@ -145,7 +133,7 @@ export default function App() {
   };
 
   // Feedback Action 1: Remove closest matching vector (False Positive)
-  const handleFalsePositiveFeedback = (queryEmbedding: number[], sourcePackage: string) => {
+  const handleFalsePositiveFeedback = (queryEmbedding: number[], _sourcePackage: string) => {
     let closestId: number | null = null;
     let maxSim = -1;
 
@@ -357,6 +345,7 @@ export default function App() {
         <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
+            data-testid="partner-lock-button"
             onClick={() => setIsAccountabilityModalOpen(true)}
             className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap flex items-center gap-1.5 ${
               isAccountabilityArmed

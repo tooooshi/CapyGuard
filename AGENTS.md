@@ -19,3 +19,7 @@ Whenever a release is ready to be committed and pushed to GitHub (either immedia
    - Prepend a dated entry for `[X.Y.Z]` (`versionCode = N`) in [`CHANGELOG.md`](CHANGELOG.md).
 5. **Annotated Git Tags & Push:**
    - Create an annotated git tag `git tag -a vX.Y.Z -m "vX.Y.Z: <summary>"` on the release commit and push with `git push origin main --follow-tags`.
+
+## Verification & Feature Map
+- Consult [`FEATURE_MAP.md`](FEATURE_MAP.md) to locate Web Simulator and Android source files before editing.
+- Before committing or releasing, run `npm run lint && npm test && npm run test:e2e && npm run build` (enforces strict TypeScript, Biome, architectural guardrails, version sync, unit/parity/property tests, and Playwright E2E).

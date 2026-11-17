@@ -1,16 +1,15 @@
-import React, { useState } from 'react';
-import { ShieldAlert, CheckCircle2, AlertTriangle, X, Database, ArrowRight } from 'lucide-react';
-import { LastBlockedContext, StoredEmbedding } from '../types/sentinel';
+import type React from 'react';
+import { useState } from 'react';
+import { ShieldAlert, CheckCircle2, AlertTriangle, X, Database, } from 'lucide-react';
+import type { LastBlockedContext, } from '../types/sentinel';
 
 interface FeedbackModalProps {
   isOpen: boolean;
-  onClose: () => Unit;
+  onClose: () => void;
   lastBlocked: LastBlockedContext | null;
   onConfirmFalsePositive: (embedding: number[], sourcePackage: string) => void;
   onConfirmTruePositive: (embedding: number[], sourcePackage: string) => void;
 }
-
-type Unit = void;
 
 export const FeedbackModal: React.FC<FeedbackModalProps> = ({
   isOpen,

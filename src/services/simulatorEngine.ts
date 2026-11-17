@@ -1,14 +1,11 @@
-import {
+import type {
   ClassificationProbabilities,
-  DecisionTrigger,
   EvaluationResult,
-  InferenceZone,
   StoredEmbedding
 } from '../types/sentinel';
 import {
   computeCosineSimilarity,
   generateSeededEmbedding,
-  perturbEmbedding
 } from './vectorMath';
 
 // Explicit Fast-Path regex rules matching SentinelAccessibilityService
@@ -119,7 +116,7 @@ export function evaluateSimulatorFrame(
   customVector?: number[]
 ): EvaluationResult {
   const start = performance.now();
-  const textPayload = (scenario.url ? scenario.url + ' ' : '') + customText;
+  const textPayload = (scenario.url ? `${scenario.url} ` : '') + customText;
 
   // 1. Fast-Path URL and Context-Aware Keyword matching
   const urlPart = scenario.url || '';

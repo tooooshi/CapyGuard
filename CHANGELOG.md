@@ -6,6 +6,12 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.12.0] - 2026-11-16 (`versionCode = 25`)
+### Added
+- **Executable Guardrails & Strict Static Checks (`biome.json`, `tsconfig.json`, `scripts/check-guardrails.mjs`, `scripts/check-version-sync.mjs`)**: Enabled TypeScript `strict` + unused-symbol checks, Biome linting with unidirectional import boundaries, component `useEffect` bans (extracted to `src/hooks/useInterval.ts`), `@ts-ignore`/`as any` bans, Kotlin `core-*` UI/GlobalScope guardrails, and automated `package.json`/`build.gradle.kts`/`CHANGELOG.md` version-sync verification.
+- **Feature Map & Playwright E2E Verification (`FEATURE_MAP.md`, `e2e/simulator.spec.ts`, `.github/workflows/build-apk.yml`)**: Added a canonical feature-to-file map and headless Chromium E2E smoke tests with screenshot artifacts uploaded in CI.
+- **Cross-Surface Parity & Property-Based Tests (`fixtures/decision-parity.json`, `decisionParity.test.ts`, `properties.test.ts`)**: Added shared canonical decision-pipeline fixtures and `fast-check` property-based invariants for `vectorMath` and `simulatorEngine`.
+
 ## [0.11.1] - 2026-11-16 (`versionCode = 24`)
 ### Fixed
 - **Incognito Tab-Switcher Unit Test (`DecisionEngine`)**: Scoped `isActiveIncognitoNode` switcher exclusion to `incognito_switcher` instead of generic `switcher`, preserving `"1 incognito tab"` detection on Chrome's main `tab_switcher_button`.

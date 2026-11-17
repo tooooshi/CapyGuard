@@ -1,8 +1,6 @@
-import {
+import type {
   ClassificationProbabilities,
-  DecisionTrigger,
   EvaluationResult,
-  InferenceZone,
   StoredEmbedding
 } from '../types/sentinel';
 import { computeCosineSimilarity, generateSeededEmbedding } from './vectorMath';

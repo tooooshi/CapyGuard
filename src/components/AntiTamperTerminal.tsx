@@ -1,18 +1,15 @@
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import {
   Terminal,
   ShieldCheck,
-  ShieldAlert,
   Copy,
   Check,
   Play,
   Lock,
-  Unlock,
   KeyRound,
-  AlertTriangle,
-  Info
 } from 'lucide-react';
-import { PolicyState } from '../types/sentinel';
+import type { PolicyState } from '../types/sentinel';
 
 interface AntiTamperTerminalProps {
   policyState: PolicyState;
@@ -26,7 +23,6 @@ export const AntiTamperTerminal: React.FC<AntiTamperTerminalProps> = ({
   policyState,
   onTogglePolicy,
   onEnforceAll,
-  onResetPolicies,
   onOpenAccountabilityModal
 }) => {
   const [terminalHistory, setTerminalHistory] = useState<string[]>([
@@ -265,7 +261,10 @@ export const AntiTamperTerminal: React.FC<AntiTamperTerminalProps> = ({
         <div className="p-4 h-56 overflow-y-auto space-y-1 text-slate-300">
           {terminalHistory.map((line, idx) => (
             <div
-              key={idx}
+              key={
+                // biome-ignore lint/suspicious/noArrayIndexKey: append-only terminal log lines
+                `${idx}-${line}`
+              }
               className={
                 line.startsWith('$')
                   ? 'text-sky-400 font-semibold pt-1'
@@ -312,7 +311,7 @@ export const AntiTamperTerminal: React.FC<AntiTamperTerminalProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
           {adbQuickCommands.map((item, idx) => (
             <div
-              key={idx}
+              key={item.title}
               className="p-3 bg-slate-900/60 border border-slate-800 rounded-lg flex items-center justify-between gap-2"
             >
               <div className="min-w-0">

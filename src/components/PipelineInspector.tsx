@@ -1,18 +1,13 @@
-import React from 'react';
+import type React from 'react';
 import {
   Cpu,
-  Layers,
   Zap,
-  CheckCircle2,
-  AlertTriangle,
   Clock,
   Database,
-  Eye,
-  Sliders,
   ShieldCheck,
   ShieldAlert
 } from 'lucide-react';
-import { EvaluationResult, StoredEmbedding } from '../types/sentinel';
+import type { EvaluationResult, StoredEmbedding } from '../types/sentinel';
 
 interface PipelineInspectorProps {
   result: EvaluationResult;

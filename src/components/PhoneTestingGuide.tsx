@@ -1,18 +1,12 @@
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import {
   Smartphone,
-  Terminal,
   FolderArchive,
   CheckCircle2,
   AlertTriangle,
   Copy,
   Check,
-  ShieldCheck,
-  Zap,
-  ArrowRight,
-  ExternalLink,
-  HelpCircle,
-  Cpu
 } from 'lucide-react';
 import JSZip from 'jszip';
 import { ANDROID_SOURCE_FILES } from '../data/sourceCodeFiles';

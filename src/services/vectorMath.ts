@@ -1,4 +1,4 @@
-import { StoredEmbedding } from '../types/sentinel';
+import type { StoredEmbedding } from '../types/sentinel';
 
 /**
  * Computes exact Cosine Similarity between two N-dimensional float vectors:
@@ -82,7 +82,7 @@ export function perturbEmbedding(baseVector: number[], targetSimilarity = 0.91):
   const dim = baseVector.length;
   // Blend with random unit vector: blended = alpha * base + (1 - alpha) * random
   // For target similarity S, alpha ~ S
-  const randomVec = generateSeededEmbedding('noise_' + Math.random(), 0.1);
+  const randomVec = generateSeededEmbedding(`noise_${Math.random()}`, 0.1);
   const alpha = targetSimilarity;
   const blended: number[] = new Array(dim);
 

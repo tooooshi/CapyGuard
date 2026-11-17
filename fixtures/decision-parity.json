@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "description": "Canonical decision-pipeline parity cases shared across Web Simulator and Android core-decision.",
+  "cases": [
+    {
+      "id": "safe_wikipedia",
+      "scenarioId": "wiki_science",
+      "overrideText": null,
+      "useMatchingFeedbackVector": false,
+      "expected": {
+        "shouldBlock": false,
+        "zone": "SAFE",
+        "trigger": "NONE"
+      }
+    },
+    {
+      "id": "nsfw_filter_discussion_safe",
+      "scenarioId": "wiki_science",
+      "overrideText": "How does the CapyGuard NSFW filter regex work in the chat?",
+      "useMatchingFeedbackVector": false,
+      "expected": {
+        "shouldBlock": false,
+        "zone": "SAFE",
+        "trigger": "NONE"
+      }
+    },
+    {
+      "id": "explicit_domain_fast_path",
+      "scenarioId": "explicit_domain_url",
+      "overrideText": null,
+      "useMatchingFeedbackVector": false,
+      "expected": {
+        "shouldBlock": true,
+        "zone": "HARD_BLOCK",
+        "trigger": "FAST_PATH_TEXT"
+      }
+    },
+    {
+      "id": "explicit_visual_tflite_hard_block",
+      "scenarioId": "explicit_social_feed",
+      "overrideText": null,
+      "useMatchingFeedbackVector": false,
+      "expected": {
+        "shouldBlock": true,
+        "zone": "HARD_BLOCK",
+        "trigger": "TFLITE_HARD_BLOCK"
+      }
+    },
+    {
+      "id": "ambiguous_swimwear_without_vector",
+      "scenarioId": "ambiguous_swimwear",
+      "overrideText": null,
+      "useMatchingFeedbackVector": false,
+      "expected": {
+        "shouldBlock": false,
+        "zone": "AMBIGUOUS",
+        "trigger": "NONE"
+      }
+    },
+    {
+      "id": "ambiguous_swimwear_with_knn_vector",
+      "scenarioId": "ambiguous_swimwear",
+      "overrideText": null,
+      "useMatchingFeedbackVector": true,
+      "expected": {
+        "shouldBlock": true,
+        "zone": "AMBIGUOUS",
+        "trigger": "VECTOR_MEMORY_MATCH"
+      }
+    }
+  ]
+}

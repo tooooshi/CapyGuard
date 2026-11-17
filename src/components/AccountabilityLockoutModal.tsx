@@ -1,10 +1,9 @@
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import {
-  ShieldAlert,
   Lock,
   Unlock,
   KeyRound,
-  UserCheck,
   X,
   CheckCircle2,
   AlertTriangle,
@@ -221,9 +220,9 @@ export const AccountabilityLockoutModal: React.FC<AccountabilityLockoutModalProp
                 {auditLogs.length === 0 ? (
                   <div className="p-4 text-center text-stone-500 text-xs">No tamper attempts recorded.</div>
                 ) : (
-                  auditLogs.map((log, idx) => (
+                  auditLogs.map((log) => (
                     <div
-                      key={idx}
+                      key={`${log.timestamp}-${log.action}`}
                       className={`p-2.5 rounded-lg border text-[11px] space-y-1 ${
                         log.success
                           ? 'bg-emerald-950/20 border-emerald-800/40 text-emerald-300'

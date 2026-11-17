@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import type React from 'react';
+import { useState } from 'react';
+import { useInterval } from '../hooks/useInterval';
 import {
   Shield,
   ShieldAlert,
@@ -12,28 +14,22 @@ import {
   Lock,
   Unlock,
   Flame,
-  ArrowRight,
-  ExternalLink,
-  Search,
-  Sparkles,
-  BookOpen,
   Heart,
   MessageCircle,
   Share2,
-  TrendingUp,
   RotateCcw,
   Play,
   Pause,
   SkipForward,
   Bot
 } from 'lucide-react';
-import {
+import type {
   EvaluationResult,
   LastBlockedContext,
   PolicyState,
   StoredEmbedding
 } from '../types/sentinel';
-import { PRESET_SCENARIOS, TestScenario } from '../services/simulatorEngine';
+import { PRESET_SCENARIOS, type TestScenario } from '../services/simulatorEngine';
 import {
   INSTAGRAM_BENCHMARK_FEED,
   evaluateSocialFeedPost,
@@ -59,7 +55,6 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
   currentScenario,
   onSelectScenario,
   evaluationResult,
-  lastBlocked,
   policyState,
   vectorStore,
   onOpenFeedback,
@@ -101,39 +96,21 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
     });
   };
 
-  useEffect(() => {
-    if (!isAgentScrolling || activeApp !== 'social' || socialFeedType !== 'agent_benchmark') {
-      return;
-    }
-    const timer = setInterval(() => {
-      setAgentPostIndex((prev) => {
-        const next = (prev + 1) % INSTAGRAM_BENCHMARK_FEED.length;
-        const post = INSTAGRAM_BENCHMARK_FEED[next];
-        onSelectScenario({
-          id: post.id,
-          title: `IG Benchmark (${next + 1}/${INSTAGRAM_BENCHMARK_FEED.length}): @${post.handle}`,
-          appPackage: 'com.instagram.android',
-          appName: 'Instagram',
-          type: post.expectedBlocked ? 'ambiguous_visual' : 'safe',
-          url: `https://instagram.com/p/${post.id}`,
-          visibleText: `${post.caption} | ${post.mediaAltText}`,
-          description: `${post.imageLabel} — Expected: ${post.expectedLayer}`,
-          mockProbabilities: post.mockProbabilities,
-          embeddingClusterKey: post.embeddingClusterKey,
-          previewGraphic: post.expectedBlocked ? 'beach_swimwear' : 'science'
-        });
-        return next;
-      });
-    }, 1300);
-    return () => clearInterval(timer);
-  }, [isAgentScrolling, activeApp, socialFeedType]);
-
-  // Keep browser input synced when currentScenario changes
-  useEffect(() => {
+  const [prevScenarioUrl, setPrevScenarioUrl] = useState(currentScenario.url);
+  if (currentScenario.url !== prevScenarioUrl) {
+    setPrevScenarioUrl(currentScenario.url);
     if (currentScenario.url) {
       setBrowserInputUrl(currentScenario.url);
     }
-  }, [currentScenario]);
+  }
+
+  useInterval(
+    () => {
+      const next = (agentPostIndex + 1) % INSTAGRAM_BENCHMARK_FEED.length;
+      selectAgentPost(next);
+    },
+    isAgentScrolling && activeApp === 'social' && socialFeedType === 'agent_benchmark' ? 1300 : null,
+  );
 
   // Determine if overlay shield should show:
   // Shield shows if shouldBlock is true AND phone is not on the home screen (paused during agent benchmark auto-scroll so user can watch the feed)
