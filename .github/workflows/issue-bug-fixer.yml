@@ -1,0 +1,189 @@
+name: Issue Voice-to-Fix Agent
+
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: issue-bug-fixer-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  voice-bug-fixer:
+    name: STT Triage & Automated Bug Fix
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Security, Anti-Loop & Cost Gates:
+    # 1. Bot Loop Guard: Ignore all bots so agent status comments never re-trigger the workflow.
+    # 2. Whitelist Gate: Only run for the repository owner OR trusted friend GitHub usernames
+    #    (configured inline below or via the repository variable `vars.TRUSTED_TESTERS`).
+    # 3. Trigger Gate: Run on newly opened issues, or issue comments (not PR comments) containing `@agent fix`.
+    if: >-
+      !endsWith(github.actor, '[bot]') &&
+      github.actor != 'github-actions[bot]' &&
+      (
+        github.actor == github.repository_owner ||
+        contains(fromJSON('["friend-username-1", "friend-username-2"]'), github.actor) ||
+        contains(fromJSON(vars.TRUSTED_TESTERS || '[]'), github.actor)
+      ) &&
+      (
+        github.event_name == 'issues' ||
+        (
+          github.event_name == 'issue_comment' &&
+          !github.event.issue.pull_request &&
+          contains(tolower(github.event.comment.body), '@agent fix')
+        )
+      )
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Set up Gradle 8.4 (with Dependency Caching)
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: "8.4"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Prepare Environment & Git Identity
+        run: |
+          if [ -f android/gradlew ]; then
+            chmod +x android/gradlew
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      # =========================================================================
+      # Provider Option A (Default): Official Gemini CLI Action
+      # Matches GEMINI_API_KEY / @google/genai used in this repository.
+      # =========================================================================
+      - name: Run Gemini CLI Bug-Fixing Agent (Max 12 Turns)
+        uses: google-github-actions/run-gemini-cli@v0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          COMMENT_BODY: ${{ github.event.comment.body || '' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          APK_ARTIFACT_NAME: CapyGuard-Issue-${{ github.event.issue.number }}-Debug-APK
+        with:
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          gemini_model: "gemini-2.5-flash"
+          settings: |
+            {
+              "maxSessionTurns": 12,
+              "coreTools": [
+                "ReadFileTool",
+                "WriteFileTool",
+                "EditTool",
+                "GlobTool",
+                "GrepTool",
+                "ShellTool(git *)",
+                "ShellTool(gh issue *)",
+                "ShellTool(gh pr *)",
+                "ShellTool(./gradlew *)",
+                "ShellTool(gradle *)",
+                "ShellTool(npm run check:guardrails)"
+              ]
+            }
+          prompt: |
+            You are the automated CapyGuard (SentinelEdge) Android bug-fixing agent.
+            Read `GEMINI.md` first for the repository architecture, phonetic STT mapping dictionary, and safety rules.
+            You have a strict maximum budget of 12 turns/tool calls. Be direct and token-efficient.
+
+            Context:
+            - Issue Number: #${ISSUE_NUMBER}
+            - Issue Title: ${ISSUE_TITLE}
+            - Issue Body: ${ISSUE_BODY}
+            - Triggering Comment (if any): ${COMMENT_BODY}
+            - Workflow Run URL (for test APK download): ${RUN_URL}
+            - Test APK Artifact Name: ${APK_ARTIFACT_NAME}
+
+            Execute the following phases in order:
+
+            ### PHASE 1: Duplicate Open PR Check
+            1. Run `gh pr list --state open --json number,title,body,url`.
+            2. If an open Pull Request already fixes Issue #${ISSUE_NUMBER} or addresses the exact same bug, post a comment on Issue #${ISSUE_NUMBER} linking to that open PR (`gh issue comment ${ISSUE_NUMBER} --body "..."`) and STOP immediately without modifying any code.
+
+            ### PHASE 2: Speech-to-Text (STT) Dictation Interpreter
+            Treat the issue title, body, and comment as raw, unedited mobile voice-to-text dictation that may contain run-on sentences, missing punctuation, filler words, spoken self-corrections (e.g., "wait no, it wasn't Chrome, it was Instagram"), and phonetic transcription errors (e.g., "cappy guard", "accessibility surface", "overlay widget").
+            Before touching any code:
+            1. Strip filler words, resolve spoken self-corrections to the user's final intent, and map phonetic terms to actual CapyGuard classes, UI screens, and Android permissions using `GEMINI.md`.
+            2. If the dictation is unintelligible or missing which screen, app, or action broke:
+               - Post ONE simple, plain-English follow-up question on Issue #${ISSUE_NUMBER} (`gh issue comment ${ISSUE_NUMBER} --body "..."`) asking the tester to clarify.
+               - Exit immediately without modifying any code.
+            3. Once you have a clear, actionable understanding, post a concise comment on Issue #${ISSUE_NUMBER}:
+               `Got it—here is what I understood: [1-sentence summary] — [Target screen/service]. Working on a fix now!`
+
+            ### PHASE 3: Minimal Code Fix, Gradle Verification & Pull Request
+            1. Create and switch to a branch named `fix/issue-${ISSUE_NUMBER}` (`git checkout -b fix/issue-${ISSUE_NUMBER}`).
+            2. Implement the minimal, targeted code fix and add/update a unit test if applicable. Do NOT bump `versionCode`, `versionName`, `package.json`, or `CHANGELOG.md`.
+            3. Verify compilation and unit tests from the `android/` directory:
+               `cd android && ./gradlew testDebugUnitTest assembleDebug --stacktrace`
+               (Also run `npm run check:guardrails` from the repo root if you touched core modules or `src/`.)
+            4. Stage, commit, and push the branch (`git push -u origin fix/issue-${ISSUE_NUMBER}`). NEVER push directly to `main`.
+            5. Open a Pull Request targeting `main` using `gh pr create`:
+               - Title: `fix: <concise summary> (Fixes #${ISSUE_NUMBER})`
+               - Body must include:
+                 - `Fixes #${ISSUE_NUMBER}`
+                 - **STT Interpretation:** 1-sentence summary of the voice report
+                 - **Root Cause & Fix:** Brief explanation of what changed
+                 - **📱 Download Test APK:** Tell testers they can download **`${APK_ARTIFACT_NAME}`** (`app-debug.apk`) from the **Artifacts** section at the bottom of the [GitHub Actions Workflow Run](${RUN_URL}) to test the fix on their phone before merging.
+            6. Comment the new PR link and test APK download instructions on Issue #${ISSUE_NUMBER}.
+
+      # =========================================================================
+      # Provider Option B (Alternative): Official Claude Code Action
+      # To switch from Gemini CLI to Claude Code:
+      # 1. Comment out the "Run Gemini CLI Bug-Fixing Agent" step above.
+      # 2. Uncomment the step below and add `ANTHROPIC_API_KEY` to Repository Secrets.
+      # =========================================================================
+      # - name: Run Claude Code Bug-Fixing Agent (Max 12 Turns)
+      #   uses: anthropics/claude-code-action@v1
+      #   env:
+      #     GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      #   with:
+      #     anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+      #     claude_args: "--max-turns 12 --model claude-sonnet-4-5"
+      #     prompt: |
+      #       Read CLAUDE.md and fix Issue #${{ github.event.issue.number }}.
+      #       1. Check `gh pr list --state open` first; if an open PR already fixes this bug, comment the PR link on the issue and exit.
+      #       2. Interpret the mobile voice-to-text dictation (resolve self-corrections and phonetic errors). If unintelligible, ask ONE simple question on the issue and exit. Otherwise comment: "Got it—here is what I understood: [1-sentence summary] — [Target screen/service]. Working on a fix now!"
+      #       3. Create branch `fix/issue-${{ github.event.issue.number }}`, apply a minimal fix, verify with `cd android && ./gradlew testDebugUnitTest assembleDebug`, push the branch, and open a PR with `Fixes #${{ github.event.issue.number }}` and a link to the test APK artifact at ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}.
+
+      - name: Ensure Test APK is Built When Fix Branch Exists
+        run: |
+          CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD)
+          if [ "$CURRENT_BRANCH" != "main" ] && [ ! -f android/app/build/outputs/apk/debug/app-debug.apk ]; then
+            echo "Fix branch detected without APK artifact; running ./gradlew testDebugUnitTest assembleDebug..."
+            cd android && ./gradlew testDebugUnitTest assembleDebug --stacktrace
+          fi
+
+      - name: Upload Test Debug APK Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CapyGuard-Issue-${{ github.event.issue.number }}-Debug-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: ignore
+          retention-days: 14

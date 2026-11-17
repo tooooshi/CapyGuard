@@ -1,0 +1,123 @@
+name: PR Diff Bug Hunter
+
+on:
+  pull_request:
+    types: [opened, synchronize, labeled]
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: pr-bug-hunter-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  diff-bug-hunter:
+    name: Diff-Only Android & Blocker Review
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Exclude PRs created by bots unless explicitly labeled `review-me`
+    if: >-
+      (
+        !endsWith(github.event.pull_request.user.login, '[bot]') &&
+        github.event.pull_request.user.login != 'github-actions[bot]'
+      ) ||
+      contains(github.event.pull_request.labels.*.name, 'review-me')
+
+    steps:
+      - name: Checkout PR Branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract PR Diff Only
+        run: |
+          git diff origin/${{ github.base_ref }}...HEAD > /tmp/pr.diff
+          echo "Diff line count: $(wc -l < /tmp/pr.diff)"
+
+      # =========================================================================
+      # Provider Option A (Default): Official Gemini CLI Action (Diff-Only Scope)
+      # =========================================================================
+      - name: Run Gemini CLI Diff Reviewer
+        uses: google-github-actions/run-gemini-cli@v0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+        with:
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          gemini_model: "gemini-2.5-flash"
+          settings: |
+            {
+              "maxSessionTurns": 6,
+              "coreTools": [
+                "ReadFileTool",
+                "ShellTool(cat /tmp/pr.diff)",
+                "ShellTool(gh pr *)",
+                "ShellTool(gh api *)"
+              ]
+            }
+          prompt: |
+            You are the CapyGuard (`com.sentinel.edge`) Pull Request Diff Bug Hunter.
+            STRICT TOKEN & SCOPE RULE:
+            - Read ONLY `/tmp/pr.diff` (and `GEMINI.md` if needed for domain context).
+            - NEVER scan or search the rest of the repository.
+
+            Inspect `/tmp/pr.diff` strictly for high-signal bugs in these 4 categories:
+            1. **Android Lifecycle & Resource Leaks:**
+               - Unregistered `BroadcastReceiver` or `OnSharedPreferenceChangeListener`
+               - Leaked `WindowManager` overlay `View` or off-main-thread UI mutations in `BlockOverlayManager`
+               - Unrecycled `Bitmap`, unclosed `HardwareBuffer` / `ParcelFileDescriptor` / `TFLiteEmbeddingEngine` `Interpreter`
+               - Forbidden `GlobalScope` usage instead of structured `CoroutineScope`
+            2. **Null-Safety & Concurrency Bugs:**
+               - Unsafe non-null assertions (`!!`) on nullable `AccessibilityNodeInfo`, `AccessibilityEvent`, or `Intent` fields
+               - Accessing `lateinit` fields in `SentinelAccessibilityService` before initialization check
+               - Use-after-recycle on `Bitmap` buffers
+            3. **AccessibilityService, VPN & Anti-Tamper Permission Regressions:**
+               - Regressions in `BIND_ACCESSIBILITY_SERVICE`, `TYPE_ACCESSIBILITY_OVERLAY`, `SYSTEM_ALERT_WINDOW`, `BIND_VPN_SERVICE`, or `BIND_DEVICE_ADMIN`
+               - Accidental bypasses of `AccountabilityPasscodeManager` or Settings Self-Defense
+               - `core-*` module isolation violations (importing `androidx.compose` or depending on `:app`)
+            4. **Broken Image-Blocking or Fast-Path Decision Logic:**
+               - False-negative or false-positive regressions in `DecisionEngine`, `TFLiteEmbeddingEngine` (`THRESHOLD_HARD_BLOCK`, `dHash` gating), `VectorStoreRepository` cosine similarity, `BlockOverlayManager` tab redirect, or `SentinelDnsVpnService` (`1.1.1.3` / `NXDOMAIN` sinkhole).
+
+            ### Output Action:
+            - If you find concrete bugs in `/tmp/pr.diff`, submit a single GitHub PR review with concise inline comments on the exact changed `path` and `line` using `gh api`:
+              ```bash
+              gh api repos/${REPO}/pulls/${PR_NUMBER}/reviews \
+                --method POST \
+                --input - << 'EOF'
+              {
+                "commit_id": "<COMMIT_SHA>",
+                "event": "COMMENT",
+                "body": "### 🛡️ CapyGuard Diff Bug Hunter found potential issue(s)",
+                "comments": [
+                  {
+                    "path": "path/to/File.kt",
+                    "line": 42,
+                    "side": "RIGHT",
+                    "body": "**[Category]:** Concise explanation and 1-2 line fix suggestion."
+                  }
+                ]
+              }
+              EOF
+              ```
+            - If `/tmp/pr.diff` has NO issues in those 4 categories, stay quiet or post a single 1-line approval comment (`gh pr review ${PR_NUMBER} --comment --body "✅ **CapyGuard Diff Bug Hunter:** No Android lifecycle, null-safety, permission, or blocker regressions detected in diff."`) and exit immediately.
+
+      # =========================================================================
+      # Provider Option B (Alternative): Official Claude Code Action
+      # =========================================================================
+      # - name: Run Claude Code Diff Reviewer
+      #   uses: anthropics/claude-code-action@v1
+      #   env:
+      #     GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      #   with:
+      #     anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+      #     claude_args: "--max-turns 6 --model claude-sonnet-4-5"
+      #     prompt: |
+      #       Inspect ONLY `/tmp/pr.diff` (do not scan the whole repository).
+      #       Check for Android lifecycle leaks, null-safety bugs, AccessibilityService/overlay permission regressions, or broken image-blocking logic in CapyGuard.
+      #       Post concise inline review comments via `gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/reviews` if issues are found.

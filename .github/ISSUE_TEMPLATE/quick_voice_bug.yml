@@ -1,0 +1,13 @@
+name: "🎙️ Quick Voice Bug Report"
+description: "Just tap your keyboard mic and describe what happened — no technical details or dropdowns needed!"
+title: "[Voice Bug]: "
+labels: ["bug", "voice-report"]
+body:
+  - type: textarea
+    id: voice_dictation
+    attributes:
+      label: "Just tap your keyboard mic and describe what happened"
+      description: "Don't worry about typos, grammar, or correcting yourself mid-sentence (e.g., \"wait no, it wasn't Chrome, it was Instagram\"). Just say what app or screen you were on and what CapyGuard did wrong."
+      placeholder: "Tap your phone keyboard's microphone button and speak naturally..."
+    validations:
+      required: true
