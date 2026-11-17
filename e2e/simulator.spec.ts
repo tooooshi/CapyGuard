@@ -71,7 +71,19 @@ test.describe('CapyGuard Web Simulator E2E', () => {
     await page.keyboard.press('Escape');
     await expect(accountabilityModal).toBeHidden();
 
-    // First switch to a safe scenario so the block overlay is cleared, then trigger the explicit domain scenario
+    // First switch to a safe scenario so the block overlay is cleared, then test Chrome 3-dot menu vs Incognito tab
+    await page.getByTestId('scenario-wiki_science').click();
+    await expect(page.getByTestId('block-overlay')).toBeHidden();
+
+    await page.getByTestId('chrome-menu-button').click();
+    await expect(page.getByTestId('chrome-overflow-menu')).toBeVisible();
+    await expect(page.getByTestId('block-overlay')).toBeHidden();
+
+    await page.getByTestId('chrome-new-incognito-tab').click();
+    await expect(page.getByTestId('block-overlay')).toBeVisible();
+    await expect(page.getByText(/Incognito \/ Private Tab Blocked/i).first()).toBeVisible();
+
+    // Return to safe scenario and trigger explicit domain scenario
     await page.getByTestId('scenario-wiki_science').click();
     await expect(page.getByTestId('block-overlay')).toBeHidden();
 

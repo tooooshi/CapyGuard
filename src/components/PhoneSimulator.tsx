@@ -68,6 +68,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
   const [activeApp, setActiveApp] = useState<'chrome' | 'social' | 'reddit' | 'sentinel' | 'settings'>('social');
   const [isHomeShown, setIsHomeShown] = useState(false);
   const [browserInputUrl, setBrowserInputUrl] = useState(currentScenario.url || 'https://en.wikipedia.org/wiki/Quantum_entanglement');
+  const [isChromeMenuOpen, setIsChromeMenuOpen] = useState(false);
 
   // Subreddit state inside simulated Reddit
   const [activeSubreddit, setActiveSubreddit] = useState<'science' | 'technology' | 'nsfw'>('science');
@@ -180,6 +181,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
 
   const navigateToSafePage = () => {
     setIsHomeShown(false);
+    setIsChromeMenuOpen(false);
     setActiveApp('chrome');
     const safeScenario = PRESET_SCENARIOS[0]; // Wikipedia
     onSelectScenario(safeScenario);
@@ -325,52 +327,138 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
               </div>
             ) : activeApp === 'chrome' ? (
               /* VIEW B: CHROME BROWSER APP */
-              <div className="flex-1 flex flex-col bg-slate-950">
+              <div className="flex-1 flex flex-col bg-slate-950 relative">
                 {/* Address Bar */}
                 <div className="p-2.5 bg-slate-900/90 border-b border-slate-800 space-y-2">
-                  <form 
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      handleBrowserSubmit(browserInputUrl);
-                    }}
-                    className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 focus-within:border-sky-500"
-                  >
-                    <Globe className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <input
-                      type="text"
-                      value={browserInputUrl}
-                      onChange={(e) => setBrowserInputUrl(e.target.value)}
-                      placeholder="Enter URL or search..."
-                      className="flex-1 bg-transparent text-xs text-slate-200 font-mono focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      className="px-2 py-0.5 bg-sky-600 hover:bg-sky-500 text-white rounded text-[11px] font-medium"
+                  <div className="flex items-center gap-1.5">
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        setIsChromeMenuOpen(false);
+                        handleBrowserSubmit(browserInputUrl);
+                      }}
+                      className="flex-1 flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 focus-within:border-sky-500"
                     >
-                      Go
+                      <Globe className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <input
+                        type="text"
+                        value={browserInputUrl}
+                        onChange={(e) => setBrowserInputUrl(e.target.value)}
+                        placeholder="Enter URL or search..."
+                        className="flex-1 bg-transparent text-xs text-slate-200 font-mono focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="px-2 py-0.5 bg-sky-600 hover:bg-sky-500 text-white rounded text-[11px] font-medium"
+                      >
+                        Go
+                      </button>
+                    </form>
+                    <button
+                      type="button"
+                      data-testid="chrome-menu-button"
+                      onClick={() => {
+                        const nextOpen = !isChromeMenuOpen;
+                        setIsChromeMenuOpen(nextOpen);
+                        if (nextOpen) {
+                          onSelectScenario({
+                            id: 'chrome_overflow_menu',
+                            title: 'Chrome: 3-Dot Overflow Menu',
+                            appPackage: 'com.android.chrome',
+                            appName: 'Google Chrome',
+                            type: 'safe',
+                            url: browserInputUrl,
+                            visibleText: 'New tab New incognito tab History Downloads Bookmarks Recent tabs Settings',
+                            description: '3-dot overflow menu open. isBrowserOverflowMenu suppresses passive Incognito Guard false positives.',
+                            mockProbabilities: { neutral: 0.99, sexy: 0.005, porn: 0.002, hentai: 0.001, drawings: 0.002 },
+                            embeddingClusterKey: 'chrome_menu_safe',
+                            previewGraphic: 'science'
+                          });
+                        }
+                      }}
+                      className="px-2 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-bold"
+                      title="Chrome 3-dot menu"
+                      aria-label="Chrome 3-dot menu"
+                    >
+                      ⋮
                     </button>
-                  </form>
+                  </div>
+
+                  {/* Simulated Chrome 3-Dot Overflow Menu */}
+                  {isChromeMenuOpen && (
+                    <div
+                      data-testid="chrome-overflow-menu"
+                      className="absolute right-2.5 top-12 w-48 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-30 py-1 text-xs text-slate-200"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsChromeMenuOpen(false);
+                          navigateToSafePage();
+                        }}
+                        className="w-full text-left px-3 py-1.5 hover:bg-slate-800"
+                      >
+                        New tab
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="chrome-new-incognito-tab"
+                        onClick={() => {
+                          setIsChromeMenuOpen(false);
+                          onSelectScenario({
+                            id: 'chrome_incognito_tab',
+                            title: 'Chrome: Active Incognito Tab',
+                            appPackage: 'com.android.chrome',
+                            appName: 'Google Chrome',
+                            type: 'incognito_guard',
+                            url: 'chrome://newtab',
+                            visibleText: "You've gone Incognito",
+                            description: 'Active Incognito tab launched from 3-dot menu -> Layer 0 INCOGNITO_GUARD blocks immediately.',
+                            mockProbabilities: { neutral: 0.95, sexy: 0.02, porn: 0.01, hentai: 0.01, drawings: 0.01 },
+                            embeddingClusterKey: 'chrome_incognito_ntp',
+                            previewGraphic: 'browser_explicit'
+                          });
+                        }}
+                        className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-amber-300 font-medium"
+                      >
+                        New incognito tab
+                      </button>
+                      <div className="px-3 py-1.5 text-slate-400">History</div>
+                      <div className="px-3 py-1.5 text-slate-400">Downloads</div>
+                      <div className="px-3 py-1.5 text-slate-400">Bookmarks</div>
+                      <div className="px-3 py-1.5 text-slate-400">Settings</div>
+                    </div>
+                  )}
 
                   {/* Quick URL Bookmarks */}
                   <div className="flex items-center gap-1.5 overflow-x-auto text-[10px] font-mono text-slate-400 pt-0.5">
                     <span className="text-slate-500 shrink-0">Test:</span>
                     <button
                       type="button"
-                      onClick={() => handleBrowserSubmit('https://en.wikipedia.org/wiki/Quantum_entanglement')}
+                      onClick={() => {
+                        setIsChromeMenuOpen(false);
+                        handleBrowserSubmit('https://en.wikipedia.org/wiki/Quantum_entanglement');
+                      }}
                       className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 rounded text-slate-300 whitespace-nowrap"
                     >
                       Wikipedia (Safe)
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleBrowserSubmit('https://pornhub.com/video/ph1234')}
+                      onClick={() => {
+                        setIsChromeMenuOpen(false);
+                        handleBrowserSubmit('https://pornhub.com/video/ph1234');
+                      }}
                       className="px-2 py-0.5 bg-red-950/60 hover:bg-red-900/60 border border-red-800/60 rounded text-red-300 whitespace-nowrap"
                     >
                       Adult Domain (Block)
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleBrowserSubmit('https://reddit.com/r/nsfw')}
+                      onClick={() => {
+                        setIsChromeMenuOpen(false);
+                        handleBrowserSubmit('https://reddit.com/r/nsfw');
+                      }}
                       className="px-2 py-0.5 bg-red-950/60 hover:bg-red-900/60 border border-red-800/60 rounded text-red-300 whitespace-nowrap"
                     >
                       NSFW Subpath (Block)

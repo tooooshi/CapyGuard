@@ -372,6 +372,129 @@ class DecisionEngineUnitTest {
                 outcome.trigger.name
             )
         }
+
+        val incognitoArray = root.getJSONArray("incognitoCases")
+        assertTrue("Parity fixture must contain incognitoCases", incognitoArray.length() >= 10)
+        for (i in 0 until incognitoArray.length()) {
+            val incCase = incognitoArray.getJSONObject(i)
+            val caseId = incCase.getString("id")
+            val fn = incCase.getString("fn")
+            val input = incCase.getJSONObject("input")
+            val expected = incCase.getBoolean("expected")
+
+            val actual = when (fn) {
+                "isActiveIncognitoNode" -> DecisionEngine.isActiveIncognitoNode(
+                    nodeText = input.getString("nodeText"),
+                    nodeDesc = input.getString("nodeDesc"),
+                    viewId = input.getString("viewId"),
+                    isSelected = input.getBoolean("isSelected"),
+                    inWebView = input.getBoolean("inWebView")
+                )
+                "isIncognitoLaunchClick" -> DecisionEngine.isIncognitoLaunchClick(
+                    nodeText = input.getString("nodeText"),
+                    nodeDesc = input.getString("nodeDesc"),
+                    viewId = input.getString("viewId"),
+                    inWebView = input.getBoolean("inWebView")
+                )
+                "isBrowserOverflowMenu" -> DecisionEngine.isBrowserOverflowMenu(
+                    windowText = input.getString("windowText")
+                )
+                "isBrowserPasswordOrPaymentScreen" -> DecisionEngine.isBrowserPasswordOrPaymentScreen(
+                    windowText = input.getString("windowText")
+                )
+                else -> error("Unknown incognito parity fn: $fn")
+            }
+
+            assertEquals("Incognito parity case '$caseId' mismatch", expected, actual)
+        }
+    }
+
+    @Test
+    fun testIncognito_webViewIsolationAndBrowserChromeRules() {
+        // WebView isolation: webpage text or links inside WebView must NEVER trigger incognito detection
+        assertFalse(
+            "Webpage inside WebView mentioning 'You've gone Incognito' must NOT trigger",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "You've gone Incognito",
+                nodeDesc = "",
+                viewId = "",
+                isSelected = false,
+                inWebView = true
+            )
+        )
+        assertFalse(
+            "Webpage link inside WebView saying 'New incognito tab' must NOT trigger launch click",
+            DecisionEngine.isIncognitoLaunchClick(
+                nodeText = "New incognito tab",
+                nodeDesc = "",
+                viewId = "",
+                inWebView = true
+            )
+        )
+
+        // Selected non-Chrome private/inprivate/secret toggles
+        assertTrue(
+            "Selected Firefox private toggle must trigger",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "Private",
+                nodeDesc = "",
+                viewId = "org.mozilla.fenix:id/private_toggle",
+                isSelected = true,
+                inWebView = false
+            )
+        )
+        assertFalse(
+            "Unselected Firefox private toggle must NOT trigger",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "Private",
+                nodeDesc = "",
+                viewId = "org.mozilla.fenix:id/private_toggle",
+                isSelected = false,
+                inWebView = false
+            )
+        )
+
+        // Brave & Edge active indicators
+        assertTrue(
+            "Brave active private tab indicator must trigger",
+            DecisionEngine.isActiveIncognitoNode("You're in a Private tab", "", "")
+        )
+        assertTrue(
+            "Edge active InPrivate indicator must trigger",
+            DecisionEngine.isActiveIncognitoNode("You're browsing InPrivate", "", "")
+        )
+
+        // Expanded FLAG_SECURE exclusions
+        assertTrue(
+            "WebAuthn / passkey prompt must be excluded from FLAG_SECURE incognito block",
+            DecisionEngine.isBrowserPasswordOrPaymentScreen("Use your screen lock to verify it’s you for passkey")
+        )
+
+        // Regression cases: 0 incognito tabs and non-Chrome tab-switcher viewId isSelected gating
+        assertFalse(
+            "0 incognito tabs must NOT trigger Incognito Guard",
+            DecisionEngine.isActiveIncognitoNode("0 incognito tabs", "", "", isSelected = false, inWebView = false)
+        )
+        assertTrue(
+            "Selected Firefox private_tabs_button must trigger Incognito Guard",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "Private",
+                nodeDesc = "",
+                viewId = "org.mozilla.fenix:id/private_tabs_button",
+                isSelected = true,
+                inWebView = false
+            )
+        )
+        assertFalse(
+            "Unselected Firefox private_tab_switcher with 'Private mode' desc must NOT trigger Incognito Guard",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "",
+                nodeDesc = "Private mode",
+                viewId = "org.mozilla.fenix:id/private_tab_switcher",
+                isSelected = false,
+                inWebView = false
+            )
+        )
     }
 
     private fun generateDeterministicUnitVector(seedKey: String, dimensions: Int = 512): FloatArray {

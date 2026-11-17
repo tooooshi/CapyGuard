@@ -1,6 +1,6 @@
 export type InferenceZone = 'SAFE' | 'AMBIGUOUS' | 'HARD_BLOCK';
 
-export type DecisionTrigger = 'NONE' | 'FAST_PATH_TEXT' | 'TFLITE_HARD_BLOCK' | 'VECTOR_MEMORY_MATCH';
+export type DecisionTrigger = 'NONE' | 'FAST_PATH_TEXT' | 'TFLITE_HARD_BLOCK' | 'VECTOR_MEMORY_MATCH' | 'INCOGNITO_GUARD';
 
 export interface ClassificationProbabilities {
   neutral: number;

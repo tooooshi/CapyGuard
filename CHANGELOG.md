@@ -5,6 +5,16 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Minor (`0.X.0`)**: New features (`feat`)
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
+## [0.12.3] - 2026-11-17 (`versionCode = 28`)
+### Fixed
+- **Hybrid 5-Layer Incognito Detection & Parity Architecture (`SentinelAccessibilityService.kt`, `DecisionEngine.kt`, `BlockOverlayManager.kt`, `PolicyEnforcementManager.kt`, Web Simulator)**:
+  - **WebView vs. Browser Chrome Isolation**: Separated web-content subtrees (`WebView` / `GeckoView`) from native browser chrome using a two-queue BFS (`chromeQueue` before `webViewQueue`), `roots` deduplication, and `inWebView` gating so webpage text never triggers incognito rules.
+  - **Always-Private Browser Handling**: Added package-level handling for always-private browsers (`Focus`, `Klar`, `DuckDuckGo`, `Tor`) using `GLOBAL_ACTION_HOME` remediation instead of tab redirection.
+  - **Chrome-Scoped Rules & Exclusions**: Generalized non-Chrome selected tab-switcher detection (`private_*`, `inprivate_*`, `secret_*`), added Brave/Edge private-tab indicators, fixed `[1-9]\d*` tab-count matching, and expanded WebAuthn/passkey/biometric/autofill/DRM exclusions.
+  - **Race & `FLAG_SECURE` Fixes**: Added `com.android.systemui`/`android` event guards, `activeRootPkg == sourcePackage` validation, cooldown-respecting decoupled `FLAG_SECURE` probing, `@Volatile` state, and single-point remediation serialization in `executeInterception`.
+  - **Device Owner Policy**: Applied Chrome `IncognitoModeAvailability = 1` managed restriction when Device Owner is active.
+  - **Web Simulator & Cross-Platform Parity**: Mirrored `INCOGNITO_GUARD` logic in `simulatorEngine.ts`, added 15 `incognitoCases` to `fixtures/decision-parity.json`, and added Chrome 3-dot menu / Incognito tab UI + E2E coverage.
+
 ## [0.12.2] - 2026-11-16 (`versionCode = 27`)
 ### Fixed
 - **Permanent APK Signing Keystore for Obtainium Updates (`android/app/build.gradle.kts`, `capyguard.keystore`)**: Checked in a permanent 28-year RSA signing keystore (`capyguard.keystore`) and configured `signingConfigs.release` for both `debug` and `release` builds. This ensures GitHub Actions and local builds produce identical, reproducible certificate fingerprints across all releases, eliminating Obtainium's `"Signing certificate mismatch"` dialog and enabling seamless in-place APK updates without requiring an uninstall.

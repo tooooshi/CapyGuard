@@ -122,5 +122,202 @@
         "trigger": "VECTOR_MEMORY_MATCH"
       }
     }
+  ],
+  "incognitoCases": [
+    {
+      "id": "active_chrome_incognito_ntp",
+      "fn": "isActiveIncognitoNode",
+      "input": {
+        "nodeText": "You’ve gone Incognito",
+        "nodeDesc": "",
+        "viewId": "com.android.chrome:id/new_tab_incognito_title",
+        "isSelected": false,
+        "inWebView": false,
+        "windowText": ""
+      },
+      "expected": true
+    },
+    {
+      "id": "webview_article_mentioning_incognito_ignored",
+      "fn": "isActiveIncognitoNode",
+      "input": {
+        "nodeText": "You've gone Incognito",
+        "nodeDesc": "",
+        "viewId": "",
+        "isSelected": false,
+        "inWebView": true,
+        "windowText": ""
+      },
+      "expected": false
+    },
+    {
+      "id": "chrome_overflow_menu_item_not_active_incognito",
+      "fn": "isActiveIncognitoNode",
+      "input": {
+        "nodeText": "New incognito tab",
+        "nodeDesc": "",
+        "viewId": "com.android.chrome:id/new_incognito_tab_menu_id",
+        "isSelected": false,
+        "inWebView": false,
+        "windowText": ""
+      },
+      "expected": false
+    },
+    {
+      "id": "chrome_overflow_menu_launch_click_blocked",
+      "fn": "isIncognitoLaunchClick",
+      "input": {
+        "nodeText": "New incognito tab",
+        "nodeDesc": "",
+        "viewId": "com.android.chrome:id/new_incognito_tab_menu_id",
+        "isSelected": false,
+        "inWebView": false,
+        "windowText": ""
+      },
+      "expected": true
+    },
+    {
+      "id": "webview_link_new_incognito_tab_ignored",
+      "fn": "isIncognitoLaunchClick",
+      "input": {
+        "nodeText": "New incognito tab",
+        "nodeDesc": "",
+        "viewId": "",
+        "isSelected": false,
+        "inWebView": true,
+        "windowText": ""
+      },
+      "expected": false
+    },
+    {
+      "id": "chrome_overflow_menu_window_detected",
+      "fn": "isBrowserOverflowMenu",
+      "input": {
+        "nodeText": "",
+        "nodeDesc": "",
+        "viewId": "",
+        "isSelected": false,
+        "inWebView": false,
+        "windowText": "New tab New incognito tab History Downloads Bookmarks Recent tabs Settings"
+      },
+      "expected": true
+    },
+    {
+      "id": "chrome_incognito_ntp_not_overflow_menu",
+      "fn": "isBrowserOverflowMenu",
+      "input": {
+        "nodeText": "",
+        "nodeDesc": "",
+        "viewId": "",
+        "isSelected": false,
+        "inWebView": false,
+        "windowText": "You’ve gone Incognito. Now you can browse privately. However, downloads, bookmarks and reading list items will be saved. Chrome won’t save Your browsing history."
+      },
+      "expected": false
+    },
+    {
+      "id": "close_all_incognito_tabs_dismiss_ignored",
+      "fn": "isActiveIncognitoNode",
+      "input": {
+        "nodeText": "Close all Incognito tabs",
+        "nodeDesc": "",
+        "viewId": "",
+        "isSelected": false,
+        "inWebView": false,
+        "windowText": ""
+      },
+      "expected": false
+    },
+    {
+      "id": "selected_firefox_private_toggle_detected",
+      "fn": "isActiveIncognitoNode",
+      "input": {
+        "nodeText": "Private",
+        "nodeDesc": "",
+        "viewId": "org.mozilla.fenix:id/private_toggle",
+        "isSelected": true,
+        "inWebView": false,
+        "windowText": ""
+      },
+      "expected": true
+    },
+    {
+      "id": "brave_private_tab_indicator_detected",
+      "fn": "isActiveIncognitoNode",
+      "input": {
+        "nodeText": "You're in a Private tab",
+        "nodeDesc": "",
+        "viewId": "",
+        "isSelected": false,
+        "inWebView": false,
+        "windowText": ""
+      },
+      "expected": true
+    },
+    {
+      "id": "edge_inprivate_indicator_detected",
+      "fn": "isActiveIncognitoNode",
+      "input": {
+        "nodeText": "You're browsing InPrivate",
+        "nodeDesc": "",
+        "viewId": "",
+        "isSelected": false,
+        "inWebView": false,
+        "windowText": ""
+      },
+      "expected": true
+    },
+    {
+      "id": "webauthn_passkey_flag_secure_excluded",
+      "fn": "isBrowserPasswordOrPaymentScreen",
+      "input": {
+        "nodeText": "",
+        "nodeDesc": "",
+        "viewId": "",
+        "isSelected": false,
+        "inWebView": false,
+        "windowText": "Use your screen lock to verify it's you for passkey sign-in"
+      },
+      "expected": true
+    },
+    {
+      "id": "zero_incognito_tabs_ignored",
+      "fn": "isActiveIncognitoNode",
+      "input": {
+        "nodeText": "0 incognito tabs",
+        "nodeDesc": "",
+        "viewId": "",
+        "isSelected": false,
+        "inWebView": false,
+        "windowText": ""
+      },
+      "expected": false
+    },
+    {
+      "id": "selected_firefox_private_tabs_button_detected",
+      "fn": "isActiveIncognitoNode",
+      "input": {
+        "nodeText": "Private",
+        "nodeDesc": "",
+        "viewId": "org.mozilla.fenix:id/private_tabs_button",
+        "isSelected": true,
+        "inWebView": false,
+        "windowText": ""
+      },
+      "expected": true
+    },
+    {
+      "id": "unselected_firefox_private_tab_switcher_ignored",
+      "fn": "isActiveIncognitoNode",
+      "input": {
+        "nodeText": "",
+        "nodeDesc": "Private mode",
+        "viewId": "org.mozilla.fenix:id/private_tab_switcher",
+        "isSelected": false,
+        "inWebView": false,
+        "windowText": ""
+      },
+      "expected": false
+    }
   ]
 }

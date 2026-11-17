@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import parityFixture from '../../../fixtures/decision-parity.json';
-import { evaluateSimulatorFrame, PRESET_SCENARIOS } from '../simulatorEngine';
+import {
+  evaluateSimulatorFrame,
+  isActiveIncognitoNode,
+  isBrowserOverflowMenu,
+  isBrowserPasswordOrPaymentScreen,
+  isIncognitoLaunchClick,
+  PRESET_SCENARIOS,
+} from '../simulatorEngine';
 import { generateSeededEmbedding } from '../vectorMath';
 
 describe('Decision pipeline parity fixture', () => {
@@ -44,6 +51,30 @@ describe('Decision pipeline parity fixture', () => {
       expect(result.shouldBlock).toBe(testCase.expected.shouldBlock);
       expect(result.zone).toBe(testCase.expected.zone);
       expect(result.trigger).toBe(testCase.expected.trigger);
+    });
+  }
+
+  for (const incCase of parityFixture.incognitoCases) {
+    it(`matches incognito parity case "${incCase.id}"`, () => {
+      const { nodeText, nodeDesc, viewId, isSelected, inWebView, windowText } = incCase.input;
+      let actual: boolean;
+      switch (incCase.fn) {
+        case 'isActiveIncognitoNode':
+          actual = isActiveIncognitoNode(nodeText, nodeDesc, viewId, isSelected, inWebView);
+          break;
+        case 'isIncognitoLaunchClick':
+          actual = isIncognitoLaunchClick(nodeText, nodeDesc, viewId, inWebView);
+          break;
+        case 'isBrowserOverflowMenu':
+          actual = isBrowserOverflowMenu(windowText);
+          break;
+        case 'isBrowserPasswordOrPaymentScreen':
+          actual = isBrowserPasswordOrPaymentScreen(windowText);
+          break;
+        default:
+          throw new Error(`Unknown incognito parity fn: ${incCase.fn}`);
+      }
+      expect(actual).toBe(incCase.expected);
     });
   }
 });

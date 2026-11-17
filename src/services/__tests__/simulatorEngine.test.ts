@@ -8,6 +8,10 @@ import {
 import {
   PRESET_SCENARIOS,
   evaluateSimulatorFrame,
+  isActiveIncognitoNode,
+  isBrowserOverflowMenu,
+  isBrowserPasswordOrPaymentScreen,
+  isIncognitoLaunchClick,
 } from '../simulatorEngine';
 
 describe('vectorMath', () => {
@@ -101,5 +105,41 @@ describe('simulatorEngine', () => {
     );
     expect(result.shouldBlock).toBe(false);
     expect(result.trigger).toBe('NONE');
+  });
+
+  it('blocks active incognito tab via INCOGNITO_GUARD while ignoring 3-dot overflow menu and WebView text', () => {
+    const wiki = getScenarioById('wiki_science');
+
+    const activeIncognito = evaluateSimulatorFrame(wiki, "You've gone Incognito", INITIAL_VECTOR_STORE);
+    expect(activeIncognito.shouldBlock).toBe(true);
+    expect(activeIncognito.trigger).toBe('INCOGNITO_GUARD');
+
+    const overflowMenu = evaluateSimulatorFrame(
+      wiki,
+      'New tab New incognito tab History Downloads Bookmarks Recent tabs Settings',
+      INITIAL_VECTOR_STORE
+    );
+    expect(overflowMenu.shouldBlock).toBe(false);
+    expect(overflowMenu.trigger).toBe('NONE');
+
+    const webViewArticle = evaluateSimulatorFrame(
+      { ...wiki, inWebView: true },
+      "You've gone Incognito",
+      INITIAL_VECTOR_STORE
+    );
+    expect(webViewArticle.shouldBlock).toBe(false);
+    expect(webViewArticle.trigger).toBe('NONE');
+
+    expect(isActiveIncognitoNode("You're in a Private tab", '', '', false, false)).toBe(true);
+    expect(isActiveIncognitoNode("You're browsing InPrivate", '', '', false, false)).toBe(true);
+    expect(isActiveIncognitoNode('Close all Incognito tabs', '', '', false, false)).toBe(false);
+    expect(isIncognitoLaunchClick('New incognito tab', '', 'com.android.chrome:id/new_incognito_tab_menu_id', false)).toBe(true);
+    expect(isIncognitoLaunchClick('New incognito tab', '', '', true)).toBe(false);
+    expect(isBrowserOverflowMenu('New tab New incognito tab History Downloads Bookmarks')).toBe(true);
+    expect(isBrowserPasswordOrPaymentScreen("Use your screen lock to verify it's you for passkey")).toBe(true);
+
+    expect(isActiveIncognitoNode('0 incognito tabs', '', '', false, false)).toBe(false);
+    expect(isActiveIncognitoNode('Private', '', 'org.mozilla.fenix:id/private_tabs_button', true, false)).toBe(true);
+    expect(isActiveIncognitoNode('', 'Private mode', 'org.mozilla.fenix:id/private_tab_switcher', false, false)).toBe(false);
   });
 });

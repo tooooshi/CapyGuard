@@ -111,6 +111,17 @@ class BlockOverlayManager(
             "mobi.mgeek.TunnyBrowser" // Dolphin Browser
         )
 
+        val ALWAYS_PRIVATE_BROWSERS = setOf(
+            "org.mozilla.focus",
+            "org.mozilla.klar",
+            "com.duckduckgo.mobile.android",
+            "org.torproject.torbrowser"
+        )
+
+        fun isAlwaysPrivateBrowser(pkg: String): Boolean {
+            return pkg in ALWAYS_PRIVATE_BROWSERS
+        }
+
         private val dynamicBrowserPackages: MutableSet<String> = ConcurrentHashMap.newKeySet<String>()
 
         fun isBrowserPackage(pkg: String): Boolean {
@@ -275,6 +286,10 @@ class BlockOverlayManager(
      * immediately without getting stuck in an infinite block loop.
      */
     fun redirectBrowserTabToSafePage(sourcePackage: String) {
+        if (isAlwaysPrivateBrowser(sourcePackage)) {
+            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            return
+        }
         try {
             val safeUri = Uri.parse(SAFE_REDIRECT_URL)
             val intent = Intent(Intent.ACTION_VIEW, safeUri).apply {

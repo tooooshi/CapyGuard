@@ -4,6 +4,7 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
+import android.os.Bundle
 import android.os.UserManager
 import android.util.Log
 
@@ -22,6 +23,17 @@ class PolicyEnforcementManager(private val context: Context) {
 
     companion object {
         private const val TAG = "PolicyEnforcement"
+        private const val CHROME_INCOGNITO_MODE_AVAILABILITY_KEY = "IncognitoModeAvailability"
+        private const val INCOGNITO_DISABLED = 1
+
+        private val CHROMIUM_MANAGED_PACKAGES = listOf(
+            "com.android.chrome",
+            "com.chrome.beta",
+            "com.chrome.dev",
+            "com.chrome.canary",
+            "com.brave.browser",
+            "com.microsoft.emmx"
+        )
     }
 
     /**
@@ -82,6 +94,18 @@ class PolicyEnforcementManager(private val context: Context) {
                 dpm.setPackagesSuspended(adminComponent, arrayOf(context.packageName), false)
             }
 
+            // 8. Disable Incognito / InPrivate mode deterministically in Chrome/Chromium browsers
+            val chromeRestrictions = Bundle().apply {
+                putInt(CHROME_INCOGNITO_MODE_AVAILABILITY_KEY, INCOGNITO_DISABLED)
+            }
+            for (browserPkg in CHROMIUM_MANAGED_PACKAGES) {
+                try {
+                    dpm.setApplicationRestrictions(adminComponent, browserPkg, chromeRestrictions)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Unable to set managed incognito restriction for $browserPkg", e)
+                }
+            }
+
             Log.i(TAG, "Strict anti-tamper policy applied successfully.")
             PolicyApplicationResult(isSuccess = true)
         } catch (e: SecurityException) {
@@ -128,6 +152,13 @@ class PolicyEnforcementManager(private val context: Context) {
             dpm.clearUserRestriction(adminComponent, UserManager.DISALLOW_ADD_USER)
             dpm.clearUserRestriction(adminComponent, UserManager.DISALLOW_CONFIG_VPN)
             dpm.setPermittedAccessibilityServices(adminComponent, null) // Unlock accessibility
+            for (browserPkg in CHROMIUM_MANAGED_PACKAGES) {
+                try {
+                    dpm.setApplicationRestrictions(adminComponent, browserPkg, Bundle())
+                } catch (e: Exception) {
+                    Log.w(TAG, "Unable to clear managed restriction for $browserPkg", e)
+                }
+            }
             Log.i(TAG, "Policies relaxed successfully with partner authorization.")
             PolicyApplicationResult(isSuccess = true)
         } catch (e: Exception) {

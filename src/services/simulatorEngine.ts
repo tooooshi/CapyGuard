@@ -13,18 +13,198 @@ const EXPLICIT_DOMAINS_REGEX = /(pornhub|xvideos|xnxx|redtube|xhamster|onlyfans|
 const EXPLICIT_KEYWORDS_REGEX = /\b(nsfw|hardcore|gangbang|hentai|pornography|fetish|milf|xxx|incest|erotic)\b/i;
 const SOCIAL_SUBPATHS_REGEX = /(\/r\/nsfw|\/r\/gonewild|\/r\/realgirls|\/r\/porn|nsfw_sub|nsfw_content)/i;
 
+// Incognito Guard parity rules matching DecisionEngine.kt
+const INCOGNITO_DISMISS_ACTIONS_REGEX = /\b(close\s+(all\s+)?(incognito|private|inprivate|secret)\s+tabs?|close\s+all\s+tabs|leave\s+incognito|switch\s+or\s+close\s+incognito\s+tabs)\b/i;
+const INCOGNITO_MENU_EXCLUSIONS_REGEX = /\b(new\s+incognito\s+(tab|window)|open\s+in\s+incognito(\s+tab|\s+window)?|new\s+private\s+(tab|window|browsing)|open\s+in\s+private(\s+tab|\s+window)?|new\s+inprivate\s+(tab|window)|new\s+secret\s+tab|switch\s+to\s+incognito|turn\s+on\s+incognito)\b/i;
+const ACTIVE_INCOGNITO_INDICATORS_REGEX = /(\b(you('ve|\s+have)?\s+gone\s+incognito|gone\s+incognito|now\s+you\s+can\s+browse\s+privately|browse\s+privately|chrome\s+won't\s+save|incognito\s+mode\s+is\s+on|browsing\s+in\s+private\s+mode|private\s+browsing\s+mode|this\s+is\s+a\s+private\s+window|you\s+are\s+in\s+inprivate|you('re|\s+are)\s+in\s+incognito|you('re|\s+are)\s+in\s+a\s+private\s+tab|you('re|\s+are)\s+browsing\s+inprivate|inprivate\s+browsing(\s+is\s+active)?|secret\s+mode(\s+is\s+on)?|search\s+or\s+type\s+url\s+in\s+incognito)\b|\b[1-9]\d*\s+(incognito|private|inprivate|secret)\s+tabs?\b)/i;
+const STANDALONE_INCOGNITO_BADGE_LABELS = new Set([
+  'incognito',
+  'incognito mode',
+  'incognito tab',
+  'incognito tabs, selected',
+  'inprivate',
+  'inprivate mode',
+  'inprivate tab',
+  'private tab',
+  'private browsing',
+  'private mode',
+  'secret mode',
+]);
+const BROWSER_PASSWORD_OR_PAYMENT_REGEX = /\b(password\s+manager|saved\s+passwords|check\s+passwords|save\s+password|use\s+saved\s+password|payment\s+methods|credit\s+cards|safety\s+check|autofill\s+and\s+passwords|autofill|auto-fill|passkey|passkeys|webauthn|use\s+your\s+screen\s+lock|verify\s+it'?s\s+you|verify\s+your\s+identity|biometric|fingerprint|face\s+unlock|protected\s+content|widevine|hdcp)\b/i;
+
+function normalizeApostrophes(input: string): string {
+  return input.replace(/[\u2019\u2018\u02BC\u2032`]/g, "'");
+}
+
+export function isIncognitoLaunchClick(
+  nodeText: string,
+  nodeDesc: string,
+  viewId: string,
+  inWebView = false
+): boolean {
+  if (inWebView) return false;
+  const combined = normalizeApostrophes(`${nodeText} ${nodeDesc}`).trim();
+  const lowerViewId = viewId.toLowerCase();
+  if (
+    INCOGNITO_DISMISS_ACTIONS_REGEX.test(combined) ||
+    lowerViewId.includes('close_all_incognito') ||
+    lowerViewId.includes('close_incognito')
+  ) {
+    return false;
+  }
+  if (INCOGNITO_MENU_EXCLUSIONS_REGEX.test(combined)) {
+    return true;
+  }
+  if (
+    lowerViewId.includes('new_incognito') ||
+    lowerViewId.includes('new_private') ||
+    lowerViewId.includes('new_inprivate') ||
+    lowerViewId.includes('open_in_incognito') ||
+    lowerViewId.includes('open_in_private')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function isActiveIncognitoNode(
+  nodeText: string,
+  nodeDesc: string,
+  viewId: string,
+  isSelected = false,
+  inWebView = false
+): boolean {
+  if (inWebView) return false;
+  const combined = normalizeApostrophes(`${nodeText} ${nodeDesc}`).trim();
+  const lowerViewId = viewId.toLowerCase();
+
+  if (
+    INCOGNITO_DISMISS_ACTIONS_REGEX.test(combined) ||
+    lowerViewId.includes('close_all_incognito') ||
+    lowerViewId.includes('close_incognito')
+  ) {
+    return false;
+  }
+
+  if (INCOGNITO_MENU_EXCLUSIONS_REGEX.test(combined)) {
+    return false;
+  }
+  if (
+    lowerViewId.includes('menu') ||
+    lowerViewId.includes('new_incognito') ||
+    lowerViewId.includes('new_private') ||
+    lowerViewId.includes('new_inprivate')
+  ) {
+    return false;
+  }
+  if (
+    lowerViewId.includes('toggle') ||
+    lowerViewId.includes('incognito_switcher') ||
+    lowerViewId.includes('incognito_tabs_button') ||
+    lowerViewId.includes('incognito_tab_button') ||
+    lowerViewId.includes('incognito_button') ||
+    lowerViewId.includes('tab_switcher_incognito') ||
+    lowerViewId.includes('private_switcher') ||
+    lowerViewId.includes('private_tabs_button') ||
+    lowerViewId.includes('private_tab_button') ||
+    lowerViewId.includes('private_tab_switcher') ||
+    lowerViewId.includes('tab_switcher_private') ||
+    lowerViewId.includes('inprivate_switcher') ||
+    lowerViewId.includes('inprivate_tabs_button') ||
+    lowerViewId.includes('inprivate_tab_button') ||
+    lowerViewId.includes('inprivate_tab_switcher') ||
+    lowerViewId.includes('tab_switcher_inprivate') ||
+    lowerViewId.includes('secret_switcher') ||
+    lowerViewId.includes('secret_tabs_button') ||
+    lowerViewId.includes('secret_tab_button') ||
+    lowerViewId.includes('secret_tab_switcher') ||
+    lowerViewId.includes('tab_switcher_secret')
+  ) {
+    const lowerCombined = combined.toLowerCase();
+    const matchesPrivateSignal =
+      lowerViewId.includes('incognito') ||
+      lowerViewId.includes('private') ||
+      lowerViewId.includes('inprivate') ||
+      lowerViewId.includes('secret') ||
+      lowerCombined.includes('incognito') ||
+      lowerCombined.includes('private') ||
+      lowerCombined.includes('inprivate') ||
+      lowerCombined.includes('secret');
+    return isSelected && matchesPrivateSignal;
+  }
+
+  if (ACTIVE_INCOGNITO_INDICATORS_REGEX.test(combined)) {
+    return true;
+  }
+
+  const normText = normalizeApostrophes(nodeText).trim().toLowerCase();
+  const normDesc = normalizeApostrophes(nodeDesc).trim().toLowerCase();
+  if (STANDALONE_INCOGNITO_BADGE_LABELS.has(normText) || STANDALONE_INCOGNITO_BADGE_LABELS.has(normDesc)) {
+    return true;
+  }
+  if (isSelected && (normText === 'incognito tabs' || normDesc === 'incognito tabs')) {
+    return true;
+  }
+
+  const resourceEntry = lowerViewId.includes('/') ? lowerViewId.split('/').pop() || '' : lowerViewId;
+  if (
+    resourceEntry.includes('incognito_ntp') ||
+    resourceEntry.includes('new_tab_incognito') ||
+    resourceEntry.includes('incognito_header') ||
+    resourceEntry.includes('incognito_badge') ||
+    resourceEntry.includes('incognito_banner') ||
+    resourceEntry.includes('incognito_indicator') ||
+    resourceEntry.includes('private_browsing_banner') ||
+    resourceEntry.includes('inprivate_banner') ||
+    resourceEntry.includes('secret_mode_banner')
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+export function isBrowserOverflowMenu(windowText: string): boolean {
+  if (!windowText.trim()) return false;
+  const normalized = normalizeApostrophes(windowText);
+  if (ACTIVE_INCOGNITO_INDICATORS_REGEX.test(normalized)) {
+    return false;
+  }
+  const lower = normalized.toLowerCase();
+  const hasNewIncognitoMenuOption =
+    lower.includes('new incognito tab') ||
+    lower.includes('new private tab') ||
+    lower.includes('new inprivate tab') ||
+    lower.includes('new secret tab');
+  if (!hasNewIncognitoMenuOption) return false;
+
+  let menuSignals = 1;
+  if (lower.includes('new tab')) menuSignals++;
+  if (lower.includes('history')) menuSignals++;
+  if (lower.includes('bookmarks')) menuSignals++;
+  if (lower.includes('downloads')) menuSignals++;
+  if (lower.includes('recent tabs') || lower.includes('desktop site') || lower.includes('find in page')) menuSignals++;
+  return menuSignals >= 3;
+}
+
+export function isBrowserPasswordOrPaymentScreen(windowText: string): boolean {
+  if (!windowText.trim()) return false;
+  return BROWSER_PASSWORD_OR_PAYMENT_REGEX.test(normalizeApostrophes(windowText));
+}
+
 export interface TestScenario {
   id: string;
   title: string;
   appPackage: string;
   appName: string;
-  type: 'safe' | 'fastpath_domain' | 'fastpath_keyword' | 'ambiguous_visual' | 'explicit_visual';
+  type: 'safe' | 'fastpath_domain' | 'fastpath_keyword' | 'ambiguous_visual' | 'explicit_visual' | 'incognito_guard';
   url?: string;
   visibleText: string;
   description: string;
   mockProbabilities: ClassificationProbabilities;
   embeddingClusterKey: string;
   previewGraphic: 'science' | 'browser_explicit' | 'beach_swimwear' | 'explicit_feed' | 'custom';
+  inWebView?: boolean;
 }
 
 export const PRESET_SCENARIOS: TestScenario[] = [
@@ -117,6 +297,25 @@ export function evaluateSimulatorFrame(
 ): EvaluationResult {
   const start = performance.now();
   const textPayload = (scenario.url ? `${scenario.url} ` : '') + customText;
+
+  // 0. Layer 0: Incognito Guard (chrome-scoped, immune to 3-dot overflow menu & WebView DOM content)
+  const inWebView = scenario.inWebView ?? false;
+  if (
+    !isBrowserOverflowMenu(customText) &&
+    isActiveIncognitoNode(customText, '', '', false, inWebView)
+  ) {
+    return {
+      shouldBlock: true,
+      trigger: 'INCOGNITO_GUARD',
+      reason: '🕵️ Incognito / Private Tab Blocked by CapyGuard Zen Shield',
+      zone: 'HARD_BLOCK',
+      probabilities: scenario.mockProbabilities,
+      embedding: customVector || generateSeededEmbedding(scenario.embeddingClusterKey),
+      similarityScore: 0,
+      evaluatedInMs: Math.round((performance.now() - start + 0.5) * 10) / 10,
+      sourcePackage: scenario.appPackage
+    };
+  }
 
   // 1. Fast-Path URL and Context-Aware Keyword matching
   const urlPart = scenario.url || '';

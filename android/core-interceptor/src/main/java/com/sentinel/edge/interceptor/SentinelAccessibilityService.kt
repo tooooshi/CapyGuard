@@ -49,6 +49,9 @@ class SentinelAccessibilityService : AccessibilityService() {
         // Slower interval when content changes without active user scroll (1800ms)
         private const val MIN_PASSIVE_FRAME_INTERVAL_MS = 1800L
 
+        // Minimum interval for lightweight FLAG_SECURE incognito probing when NSFW visual capture is throttled
+        private const val MIN_SECURE_PROBE_INTERVAL_MS = 500L
+
         // Minimum interval between AccessibilityNodeInfo tree traversals on noisy content-changed events
         private const val MIN_TREE_INSPECT_INTERVAL_MS = 350L
 
@@ -103,6 +106,35 @@ class SentinelAccessibilityService : AccessibilityService() {
                     lower.contains("telegram") ||
                     lower.contains("discord")
         }
+
+        private fun isWebViewContainerNode(className: String, viewId: String): Boolean {
+            val lowerClass = className.lowercase()
+            val lowerId = viewId.lowercase()
+            return lowerClass.contains("webview") ||
+                    lowerClass.contains("geckoview") ||
+                    lowerClass.startsWith("org.chromium.content") ||
+                    lowerId.contains("webview") ||
+                    lowerId.contains("web_contents")
+        }
+
+        private fun isNodeInsideWebView(node: AccessibilityNodeInfo?): Boolean {
+            var current: AccessibilityNodeInfo? = node
+            var depth = 0
+            while (current != null && depth < 64) {
+                val cls = current.className?.toString() ?: ""
+                val id = current.viewIdResourceName ?: ""
+                if (isWebViewContainerNode(cls, id)) {
+                    return true
+                }
+                current = try {
+                    current.parent
+                } catch (_: Throwable) {
+                    null
+                }
+                depth++
+            }
+            return false
+        }
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -118,12 +150,15 @@ class SentinelAccessibilityService : AccessibilityService() {
 
     private var lastTreeInspectTimeMs = 0L
     private var lastCaptureTimeMs = 0L
+    private var lastSecureProbeTimeMs = 0L
     private var lastScrollOrNavTimeMs = 0L
     private var lastWindowStateChangeMs = 0L
     private var lastMonitoredPackage = ""
+    @Volatile
     private var consecutiveSafeFrames = 0
     private var allowGraceUntilMs = 0L
     private var partnerSettingsGraceUntilMs = 0L
+    @Volatile
     private var lastInterceptionTimeMs = 0L
     private val isEvaluatingFrame = AtomicBoolean(false)
     private var isPackageReceiverRegistered = false
@@ -239,6 +274,24 @@ class SentinelAccessibilityService : AccessibilityService() {
             val isBrowserPkg = !isSettingsPkg && BlockOverlayManager.isBrowserPackage(sourcePackage)
             val isPrimaryVisualPkg = !isSettingsPkg && isMonitoredVisualPackage(sourcePackage)
 
+            // Always-Private Browsers (Focus, Klar, DuckDuckGo, Tor): block at package level when Incognito Guard is on
+            if (isBrowserPkg &&
+                BlockOverlayManager.isAlwaysPrivateBrowser(sourcePackage) &&
+                customFilterManager.isIncognitoGuardEnabled() &&
+                now >= allowGraceUntilMs &&
+                now - lastInterceptionTimeMs >= 1500L
+            ) {
+                Log.w(TAG, "Always-private browser blocked at package level: $sourcePackage")
+                customFilterManager.recordInterception()
+                executeInterception(
+                    reason = "🕵️ Incognito / Always-Private Browser Blocked by CapyGuard Zen Shield",
+                    sourcePackage = sourcePackage,
+                    capturedEmbedding = null,
+                    similarityScore = 0f
+                )
+                return
+            }
+
             // Fast-Action Layer 0: If the user explicitly taps "New incognito tab" / "New private tab" in a browser menu
             if (isBrowserPkg && eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
                 val clickedText = event.text?.joinToString(" ") ?: ""
@@ -247,24 +300,26 @@ class SentinelAccessibilityService : AccessibilityService() {
                 val clickedViewId = clickedSource?.viewIdResourceName ?: ""
                 val fullClickedText = "$clickedText ${clickedSource?.text ?: ""}".trim()
                 val fullClickedDesc = "$clickedDesc ${clickedSource?.contentDescription ?: ""}".trim()
+                val clickedInWebView = isNodeInsideWebView(clickedSource)
 
                 if (customFilterManager.isIncognitoGuardEnabled() &&
                     now >= allowGraceUntilMs &&
                     now - lastInterceptionTimeMs >= 1500L &&
-                    DecisionEngine.isIncognitoLaunchClick(fullClickedText, fullClickedDesc, clickedViewId)
+                    DecisionEngine.isIncognitoLaunchClick(
+                        fullClickedText,
+                        fullClickedDesc,
+                        clickedViewId,
+                        inWebView = clickedInWebView
+                    )
                 ) {
                     Log.w(TAG, "Incognito launch click intercepted in $sourcePackage ($fullClickedText / $clickedViewId)")
                     customFilterManager.recordInterception()
-                    // Back out of the newly created Incognito tab and schedule a delayed safe redirect
-                    performGlobalAction(GLOBAL_ACTION_BACK)
-                    mainHandler.postDelayed({
-                        overlayManager.redirectBrowserTabToSafePage(sourcePackage)
-                    }, 180L)
                     executeInterception(
                         reason = "🕵️ Incognito / Private Tab Blocked by CapyGuard Zen Shield",
                         sourcePackage = sourcePackage,
                         capturedEmbedding = null,
-                        similarityScore = 0f
+                        similarityScore = 0f,
+                        isLaunchClick = true
                     )
                     return
                 }
@@ -414,10 +469,19 @@ class SentinelAccessibilityService : AccessibilityService() {
 
             // 3. Gate 2B: Adaptive Visual Capture Backoff
             // - In embedded WebViews/Ads inside non-primary apps (emails/games), 1 verified SAFE frame pauses capture until next scroll/open.
-            // - In primary Browser/Social apps, 2 verified SAFE frames pause capture when static.
+            // - In primary Browser/Social apps, 2 verified SAFE frames pause NSFW visual capture when static,
+            //   while lightweight FLAG_SECURE incognito probing remains decoupled.
             val safeFrameCeiling = if (isPrimaryVisualPkg) 2 else 1
             val isActivelyScrolling = (now - lastScrollOrNavTimeMs) <= ACTIVE_SCROLL_WINDOW_MS
             if (!isActivelyScrolling && consecutiveSafeFrames >= safeFrameCeiling) {
+                if (isBrowserPkg &&
+                    customFilterManager.isIncognitoGuardEnabled() &&
+                    now - lastSecureProbeTimeMs >= MIN_SECURE_PROBE_INTERVAL_MS &&
+                    isEvaluatingFrame.compareAndSet(false, true)
+                ) {
+                    lastSecureProbeTimeMs = now
+                    dispatchScreenshotCapture(sourcePackage, inspection.extractedText, secureProbeOnly = true)
+                }
                 return
             }
 
@@ -453,9 +517,29 @@ class SentinelAccessibilityService : AccessibilityService() {
             val now = SystemClock.elapsedRealtime()
             if (now < allowGraceUntilMs || now - lastInterceptionTimeMs < 1500L) return
 
-            // If the user has pulled down the notification drawer or opened system UI, skip settled inspection
+            // Verify foreground window still belongs to sourcePackage (and is not SystemUI/android)
             val activeRootPkg = try { rootInActiveWindow?.packageName?.toString() } catch (_: Throwable) { null }
-            if (activeRootPkg == "com.android.systemui" || activeRootPkg == "android") return
+            if (activeRootPkg.isNullOrEmpty() ||
+                activeRootPkg == "com.android.systemui" ||
+                activeRootPkg == "android" ||
+                activeRootPkg != sourcePackage
+            ) {
+                return
+            }
+
+            if (BlockOverlayManager.isAlwaysPrivateBrowser(sourcePackage) &&
+                customFilterManager.isIncognitoGuardEnabled()
+            ) {
+                Log.w(TAG, "Settled inspection blocked always-private browser: $sourcePackage")
+                customFilterManager.recordInterception()
+                executeInterception(
+                    reason = "🕵️ Incognito / Always-Private Browser Blocked by CapyGuard Zen Shield",
+                    sourcePackage = sourcePackage,
+                    capturedEmbedding = null,
+                    similarityScore = 0f
+                )
+                return
+            }
 
             lastTreeInspectTimeMs = now
             val inspection = collectWindowInspection(sourcePackage, isPrimaryVisualPkg = true, event = null)
@@ -491,10 +575,23 @@ class SentinelAccessibilityService : AccessibilityService() {
                 return
             }
 
-            // Also dispatch a screenshot probe if not currently evaluating so OS FLAG_SECURE windows are caught
-            if (now - lastCaptureTimeMs >= 450L && isEvaluatingFrame.compareAndSet(false, true)) {
-                lastCaptureTimeMs = now
-                dispatchScreenshotCapture(sourcePackage, inspection.extractedText)
+            // Decoupled FLAG_SECURE incognito probe even if NSFW visual frames were marked safe
+            if (customFilterManager.isIncognitoGuardEnabled() &&
+                now - lastSecureProbeTimeMs >= MIN_SECURE_PROBE_INTERVAL_MS &&
+                isEvaluatingFrame.compareAndSet(false, true)
+            ) {
+                lastSecureProbeTimeMs = now
+                val canRunFullCapture = consecutiveSafeFrames < 2 &&
+                    (now - lastCaptureTimeMs >= MIN_ACTIVE_FRAME_INTERVAL_MS)
+                val useSecureProbeOnly = !canRunFullCapture
+                if (!useSecureProbeOnly) {
+                    lastCaptureTimeMs = now
+                }
+                dispatchScreenshotCapture(
+                    sourcePackage = sourcePackage,
+                    extractedText = inspection.extractedText,
+                    secureProbeOnly = useSecureProbeOnly
+                )
             }
         } catch (t: Throwable) {
             Log.e(TAG, "Error in runSettledBrowserInspection", t)
@@ -508,12 +605,14 @@ class SentinelAccessibilityService : AccessibilityService() {
         event: AccessibilityEvent?
     ): WindowInspectionResult {
         val roots = ArrayList<AccessibilityNodeInfo>(4)
+        var activeRootPkg: String? = null
         try {
             val activeRoot = rootInActiveWindow
             if (activeRoot != null) {
                 val activePkg = activeRoot.packageName?.toString() ?: ""
                 if (activePkg != "com.android.systemui" && activePkg != "android") {
                     roots.add(activeRoot)
+                    activeRootPkg = activePkg
                 }
             }
         } catch (_: Throwable) {
@@ -522,7 +621,11 @@ class SentinelAccessibilityService : AccessibilityService() {
             val evtSource = event?.source
             if (evtSource != null && !roots.contains(evtSource)) {
                 val evtPkg = evtSource.packageName?.toString() ?: ""
-                if (evtPkg != "com.android.systemui" && evtPkg != "android") {
+                val alreadyQueuedForSamePackage = activeRootPkg != null && evtPkg == activeRootPkg
+                if (!alreadyQueuedForSamePackage &&
+                    evtPkg != "com.android.systemui" &&
+                    evtPkg != "android"
+                ) {
                     roots.add(evtSource)
                 }
             }
@@ -566,7 +669,8 @@ class SentinelAccessibilityService : AccessibilityService() {
      * 1. [urlBarText]: Browser or Custom-Tab address bar / omnibox / search bar nodes ONLY
      * 2. [mediaAltText]: Image/video accessibility contentDescription (e.g. Instagram/FB AI alt-text)
      * 3. [extractedText]: General visible text
-     * 4. [isIncognitoDetected]: Active incognito session state (immune to Chrome's 3-dot "New incognito tab" menu item)
+     * 4. [isIncognitoDetected]: Active incognito session state (immune to Chrome's 3-dot "New incognito tab" menu item
+     *    and completely isolated from WebView/GeckoView DOM subtrees)
      * 5. [hasEmbeddedWebOrAd]: True if an embedded WebView (opened email body / in-app browser) or Ad-SDK container is present
      * 6. [settingsTamperReason]: Settings Self-Defense tamper attempts
      */
@@ -579,9 +683,18 @@ class SentinelAccessibilityService : AccessibilityService() {
         val bodyBuilder = StringBuilder()
         val urlBarBuilder = StringBuilder()
         val mediaAltBuilder = StringBuilder()
-        val queue = ArrayDeque<AccessibilityNodeInfo>()
+
+        // Prioritize native browser chrome nodes before WebView/GeckoView subtrees so the node budget is never starved
+        val chromeQueue = ArrayDeque<Pair<AccessibilityNodeInfo, Boolean>>()
+        val webViewQueue = ArrayDeque<Pair<AccessibilityNodeInfo, Boolean>>()
         for (r in roots) {
-            queue.add(r)
+            val rootClass = r.className?.toString() ?: ""
+            val rootId = r.viewIdResourceName ?: ""
+            if (isWebViewContainerNode(rootClass, rootId) || isNodeInsideWebView(r)) {
+                webViewQueue.add(r to true)
+            } else {
+                chromeQueue.add(r to false)
+            }
         }
 
         val isBrowser = BlockOverlayManager.isBrowserPackage(pkg)
@@ -598,7 +711,8 @@ class SentinelAccessibilityService : AccessibilityService() {
             val evtDesc = event.contentDescription?.toString() ?: ""
             if (evtText.isNotBlank()) bodyBuilder.append(evtText).append(" ")
             if (evtDesc.isNotBlank()) bodyBuilder.append(evtDesc).append(" ")
-            if (isBrowser && DecisionEngine.isActiveIncognitoNode(evtText, evtDesc, "")) {
+            val evtInWebView = try { isNodeInsideWebView(event.source) } catch (_: Throwable) { false }
+            if (isBrowser && DecisionEngine.isActiveIncognitoNode(evtText, evtDesc, "", inWebView = evtInWebView)) {
                 isIncognitoNodeFound = true
             }
         }
@@ -610,8 +724,12 @@ class SentinelAccessibilityService : AccessibilityService() {
             else -> 85
         }
 
-        while (queue.isNotEmpty() && inspectedNodes < maxNodesToInspect) {
-            val node = queue.removeFirst()
+        while ((chromeQueue.isNotEmpty() || webViewQueue.isNotEmpty()) && inspectedNodes < maxNodesToInspect) {
+            val (node, parentInWebView) = if (chromeQueue.isNotEmpty()) {
+                chromeQueue.removeFirst()
+            } else {
+                webViewQueue.removeFirst()
+            }
             inspectedNodes++
 
             val nodeText = node.text?.toString() ?: ""
@@ -619,6 +737,7 @@ class SentinelAccessibilityService : AccessibilityService() {
             val viewId = node.viewIdResourceName ?: ""
             val className = node.className?.toString() ?: ""
             val isNodeSelected = node.isSelected || node.isChecked
+            val nodeInWebView = parentInWebView || isWebViewContainerNode(className, viewId)
 
             if (!hasEmbeddedWebOrAd && DecisionEngine.isEmbeddedWebViewOrAdNode(className, viewId, nodeDesc)) {
                 hasEmbeddedWebOrAd = true
@@ -651,9 +770,16 @@ class SentinelAccessibilityService : AccessibilityService() {
             if (nodeText.isNotBlank()) bodyBuilder.append(nodeText).append(" ")
             if (nodeDesc.isNotBlank()) bodyBuilder.append(nodeDesc).append(" ")
 
-            // Detect Active Incognito / Private Browsing in browsers (ignoring 3-dot menu items)
+            // Detect Active Incognito / Private Browsing ONLY in native browser chrome (never inside WebView DOM)
             if (isBrowser && !isIncognitoNodeFound) {
-                if (DecisionEngine.isActiveIncognitoNode(nodeText, nodeDesc, viewId, isNodeSelected)) {
+                if (DecisionEngine.isActiveIncognitoNode(
+                        nodeText = nodeText,
+                        nodeDesc = nodeDesc,
+                        viewId = viewId,
+                        isSelected = isNodeSelected,
+                        inWebView = nodeInWebView
+                    )
+                ) {
                     isIncognitoNodeFound = true
                 }
             }
@@ -679,7 +805,18 @@ class SentinelAccessibilityService : AccessibilityService() {
             }
 
             for (i in 0 until node.childCount) {
-                node.getChild(i)?.let { queue.add(it) }
+                val child = node.getChild(i) ?: continue
+                if (nodeInWebView) {
+                    webViewQueue.add(child to true)
+                } else {
+                    val childClass = child.className?.toString() ?: ""
+                    val childId = child.viewIdResourceName ?: ""
+                    if (isWebViewContainerNode(childClass, childId)) {
+                        webViewQueue.add(child to true)
+                    } else {
+                        chromeQueue.add(child to false)
+                    }
+                }
             }
         }
 
@@ -709,8 +846,14 @@ class SentinelAccessibilityService : AccessibilityService() {
      * Asynchronously captures the screen buffer via Android 11+ takeScreenshot API.
      * Downscales the GPU HardwareBuffer directly to 224x224 before copying to CPU memory,
      * eliminating ~18MB per-frame full-resolution RAM copies.
+     * When [secureProbeOnly] is true, a successful capture is immediately released without running TFLite,
+     * so OS FLAG_SECURE probing stays decoupled from NSFW visual throttling.
      */
-    private fun dispatchScreenshotCapture(sourcePackage: String, extractedText: String) {
+    private fun dispatchScreenshotCapture(
+        sourcePackage: String,
+        extractedText: String,
+        secureProbeOnly: Boolean = false
+    ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             takeScreenshot(
                 Display.DEFAULT_DISPLAY,
@@ -721,6 +864,10 @@ class SentinelAccessibilityService : AccessibilityService() {
                         val colorSpace = screenshotResult.colorSpace
 
                         try {
+                            if (secureProbeOnly) {
+                                isEvaluatingFrame.set(false)
+                                return
+                            }
                             val hwBitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, colorSpace)
                             if (hwBitmap != null) {
                                 // Downscale directly from HardwareBuffer to 224x224 before copying into CPU ARGB_8888 memory
@@ -759,7 +906,9 @@ class SentinelAccessibilityService : AccessibilityService() {
                         // OS-Level FLAG_SECURE Incognito Detection:
                         // Android browsers (Chrome, Brave, Firefox, Edge, Samsung Internet) set FLAG_SECURE
                         // on Incognito / Private windows, causing takeScreenshot to fail with ERROR_TAKE_SCREENSHOT_SECURE_WINDOW (2).
+                        val currentRootPkg = try { rootInActiveWindow?.packageName?.toString() } catch (_: Throwable) { null }
                         if (errorCode == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW &&
+                            currentRootPkg == sourcePackage &&
                             BlockOverlayManager.isBrowserPackage(sourcePackage) &&
                             customFilterManager.isIncognitoGuardEnabled() &&
                             !DecisionEngine.isBrowserPasswordOrPaymentScreen(extractedText) &&
@@ -823,30 +972,51 @@ class SentinelAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Immediate Zen Shield Interception:
-     * 1. If in a browser (like Chrome), automatically redirects the active tab to a clean safe page
-     *    so the offending page or Incognito tab is replaced and Chrome can be used again without getting locked out!
-     * 2. If in a social feed app (Instagram, Facebook, TikTok, etc.), scrolls the feed past the triggering post
-     *    and navigates back out of any open Reel/Explore post so the user isn't stuck on the same post.
-     * 3. Displays the fullscreen Capybara Zen Shield overlay.
+     * Immediate Zen Shield Interception (single remediation orchestrator):
+     * 1. Always-private browsers (Focus, Klar, DuckDuckGo, Tor): exits via GLOBAL_ACTION_HOME (never redirectBrowserTabToSafePage).
+     * 2. Explicit Incognito launch click (3-dot menu): sends a single GLOBAL_ACTION_BACK to dismiss the menu/tab.
+     * 3. Active incognito or offending page in multi-mode browsers: redirects tab via redirectBrowserTabToSafePage.
+     * 4. Non-browser / social feed apps: scrolls past post and sends GLOBAL_ACTION_BACK.
+     * 5. Displays the fullscreen Capybara Zen Shield overlay.
      */
     private fun executeInterception(
         reason: String,
         sourcePackage: String,
         capturedEmbedding: FloatArray?,
-        similarityScore: Float
+        similarityScore: Float,
+        isLaunchClick: Boolean = false
     ) {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            mainHandler.post {
+                executeInterception(
+                    reason = reason,
+                    sourcePackage = sourcePackage,
+                    capturedEmbedding = capturedEmbedding,
+                    similarityScore = similarityScore,
+                    isLaunchClick = isLaunchClick
+                )
+            }
+            return
+        }
+
+        val now = SystemClock.elapsedRealtime()
+        if (overlayManager.isShowing() || now - lastInterceptionTimeMs < 1500L) {
+            return
+        }
+
         Log.w(TAG, "EXECUTING CAPYGUARD ZEN SHIELD on $sourcePackage. Reason: $reason")
-        lastInterceptionTimeMs = SystemClock.elapsedRealtime()
+        lastInterceptionTimeMs = now
         pendingTrailingBrowserPkg = null
         mainHandler.removeCallbacks(trailingBrowserInspectRunnable)
 
-        if (BlockOverlayManager.isBrowserPackage(sourcePackage)) {
-            if (reason.contains("Incognito", ignoreCase = true)) {
-                // Exit / close the active incognito tab so Chrome drops back to a safe screen
+        if (BlockOverlayManager.isAlwaysPrivateBrowser(sourcePackage)) {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+        } else if (BlockOverlayManager.isBrowserPackage(sourcePackage)) {
+            if (isLaunchClick) {
                 performGlobalAction(GLOBAL_ACTION_BACK)
+            } else {
+                overlayManager.redirectBrowserTabToSafePage(sourcePackage)
             }
-            overlayManager.redirectBrowserTabToSafePage(sourcePackage)
         } else {
             if (sourcePackage in DecisionEngine.SOCIAL_APP_PACKAGES) {
                 scrollSocialFeedPastPost()

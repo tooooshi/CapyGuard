@@ -80,7 +80,7 @@ class DecisionEngine(
 
         // Positive indicators that the user is actively INSIDE an incognito / private browsing session
         private val ACTIVE_INCOGNITO_INDICATORS = Pattern.compile(
-            """(?i)(\b(you('ve|\s+have)?\s+gone\s+incognito|gone\s+incognito|now\s+you\s+can\s+browse\s+privately|browse\s+privately|chrome\s+won't\s+save|incognito\s+mode\s+is\s+on|browsing\s+in\s+private\s+mode|private\s+browsing\s+mode|this\s+is\s+a\s+private\s+window|you\s+are\s+in\s+inprivate|you('re|\s+are)\s+in\s+incognito|inprivate\s+browsing(\s+is\s+active)?|secret\s+mode(\s+is\s+on)?|search\s+or\s+type\s+url\s+in\s+incognito)\b|\b\d+\s+(incognito|private|inprivate|secret)\s+tabs?\b)"""
+            """(?i)(\b(you('ve|\s+have)?\s+gone\s+incognito|gone\s+incognito|now\s+you\s+can\s+browse\s+privately|browse\s+privately|chrome\s+won't\s+save|incognito\s+mode\s+is\s+on|browsing\s+in\s+private\s+mode|private\s+browsing\s+mode|this\s+is\s+a\s+private\s+window|you\s+are\s+in\s+inprivate|you('re|\s+are)\s+in\s+incognito|you('re|\s+are)\s+in\s+a\s+private\s+tab|you('re|\s+are)\s+browsing\s+inprivate|inprivate\s+browsing(\s+is\s+active)?|secret\s+mode(\s+is\s+on)?|search\s+or\s+type\s+url\s+in\s+incognito)\b|\b[1-9]\d*\s+(incognito|private|inprivate|secret)\s+tabs?\b)"""
         )
 
         // Standalone toolbar / profile badge labels shown in Chrome, Brave, Firefox, Edge, Samsung Internet when Incognito is active
@@ -99,7 +99,7 @@ class DecisionEngine(
         )
 
         private val BROWSER_PASSWORD_OR_PAYMENT_SCREEN = Pattern.compile(
-            """(?i)\b(password\s+manager|saved\s+passwords|check\s+passwords|payment\s+methods|credit\s+cards|safety\s+check|autofill\s+and\s+passwords)\b"""
+            """(?i)\b(password\s+manager|saved\s+passwords|check\s+passwords|save\s+password|use\s+saved\s+password|payment\s+methods|credit\s+cards|safety\s+check|autofill\s+and\s+passwords|autofill|auto-fill|passkey|passkeys|webauthn|use\s+your\s+screen\s+lock|verify\s+it'?s\s+you|verify\s+your\s+identity|biometric|fingerprint|face\s+unlock|protected\s+content|widevine|hdcp)\b"""
         )
 
         val SOCIAL_APP_PACKAGES = setOf(
@@ -127,8 +127,15 @@ class DecisionEngine(
         /**
          * Returns true when a user explicitly taps (`TYPE_VIEW_CLICKED`) a menu item or shortcut
          * that launches a new Incognito / Private browsing tab (e.g. "New incognito tab" in Chrome's 3-dot menu).
+         * Always returns false when the clicked node is inside a WebView/web-content subtree.
          */
-        fun isIncognitoLaunchClick(nodeText: String, nodeDesc: String, viewId: String): Boolean {
+        fun isIncognitoLaunchClick(
+            nodeText: String,
+            nodeDesc: String,
+            viewId: String,
+            inWebView: Boolean = false
+        ): Boolean {
+            if (inWebView) return false
             val combined = normalizeApostrophes("$nodeText $nodeDesc").trim()
             val lowerViewId = viewId.lowercase()
             // Never treat closing or dismissing incognito tabs as an incognito launch
@@ -156,13 +163,16 @@ class DecisionEngine(
          * Determines whether a single Accessibility node represents an ACTIVE incognito session,
          * explicitly ignoring browser 3-dot overflow menu items like "New incognito tab",
          * close actions like "Close all incognito tabs", or resource IDs like `new_incognito_tab_menu_id`.
+         * Always returns false when the node is inside a WebView/web-content subtree.
          */
         fun isActiveIncognitoNode(
             nodeText: String,
             nodeDesc: String,
             viewId: String,
-            isSelected: Boolean = false
+            isSelected: Boolean = false,
+            inWebView: Boolean = false
         ): Boolean {
+            if (inWebView) return false
             val combined = normalizeApostrophes("$nodeText $nodeDesc").trim()
             val lowerViewId = viewId.lowercase()
 
@@ -190,9 +200,33 @@ class DecisionEngine(
                 lowerViewId.contains("incognito_tabs_button") ||
                 lowerViewId.contains("incognito_tab_button") ||
                 lowerViewId.contains("incognito_button") ||
-                lowerViewId.contains("tab_switcher_incognito")
+                lowerViewId.contains("tab_switcher_incognito") ||
+                lowerViewId.contains("private_switcher") ||
+                lowerViewId.contains("private_tabs_button") ||
+                lowerViewId.contains("private_tab_button") ||
+                lowerViewId.contains("private_tab_switcher") ||
+                lowerViewId.contains("tab_switcher_private") ||
+                lowerViewId.contains("inprivate_switcher") ||
+                lowerViewId.contains("inprivate_tabs_button") ||
+                lowerViewId.contains("inprivate_tab_button") ||
+                lowerViewId.contains("inprivate_tab_switcher") ||
+                lowerViewId.contains("tab_switcher_inprivate") ||
+                lowerViewId.contains("secret_switcher") ||
+                lowerViewId.contains("secret_tabs_button") ||
+                lowerViewId.contains("secret_tab_button") ||
+                lowerViewId.contains("secret_tab_switcher") ||
+                lowerViewId.contains("tab_switcher_secret")
             ) {
-                return isSelected && (lowerViewId.contains("incognito") || combined.lowercase().contains("incognito"))
+                val lowerCombined = combined.lowercase()
+                val matchesPrivateSignal = lowerViewId.contains("incognito") ||
+                    lowerViewId.contains("private") ||
+                    lowerViewId.contains("inprivate") ||
+                    lowerViewId.contains("secret") ||
+                    lowerCombined.contains("incognito") ||
+                    lowerCombined.contains("private") ||
+                    lowerCombined.contains("inprivate") ||
+                    lowerCombined.contains("secret")
+                return isSelected && matchesPrivateSignal
             }
 
             // 2. Check positive active incognito page/banner/tab-counter phrases
@@ -258,12 +292,12 @@ class DecisionEngine(
         }
 
         /**
-         * Returns true if the browser is currently displaying its built-in Password Manager or Payment Methods
-         * settings screen (which also sets FLAG_SECURE, so we don't confuse it with an Incognito tab).
+         * Returns true if the browser is currently displaying its built-in Password Manager, Payment Methods,
+         * WebAuthn/passkey, biometric, autofill, or DRM screen (which also sets FLAG_SECURE).
          */
         fun isBrowserPasswordOrPaymentScreen(windowText: String): Boolean {
             if (windowText.isBlank()) return false
-            return BROWSER_PASSWORD_OR_PAYMENT_SCREEN.matcher(windowText).find()
+            return BROWSER_PASSWORD_OR_PAYMENT_SCREEN.matcher(normalizeApostrophes(windowText)).find()
         }
 
         /**
