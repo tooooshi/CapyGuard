@@ -56,7 +56,8 @@ class EncryptedPrefsStoreTest {
             .commit()
 
         val rawEncrypted = InMemorySharedPreferences()
-        val cipher = AesGcmValueCipher { generateTestAesKey() }
+        val key = generateTestAesKey()
+        val cipher = AesGcmValueCipher { key }
         val encrypted = EncryptedSharedPreferencesWrapper(rawEncrypted, cipher)
 
         EncryptedPrefsStore.migratePlaintextPrefsIfNeeded(legacy, encrypted)

@@ -6,6 +6,11 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.13.2] - 2026-11-17 (`versionCode = 31`)
+### Fixed
+- **EncryptedPrefsStore Unit Tests (`DecisionEncryptedPrefsStoreTest.kt`, `EncryptedPrefsStoreTest.kt`)**:
+  - Bound `generateTestAesKey()` to a local `SecretKey` variable outside the `AesGcmValueCipher` `keyProvider` lambda so encryption and decryption in migration unit tests use the same key.
+
 ## [0.13.1] - 2026-11-17 (`versionCode = 30`)
 ### Fixed
 - **Android CI Unit Tests & Unicode NFD Tamper Matching (`SettingsTamperDetector.kt`, `DecisionEncryptedPrefsStoreTest.kt`, `WebhookPayloadAndDispatchTest.kt`)**:

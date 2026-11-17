@@ -1,0 +1,1 @@
+- Fixed AES test key caching in EncryptedPrefsStoreTest and DecisionEncryptedPrefsStoreTest so CI unit tests pass.

@@ -30,7 +30,8 @@ class DecisionEncryptedPrefsStoreTest {
             .commit()
 
         val rawEncrypted = InMemorySharedPreferences()
-        val cipher = AesGcmValueCipher { generateTestAesKey() }
+        val key = generateTestAesKey()
+        val cipher = AesGcmValueCipher { key }
         val encrypted = EncryptedSharedPreferencesWrapper(rawEncrypted, cipher)
 
         EncryptedPrefsStore.migratePlaintextPrefsIfNeeded(legacy, encrypted)
@@ -49,8 +50,10 @@ class DecisionEncryptedPrefsStoreTest {
 
     @Test
     fun aesGcmValueCipher_handlesTamperedCiphertextGracefully() {
-        val cipher = AesGcmValueCipher { generateTestAesKey() }
-        val otherCipher = AesGcmValueCipher { generateTestAesKey() }
+        val key1 = generateTestAesKey()
+        val key2 = generateTestAesKey()
+        val cipher = AesGcmValueCipher { key1 }
+        val otherCipher = AesGcmValueCipher { key2 }
         val encrypted = cipher.encryptString("s:test")
         assertNull(otherCipher.decryptString(encrypted))
 
