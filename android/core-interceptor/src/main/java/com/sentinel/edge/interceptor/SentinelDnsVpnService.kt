@@ -11,11 +11,9 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import com.sentinel.edge.decision.CustomFilterManager
+import com.sentinel.edge.decision.UpstreamDnsTransport
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -40,8 +38,6 @@ class SentinelDnsVpnService : VpnService() {
 
         private const val VPN_ADDRESS = "10.111.222.1"
         private const val VIRTUAL_DNS = "10.111.222.2"
-        private const val UPSTREAM_DNS = "1.1.1.3" // Cloudflare for Families (Blocks Malware + Adult)
-        private const val UPSTREAM_PORT = 53
         private const val CHANNEL_ID = "capyguard_dns_shield"
         private const val NOTIFICATION_ID = 4201
 
@@ -63,10 +59,6 @@ class SentinelDnsVpnService : VpnService() {
             "exoclick", "juicyads", "trafficjunky", "crakrevenue", "bongacash", "stripcash"
         )
 
-        private val upstreamInetAddress: InetAddress by lazy {
-            InetAddress.getByAddress(byteArrayOf(1, 1, 1, 3))
-        }
-
         // Bounded LRU cache for built-in adult domain regex/substring lookups
         private val builtInDomainCache = object : LinkedHashMap<String, Boolean>(256, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean {
@@ -87,6 +79,11 @@ class SentinelDnsVpnService : VpnService() {
             // 2. Check user custom blocklist (in-memory cached in CustomFilterManager)
             val customBlocked = customFilterManager?.getCustomBlockedTerms().orEmpty()
             if (customBlocked.any { term -> term.isNotEmpty() && clean.contains(term) }) {
+                return true
+            }
+
+            // 2B. Check subscribed Community Blocklist (O(1) HashSet lookup, after whitelist)
+            if (customFilterManager?.isDomainInCommunityBlocklist(clean) == true) {
                 return true
             }
 
@@ -117,6 +114,13 @@ class SentinelDnsVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            stopDnsVpn()
+            return START_NOT_STICKY
+        }
+
+        if (customFilterManager.isVpnCoexistenceModeEnabled()) {
+            Log.i(TAG, "VPN Coexistence Mode enabled — skipping local VpnService")
+            startForegroundNotification()
             stopDnsVpn()
             return START_NOT_STICKY
         }
@@ -158,9 +162,16 @@ class SentinelDnsVpnService : VpnService() {
             Notification.Builder(this)
         }
 
+        val resolved = customFilterManager.getResolvedUpstreamDns()
+        val transportLabel = when (resolved.transport) {
+            UpstreamDnsTransport.DOH -> "Encrypted DoH"
+            UpstreamDnsTransport.DOT -> "Encrypted DoT :853"
+            UpstreamDnsTransport.UDP -> "UDP :53"
+        }
+
         val notification = builder
             .setContentTitle("CapyGuard DNS Shield Active")
-            .setContentText("Blocking adult domains locally via 1.1.1.3")
+            .setContentText("$transportLabel via ${resolved.provider.label}")
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setOngoing(true)
             .apply {
@@ -314,23 +325,13 @@ class SentinelDnsVpnService : VpnService() {
     }
 
     private fun forwardDnsToUpstream(dnsQuery: ByteArray): ByteArray? {
-        var socket: DatagramSocket? = null
-        return try {
-            socket = DatagramSocket()
-            protect(socket)
-            socket.soTimeout = 2500
-            val outPacket = DatagramPacket(dnsQuery, dnsQuery.size, upstreamInetAddress, UPSTREAM_PORT)
-            socket.send(outPacket)
-
-            val respBuf = ByteArray(4096)
-            val inPacket = DatagramPacket(respBuf, respBuf.size)
-            socket.receive(inPacket)
-            respBuf.copyOf(inPacket.length)
-        } catch (e: Exception) {
-            null
-        } finally {
-            socket?.close()
-        }
+        val endpoint = customFilterManager.getResolvedUpstreamDns()
+        return DnsUpstreamClient.forward(
+            dnsQuery = dnsQuery,
+            endpoint = endpoint,
+            udpSocketProtector = { socket -> protect(socket) },
+            tcpSocketProtector = { socket -> protect(socket) }
+        )
     }
 
     private fun wrapUdpIpv4Response(requestPacket: ByteArray, reqIhl: Int, dnsResponse: ByteArray): ByteArray {

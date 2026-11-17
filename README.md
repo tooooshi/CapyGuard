@@ -2,6 +2,8 @@
 
 **CapyGuard** is a privacy-first, on-device Android content blocker and accountability companion designed to block NSFW content, suggestive social media feeds, and adult ad networks in real time—without a single pixel or URL ever leaving your phone.
 
+**Live Web Simulator:** [https://tooooshi.github.io/Antidegen/](https://tooooshi.github.io/Antidegen/)
+
 ---
 
 ## ✨ Features
@@ -42,19 +44,30 @@ This repository contains both the **native Android application** and an **intera
 
 ### 1. Android App
 
-**Download Prebuilt APK:**
-Grab the latest `app-debug.apk` from the **GitHub Actions** workflow artifacts or the **Releases** page.
+**Recommended (Consumer — Obtainium / Direct APK):**
+1. **Automatic Updates via [Obtainium](https://obtainium.imranr.dev/):**
+   - Tap the one-tap deep link `obtainium://add/https://github.com/tooooshi/Antidegen` on your Android phone, or add `https://github.com/tooooshi/Antidegen` inside Obtainium to automatically track and install `CapyGuard-vX.Y.Z.apk` updates.
+2. **Direct APK Download:**
+   - Download the latest `CapyGuard-vX.Y.Z.apk` from **[GitHub Releases](https://github.com/tooooshi/Antidegen/releases/latest)** and allow *"Install unknown apps"* when prompted.
+3. **4-Step In-App Setup (No PC or USB cable required):**
+   - Enable **CapyGuard Zen Shield** in `Settings > Accessibility`.
+   - Grant **Unrestricted Battery** so the shield stays alive in the background.
+   - Enable the **Local DNS Sinkhole VPN (`1.1.1.3`)**.
+   - Set an **Accountability Partner PIN** to lock settings and prevent tampering.
 
-**Build from Source:**
+**Build from Source (Developer / Optional ADB Device Owner):**
 ```bash
 cd android
 ./gradlew assembleDebug
 ```
-The compiled APK will be generated at `android/app/build/outputs/apk/debug/app-debug.apk`.
+The compiled APK will be generated at `android/app/build/outputs/apk/debug/app-debug.apk`. For optional Device Owner anti-tamper lockdown via USB debugging:
+```bash
+adb shell dpm set-device-owner com.sentinel.edge/.policy.SentinelDeviceAdminReceiver
+```
 
 ### 2. Interactive Web Simulator
 
-To run the browser-based simulator and architecture guide locally:
+Try it online at **[https://tooooshi.github.io/Antidegen/](https://tooooshi.github.io/Antidegen/)**, or run it locally:
 
 ```bash
 npm install

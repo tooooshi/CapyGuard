@@ -40,10 +40,13 @@ jobs:
       - name: Build Web Simulator
         run: npm run build
 
+      - name: Build MV3 Browser Extension
+        run: npm run build:extension
+
       - name: Install Playwright Chromium
         run: npx playwright install chromium --with-deps
 
-      - name: Run Web Simulator E2E Tests
+      - name: Run Web Simulator & Extension E2E Tests
         run: npm run test:e2e
 
       - name: Upload Playwright Verification Artifacts
@@ -56,6 +59,48 @@ jobs:
             playwright-report/
           if-no-files-found: ignore
           retention-days: 7
+
+  deploy-pages:
+    name: Deploy Web Simulator to GitHub Pages
+    needs: web-test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Build Web Simulator
+        run: npm run build
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
 
   emulator-test:
     name: Android Emulator UI & Instrumentation Tests

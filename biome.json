@@ -1,7 +1,7 @@
 {
 	"$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
 	"files": {
-		"includes": ["src/**", "scripts/*.mjs", "e2e/**", "playwright.config.ts"]
+		"includes": ["src/**", "extension/src/**", "scripts/*.mjs", "e2e/**", "playwright.config.ts"]
 	},
 	"css": {
 		"parser": {

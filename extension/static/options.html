@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CapyGuard — Settings &amp; Policy Sync</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="page-container">
+      <div class="header-row">
+        <div class="brand">
+          <img src="icon-48.png" alt="CapyGuard" width="36" height="36" />
+          <div>
+            <h1>CapyGuard — On-Device Settings &amp; Policy</h1>
+            <p class="subtitle">Zero cloud telemetry · Shared parity with CapyGuard Android</p>
+          </div>
+        </div>
+      </div>
+
+      <section class="card">
+        <h2>Guards &amp; Filter Lists</h2>
+        <label class="checkbox-row">
+          <input id="guard-incognito" type="checkbox" checked />
+          Incognito Guard (block private browsing tabs)
+        </label>
+        <label class="checkbox-row">
+          <input id="guard-social" type="checkbox" checked />
+          Social Feed &amp; Meta AI Alt-Text Shield
+        </label>
+        <label class="checkbox-row">
+          <input id="guard-night-owl" type="checkbox" checked />
+          Night Owl Mode (stricter 82% k-NN vector threshold)
+        </label>
+
+        <div class="hours-row">
+          <div>
+            <label for="night-start-hour">Night Owl Start Hour (0–23)</label>
+            <input id="night-start-hour" type="number" min="0" max="23" value="23" />
+          </div>
+          <div>
+            <label for="night-end-hour">Night Owl End Hour (0–23)</label>
+            <input id="night-end-hour" type="number" min="0" max="23" value="6" />
+          </div>
+        </div>
+
+        <label for="custom-blocked-terms">Custom Blocked Terms / Domains (one per line)</label>
+        <textarea id="custom-blocked-terms" placeholder="example-distraction.com"></textarea>
+
+        <label for="whitelisted-domains">Whitelisted Safe Domains (one per line)</label>
+        <textarea id="whitelisted-domains" placeholder="wikipedia.org"></textarea>
+
+        <div class="btn-row">
+          <button id="save-policy-btn" type="button">Save Policy</button>
+        </div>
+        <p id="policy-status" class="status-msg"></p>
+      </section>
+
+      <section class="card">
+        <h2>P1.1 Policy JSON Sync (capyguard-policy-v1)</h2>
+        <p class="subtitle">Export or import compatible policy JSON shared with CapyGuard Android &amp; Web Simulator.</p>
+        <label for="policy-json-box">Policy JSON</label>
+        <textarea id="policy-json-box" placeholder='{"schema":"capyguard-policy-v1",...}'></textarea>
+        <div class="btn-row">
+          <button id="export-policy-btn" type="button" class="secondary">Export JSON</button>
+          <button id="import-policy-btn" type="button">Import JSON</button>
+        </div>
+        <p id="json-status" class="status-msg"></p>
+      </section>
+
+      <section class="card">
+        <h2>Offline Partner Accountability Lock</h2>
+        <p class="subtitle">Status: <strong id="partner-unlock-status">Partner Lock Disabled</strong></p>
+        <label class="checkbox-row">
+          <input id="partner-lock-enabled" type="checkbox" />
+          Require Partner Unlock Token to pause shield or edit policy
+        </label>
+        <label for="partner-secret">Shared Partner Secret (stored locally only)</label>
+        <input id="partner-secret" type="password" placeholder="Enter shared secret (min 4 chars)" />
+        <div class="btn-row">
+          <button id="save-partner-btn" type="button">Save Partner Lock</button>
+        </div>
+
+        <label>Current Challenge Code</label>
+        <div class="btn-row">
+          <code id="partner-challenge" class="mono">CG1-00000000-0</code>
+          <button id="refresh-challenge-btn" type="button" class="secondary">New Challenge</button>
+        </div>
+
+        <label for="partner-token-input">Verify 8-Digit Partner Unlock Token</label>
+        <input id="partner-token-input" type="text" placeholder="12345678" />
+        <div class="btn-row">
+          <button id="verify-token-btn" type="button">Unlock for 10 Minutes</button>
+        </div>
+        <p id="partner-status" class="status-msg"></p>
+      </section>
+
+      <section class="card">
+        <h2>On-Device Vector Memory Bank (<span id="vector-memory-count">3</span> entries)</h2>
+        <ul id="vector-list" class="vector-list"></ul>
+        <div class="btn-row">
+          <button id="reset-vectors-btn" type="button" class="danger">Reset Vector Memory</button>
+        </div>
+        <p id="vector-status" class="status-msg"></p>
+      </section>
+    </main>
+
+    <script src="options.js"></script>
+  </body>
+</html>

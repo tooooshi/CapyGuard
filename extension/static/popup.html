@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CapyGuard Zen Shield</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="popup-body">
+    <div class="header-row">
+      <div class="brand">
+        <img src="icon-48.png" alt="CapyGuard" width="28" height="28" />
+        <div>
+          <h1>CapyGuard</h1>
+          <p class="subtitle">100% On-Device Zen Shield</p>
+        </div>
+      </div>
+      <span id="status-badge" class="badge badge-ok">Zen Shield Active</span>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-box">
+        <span id="blocked-count" class="stat-value">0</span>
+        <span class="stat-label">Blocked</span>
+      </div>
+      <div class="stat-box">
+        <span id="zen-streak" class="stat-value">1d</span>
+        <span class="stat-label">Zen Streak</span>
+      </div>
+      <div class="stat-box">
+        <span id="vector-count" class="stat-value">3</span>
+        <span class="stat-label">Vectors</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="subtitle">Current Tab: <strong id="current-host">Loading...</strong></div>
+      <div class="subtitle">Incognito Guard: <strong id="incognito-status">Checking...</strong></div>
+      <div class="btn-row">
+        <button id="toggle-shield-btn" type="button">Pause Shield</button>
+        <button id="open-options-btn" type="button" class="secondary">Settings &amp; Policy</button>
+      </div>
+      <p id="popup-feedback" class="status-msg status-err"></p>
+    </div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

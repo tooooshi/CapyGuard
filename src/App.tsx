@@ -29,10 +29,12 @@ import { PhoneTestingGuide } from './components/PhoneTestingGuide';
 import { TestingOptimizationLab } from './components/TestingOptimizationLab';
 import { FeedbackModal } from './components/FeedbackModal';
 import { AccountabilityLockoutModal } from './components/AccountabilityLockoutModal';
+import { PartnerPortal } from './components/PartnerPortal';
+import capybaraShieldEmblem from './assets/images/capybara_shield_emblem_1794195910414.jpg';
 
 export default function App() {
   // Navigation tabs
-  const [activeView, setActiveView] = useState<'simulator' | 'phone_test' | 'lab' | 'memory' | 'terminal' | 'code'>('simulator');
+  const [activeView, setActiveView] = useState<'simulator' | 'phone_test' | 'partner' | 'lab' | 'memory' | 'terminal' | 'code'>('simulator');
 
   // Simulation scenario state
   const [currentScenario, setCurrentScenario] = useState<TestScenario>(PRESET_SCENARIOS[2]); // Ambiguous swimwear by default
@@ -271,7 +273,7 @@ export default function App() {
         <div className="flex items-center gap-3 whitespace-nowrap shrink-0">
           <div className="w-9 h-9 rounded-xl bg-[#1c1917] border border-amber-600/60 overflow-hidden flex items-center justify-center shadow-md shadow-amber-950/40 p-0.5">
             <img 
-              src="/src/assets/images/capybara_shield_emblem_1794195910414.jpg" 
+              src={capybaraShieldEmblem} 
               alt="CapyGuard" 
               className="w-full h-full object-cover rounded-lg"
             />
@@ -305,7 +307,15 @@ export default function App() {
               activeView === 'phone_test' ? 'text-amber-200 font-semibold' : 'hover:text-stone-200'
             }`}
           >
-            Test on Physical Phone
+            Install on Android
+          </button>
+          <button
+            onClick={() => setActiveView('partner')}
+            className={`transition-colors whitespace-nowrap shrink-0 ${
+              activeView === 'partner' ? 'text-amber-200 font-semibold' : 'hover:text-stone-200'
+            }`}
+          >
+            Partner Portal
           </button>
           <button
             onClick={() => setActiveView('lab')}
@@ -591,6 +601,11 @@ export default function App() {
         {/* VIEW 5: SOURCE ARCHITECTURE & CODE EXPLORER */}
         {activeView === 'code' && (
           <CodeExplorer />
+        )}
+
+        {/* VIEW 6: OFFLINE PARTNER PORTAL */}
+        {activeView === 'partner' && (
+          <PartnerPortal />
         )}
 
       </main>

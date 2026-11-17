@@ -67,14 +67,6 @@ class SentinelAccessibilityService : AccessibilityService() {
         // Grace period after Partner unlocks Settings Self-Defense
         private const val PARTNER_SETTINGS_UNLOCK_GRACE_MS = 60_000L
 
-        private val SETTINGS_PACKAGES = setOf(
-            "com.android.settings",
-            "com.google.android.packageinstaller",
-            "com.android.packageinstaller",
-            "com.samsung.android.packageinstaller",
-            "com.miui.securitycenter"
-        )
-
         // Dedicated media/community apps where visual media feeds exist
         private val MONITORED_MEDIA_PACKAGES = setOf(
             "org.telegram.messenger",
@@ -145,6 +137,7 @@ class SentinelAccessibilityService : AccessibilityService() {
     private lateinit var vectorStore: VectorStoreRepository
     private lateinit var customFilterManager: CustomFilterManager
     private lateinit var accountabilityManager: AccountabilityPasscodeManager
+    private lateinit var partnerWebhookManager: com.sentinel.edge.policy.PartnerWebhookManager
     private lateinit var decisionEngine: DecisionEngine
     private lateinit var overlayManager: BlockOverlayManager
 
@@ -188,6 +181,7 @@ class SentinelAccessibilityService : AccessibilityService() {
             vectorStore = VectorStoreRepository.create(applicationContext)
             customFilterManager = CustomFilterManager(applicationContext)
             accountabilityManager = AccountabilityPasscodeManager(applicationContext)
+            partnerWebhookManager = com.sentinel.edge.policy.PartnerWebhookManager(applicationContext)
             decisionEngine = DecisionEngine(tfliteEngine, vectorStore, customFilterManager)
             overlayManager = BlockOverlayManager(this, vectorStore)
 
@@ -270,7 +264,7 @@ class SentinelAccessibilityService : AccessibilityService() {
                 return
             }
 
-            val isSettingsPkg = sourcePackage in SETTINGS_PACKAGES
+            val isSettingsPkg = SettingsTamperDetector.isSettingsOrInstallerPackage(sourcePackage)
             val isBrowserPkg = !isSettingsPkg && BlockOverlayManager.isBrowserPackage(sourcePackage)
             val isPrimaryVisualPkg = !isSettingsPkg && isMonitoredVisualPackage(sourcePackage)
 
@@ -407,6 +401,11 @@ class SentinelAccessibilityService : AccessibilityService() {
                     Log.w(TAG, "Settings Self-Defense triggered: ${inspection.settingsTamperReason}")
                     lastInterceptionTimeMs = now
                     performGlobalAction(GLOBAL_ACTION_BACK)
+                    serviceScope.launch(Dispatchers.IO) {
+                        partnerWebhookManager.dispatchEvent(
+                            com.sentinel.edge.policy.WebhookAlertEvent.SETTINGS_TAMPER_ATTEMPT
+                        )
+                    }
                     overlayManager.showSettingsTamperShield(
                         accountabilityManager = accountabilityManager,
                         tamperReason = inspection.settingsTamperReason,
@@ -698,12 +697,11 @@ class SentinelAccessibilityService : AccessibilityService() {
         }
 
         val isBrowser = BlockOverlayManager.isBrowserPackage(pkg)
-        val isSettings = pkg in SETTINGS_PACKAGES
+        val isSettings = SettingsTamperDetector.isSettingsOrInstallerPackage(pkg)
 
         var isIncognitoNodeFound = false
         var hasEmbeddedWebOrAd = false
-        var mentionsCapyGuard = false
-        var mentionsTamperAction: String? = null
+        val settingsTracker = if (isSettings) SettingsTamperDetector.Tracker(pkg) else null
 
         // Check top-level AccessibilityEvent text/contentDescription as well (e.g. window transition announcements)
         if (event != null && event.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED) {
@@ -719,7 +717,8 @@ class SentinelAccessibilityService : AccessibilityService() {
 
         var inspectedNodes = 0
         val maxNodesToInspect = when {
-            isSettings || !isPrimaryVisualPkg -> 45
+            isSettings -> 120
+            !isPrimaryVisualPkg -> 45
             isBrowser -> 250
             else -> 85
         }
@@ -785,24 +784,7 @@ class SentinelAccessibilityService : AccessibilityService() {
             }
 
             // Detect Tamper Attempts on CapyGuard inside Android Settings / Package Installer
-            if (isSettings) {
-                val combinedLower = "$nodeText $nodeDesc".lowercase()
-                if (combinedLower.contains("capyguard") || combinedLower.contains("sentineledge") || combinedLower.contains("com.sentinel.edge")) {
-                    mentionsCapyGuard = true
-                }
-                if (combinedLower.contains("uninstall") ||
-                    combinedLower.contains("force stop") ||
-                    combinedLower.contains("deactivate") ||
-                    combinedLower.contains("use capyguard") ||
-                    combinedLower.contains("use sentineledge") ||
-                    combinedLower.contains("turn off") ||
-                    combinedLower.contains("stop capyguard")
-                ) {
-                    if (mentionsTamperAction == null) {
-                        mentionsTamperAction = nodeText.ifBlank { nodeDesc }.take(40)
-                    }
-                }
-            }
+            settingsTracker?.inspectNode(nodeText, nodeDesc, viewId)
 
             for (i in 0 until node.childCount) {
                 val child = node.getChild(i) ?: continue
@@ -826,11 +808,7 @@ class SentinelAccessibilityService : AccessibilityService() {
         // never trigger Incognito Guard on the menu list.
         val isIncognito = isIncognitoNodeFound && !DecisionEngine.isBrowserOverflowMenu(fullBodyText)
 
-        val tamperReason = if (isSettings && mentionsCapyGuard && mentionsTamperAction != null) {
-            "CapyGuard Settings ($mentionsTamperAction)"
-        } else {
-            null
-        }
+        val tamperReason = settingsTracker?.buildTamperReason()
 
         return WindowInspectionResult(
             extractedText = fullBodyText,

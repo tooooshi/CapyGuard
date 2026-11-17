@@ -16,7 +16,7 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" 
         tools:ignore="QueryAllPackagesCondition" />
 
-    <!-- Used ONLY by SentinelDnsVpnService to forward allowed DNS UDP/53 queries to Cloudflare Family (1.1.1.3). Zero analytics or image uploads. -->
+    <!-- Used ONLY by SentinelDnsVpnService (1.1.1.3), opt-in Partner Webhook metadata-only alerts, and opt-in Community Blocklist HTTPS pulls. Zero analytics or image uploads. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application

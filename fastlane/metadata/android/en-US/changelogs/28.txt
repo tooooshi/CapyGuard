@@ -1,0 +1,4 @@
+- Hybrid 5-layer Incognito Guard: isolated WebView/GeckoView subtrees from native browser chrome via two-queue BFS so webpage text never triggers incognito rules.
+- Added always-private browser handling (Focus, Klar, DuckDuckGo, Tor) with Home action remediation.
+- Generalized non-Chrome tab-switcher detection, Brave/Edge private indicators, and WebAuthn/passkey/autofill exclusions.
+- Added SystemUI guards, decoupled FLAG_SECURE probing, and Chrome Device Owner restriction.

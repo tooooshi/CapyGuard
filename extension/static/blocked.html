@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Capybara Zen Guardian — Blocked</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="page-container">
+      <section class="card">
+        <div class="brand">
+          <img src="icon-128.png" alt="Capybara Zen Guardian" width="48" height="48" />
+          <div>
+            <h1>Capybara Zen Guardian</h1>
+            <p class="subtitle">On-device protection prevented access to this page.</p>
+          </div>
+        </div>
+
+        <label>Trigger</label>
+        <div id="blocked-trigger" class="mono">FAST_PATH_TEXT</div>
+
+        <label>Reason</label>
+        <p id="blocked-reason">Blocked by CapyGuard on-device protection.</p>
+
+        <label>Source URL</label>
+        <div id="blocked-url" class="mono">Protected navigation</div>
+
+        <div class="btn-row">
+          <button id="safe-return-btn" type="button">Return to Safe Page</button>
+          <button id="report-fp-btn" type="button" class="secondary">Report False Positive (Unlearn)</button>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="whitelist-on-fp" type="checkbox" checked />
+          Also add this domain to my local whitelist
+        </label>
+        <p id="blocked-feedback-status" class="status-msg"></p>
+      </section>
+
+      <section id="partner-unlock-panel" class="card" hidden>
+        <h2>Partner Accountability Unlock</h2>
+        <p class="subtitle">Share this challenge with your accountability partner to receive an 8-digit unlock token:</p>
+        <code id="blocked-challenge" class="mono">CG1-00000000-0</code>
+        <label for="blocked-token-input">8-Digit Unlock Token</label>
+        <input id="blocked-token-input" type="text" placeholder="12345678" />
+        <div class="btn-row">
+          <button id="blocked-unlock-btn" type="button">Verify Unlock Token</button>
+        </div>
+      </section>
+    </main>
+
+    <script src="blocked.js"></script>
+  </body>
+</html>

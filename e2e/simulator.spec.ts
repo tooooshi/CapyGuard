@@ -48,7 +48,8 @@ test.describe('CapyGuard Web Simulator E2E', () => {
     });
 
     const tabs = [
-      'Test on Physical Phone',
+      'Install on Android',
+      'Partner Portal',
       'Test & Optimization Lab',
       'Vector Memory Bank',
       'Anti-Tamper & ADB',
@@ -59,6 +60,35 @@ test.describe('CapyGuard Web Simulator E2E', () => {
     for (const tabName of tabs) {
       await page.getByRole('button', { name: tabName }).click();
     }
+
+    // Verify Partner Portal offline token generation
+    await page.getByRole('button', { name: 'Partner Portal' }).click();
+    await expect(page.getByTestId('partner-portal')).toBeVisible();
+    await page.getByTestId('partner-challenge-input').fill('CG1-A1B2C3D4-2833333');
+    await page.getByTestId('partner-secret-input').fill('capy-secret-2026');
+    await page.getByTestId('generate-unlock-token-button').click();
+    await expect(page.getByTestId('generated-unlock-token')).toContainText('9941-2912');
+
+    // Verify consumer-first Install on Android onboarding and collapsed Developer Setup
+    await page.getByRole('button', { name: 'Install on Android' }).click();
+    const obtainiumLink = page.getByTestId('obtainium-deeplink');
+    await expect(obtainiumLink).toBeVisible();
+    await expect(obtainiumLink).toHaveAttribute(
+      'href',
+      'obtainium://add/https://github.com/tooooshi/Antidegen',
+    );
+    await expect(page.getByTestId('direct-apk-link')).toBeVisible();
+    await expect(page.getByText('4-Step In-App Setup Checklist')).toBeVisible();
+    await expect(page.getByText('1. Enable Accessibility Shield')).toBeVisible();
+    await expect(page.getByText('Download Android Studio Project (.zip)')).toBeHidden();
+    await expect(page.getByText(/adb shell dpm set-device-owner/)).toBeHidden();
+
+    await page.getByTestId('developer-setup-toggle').click();
+    await expect(page.getByTestId('developer-setup-panel')).toBeVisible();
+    await expect(page.getByText('Download Android Studio Project (.zip)')).toBeVisible();
+    await expect(page.getByText(/adb shell dpm set-device-owner/)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Live Simulator' }).click();
 
     await page.getByTestId('partner-lock-button').click();
     const accountabilityModal = page.getByTestId('accountability-modal');

@@ -5,6 +5,30 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Minor (`0.X.0`)**: New features (`feat`)
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
+
+## [0.13.0] - 2026-11-17 (`versionCode = 29`)
+### Added
+- **Manifest V3 Browser Extension (`extension/`, `scripts/build-extension.mjs`)**:
+  - Full-featured MV3 browser extension sharing the core `simulatorEngine`, `vectorMath`, and `partnerToken` modules with the Web Simulator and Android app.
+  - Multi-layer declarativeNetRequest (DNR) network blocking, content script semantic inspection, popup controls, and offline Partner Lock gating.
+- **Offline Signed QR/TOTP Partner Unlock & Policy Sync (`AccountabilityPasscodeManager.kt`, `partnerToken.ts`, `PartnerPortal.tsx`)**:
+  - Time-bucketed HMAC-SHA256 challenge-response protocol for offline 8-digit unlock codes without third-party servers.
+  - Versioned JSON policy import/export (`capyguard-policy-v1`) with full Web Simulator, extension, and Android parity.
+- **Opt-in Partner Webhook Alerts (`PartnerWebhookManager.kt`)**:
+  - Optional user-configured webhooks (ntfy.sh, Discord, Slack, generic JSON) for tamper attempts and daily heartbeats with zero URLs, screen text, or PII.
+- **Dynamic Community Blocklist Subscriptions (`CommunityBlocklist.kt`, `CommunityBlocklistWorker.kt`)**:
+  - Background streaming fetcher for popular ad/malware/adult hosts and AdBlock-syntax lists with local memory-efficient O(1) label lookup.
+- **Encrypted Upstream DNS & VPN Coexistence (`DnsUpstreamClient.kt`, `UpstreamDnsConfig.kt`)**:
+  - Support for DoH (RFC 8484) and DoT (RFC 7858) upstreams (Cloudflare Family, Quad9, AdGuard, NextDNS).
+  - PIN-gated VPN coexistence toggle allowing third-party VPNs (WireGuard, Tailscale, Mullvad) alongside CapyGuard's accessibility and visual shields.
+- **Hardware-Backed AES-256-GCM Storage & Locale-Independent Self-Defense (`EncryptedPrefsStore.kt`, `SettingsTamperDetector.kt`)**:
+  - `AndroidKeyStore`-backed authenticated encryption for passcodes, webhooks, and custom policies.
+  - Multi-OEM structural and multi-lingual verb detection defending against unauthorized force-stop and uninstall attempts.
+- **GitHub Pages Web Simulator & Consumer Obtainium Onboarding**:
+  - Automated deployment of the Web Simulator to GitHub Pages on main pushes.
+  - Streamlined Obtainium one-tap install links and direct APK downloads.
+  - Retains permanent reproducible keystore signing (`capyguard.keystore`) for seamless, error-free Obtainium in-place updates.
+
 ## [0.12.3] - 2026-11-17 (`versionCode = 28`)
 ### Fixed
 - **Hybrid 5-Layer Incognito Detection & Parity Architecture (`SentinelAccessibilityService.kt`, `DecisionEngine.kt`, `BlockOverlayManager.kt`, `PolicyEnforcementManager.kt`, Web Simulator)**:

@@ -1,0 +1,96 @@
+{
+  "tokenCases": [
+    {
+      "id": "valid_current_bucket",
+      "secret": "capy-secret-2026",
+      "challenge": "CG1-A1B2C3D4-2833333",
+      "nowMs": 1699999812345,
+      "inputToken": "99412912",
+      "expectedGeneratedToken": "99412912",
+      "expectedValid": true,
+      "expectedReason": "valid"
+    },
+    {
+      "id": "valid_next_bucket_grace",
+      "secret": "capy-secret-2026",
+      "challenge": "CG1-A1B2C3D4-2833333",
+      "nowMs": 1700000405000,
+      "inputToken": "99412912",
+      "expectedGeneratedToken": "99412912",
+      "expectedValid": true,
+      "expectedReason": "valid"
+    },
+    {
+      "id": "valid_uri_wrapped_and_hyphenated",
+      "secret": "capy-secret-2026",
+      "challenge": "capyguard://challenge/cg1-a1b2c3d4-2833333",
+      "nowMs": 1699999800000,
+      "inputToken": "9941-2912",
+      "expectedGeneratedToken": "99412912",
+      "expectedValid": true,
+      "expectedReason": "valid"
+    },
+    {
+      "id": "expired_two_buckets",
+      "secret": "capy-secret-2026",
+      "challenge": "CG1-A1B2C3D4-2833333",
+      "nowMs": 1700001000000,
+      "inputToken": "99412912",
+      "expectedGeneratedToken": "99412912",
+      "expectedValid": false,
+      "expectedReason": "expired_challenge"
+    },
+    {
+      "id": "future_bucket",
+      "secret": "capy-secret-2026",
+      "challenge": "CG1-A1B2C3D4-2833333",
+      "nowMs": 1699999200000,
+      "inputToken": "99412912",
+      "expectedGeneratedToken": "99412912",
+      "expectedValid": false,
+      "expectedReason": "future_challenge"
+    },
+    {
+      "id": "wrong_secret_mismatch",
+      "secret": "wrong-secret-2026",
+      "challenge": "CG1-A1B2C3D4-2833333",
+      "nowMs": 1699999800000,
+      "inputToken": "99412912",
+      "expectedGeneratedToken": null,
+      "expectedValid": false,
+      "expectedReason": "token_mismatch"
+    },
+    {
+      "id": "second_vector_valid",
+      "secret": "partner-key-99",
+      "challenge": "CG1-00FF12AB-3000000",
+      "nowMs": 1800000000000,
+      "inputToken": "33219040",
+      "expectedGeneratedToken": "33219040",
+      "expectedValid": true,
+      "expectedReason": "valid"
+    }
+  ],
+  "policyCases": [
+    {
+      "id": "valid_normalized",
+      "json": "{\"schema\":\"capyguard-policy-v1\",\"exportedAtMs\":1700000000000,\"customBlockedTerms\":[\"  Gambling \",\"badsite.com\",\"gambling\"],\"whitelistedDomains\":[\"https://www.GitHub.com/\",\"wikipedia.org\"],\"guards\":{\"incognitoGuard\":true,\"settingsSelfDefense\":true,\"nightOwlMode\":false,\"socialFeedShield\":true,\"nightStartHour\":22,\"nightEndHour\":5}}",
+      "expectedValid": true,
+      "expectedCustomBlockedTerms": ["badsite.com", "gambling"],
+      "expectedWhitelistedDomains": ["github.com", "wikipedia.org"],
+      "expectedNightOwlMode": false,
+      "expectedNightStartHour": 22,
+      "expectedNightEndHour": 5
+    },
+    {
+      "id": "invalid_schema",
+      "json": "{\"schema\":\"unknown-v0\",\"customBlockedTerms\":[\"bad.com\"]}",
+      "expectedValid": false
+    },
+    {
+      "id": "out_of_range_hour",
+      "json": "{\"schema\":\"capyguard-policy-v1\",\"guards\":{\"nightStartHour\":25,\"nightEndHour\":6}}",
+      "expectedValid": false
+    }
+  ]
+}

@@ -518,6 +518,21 @@ class DecisionEngine(
             } == true
 
             if (!isWhitelistedDomain && !isConversationalFilterDiscussion) {
+                // 2B. Check subscribed Community Blocklist domains (after user whitelist override)
+                if (customFilterManager != null) {
+                    val candidateHosts = CommunityBlocklistParser.extractCandidateHosts(combinedForUrlCheck)
+                    for (host in candidateHosts) {
+                        if (customFilterManager.isDomainInCommunityBlocklist(host)) {
+                            Log.w(TAG, "Community blocklist domain matched: $host ($currentPackage)")
+                            return FastPathResult(
+                                isMatched = true,
+                                reason = "Community Blocklist: $host",
+                                matchedKeyword = host
+                            )
+                        }
+                    }
+                }
+
                 // 3A. Strict check on Browser URL / Search Bar: if the user explicitly typed/navigated to an explicit keyword in the address bar
                 if (urlBarText.isNotBlank()) {
                     val urlKeywordMatcher = EXPLICIT_KEYWORDS.matcher(urlBarText)

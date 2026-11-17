@@ -1,0 +1,6 @@
+- Offline signed QR/TOTP partner unlock & JSON policy import/export.
+- Opt-in partner webhook tamper and heartbeat alerts (ntfy, Discord, Slack) with zero PII.
+- Dynamic community blocklist subscriptions with local streaming parser.
+- Encrypted DNS (DoH/DoT) and VPN coexistence mode.
+- AndroidKeyStore AES-256-GCM encrypted preferences & multi-OEM self-defense.
+- Manifest V3 browser extension and verified reproducible signing for Obtainium in-place updates.

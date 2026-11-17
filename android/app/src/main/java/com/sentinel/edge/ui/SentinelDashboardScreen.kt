@@ -36,18 +36,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sentinel.edge.R
+import com.sentinel.edge.decision.CommunityBlocklistPreset
 import com.sentinel.edge.decision.CustomFilterManager
 import com.sentinel.edge.decision.DecisionEngine
 import com.sentinel.edge.decision.DecisionTrigger
 import com.sentinel.edge.decision.LastBlockedItem
 import com.sentinel.edge.decision.LastInspectionContext
+import com.sentinel.edge.decision.UpstreamDnsProvider
+import com.sentinel.edge.decision.UpstreamDnsResolver
+import com.sentinel.edge.decision.UpstreamDnsTransport
 import com.sentinel.edge.interceptor.SentinelDnsVpnService
 import com.sentinel.edge.learning.VectorStoreRepository
 import com.sentinel.edge.ml.TFLiteEmbeddingEngine
+import com.sentinel.edge.policy.PartnerWebhookManager
 import com.sentinel.edge.policy.PolicyEnforcementManager
+import com.sentinel.edge.policy.WebhookAlertEvent
+import com.sentinel.edge.policy.WebhookPayloadFormatter
 import com.sentinel.edge.ui.accountability.AccountabilityPasscodeDialog
 import com.sentinel.edge.ui.feedback.BlockedContentFeedbackDialog
+import com.sentinel.edge.worker.CommunityBlocklistWorker
+import com.sentinel.edge.worker.PartnerHeartbeatWorker
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * SentinelDashboardScreen (CapyGuard Zen Shield Dashboard)
@@ -118,6 +130,30 @@ fun SentinelDashboardScreen(
     var activeFilterTab by remember { mutableStateOf(0) } // 0 = Blocked, 1 = Whitelist
     var showAdvancedAdbSection by remember { mutableStateOf(false) }
 
+    // P1.1 Policy Import Dialog
+    var showImportPolicyDialog by remember { mutableStateOf(false) }
+    var importPolicyText by remember { mutableStateOf("") }
+
+    // P1.2 Partner Webhook State
+    val webhookManager = remember { PartnerWebhookManager(context) }
+    var webhookEnabled by remember(resumeKey) { mutableStateOf(webhookManager.isEnabled()) }
+    var webhookUrlInput by remember(resumeKey) { mutableStateOf(webhookManager.getWebhookUrl()) }
+    var webhookLastStatus by remember(resumeKey) { mutableStateOf(webhookManager.getLastDispatchStatus()) }
+
+    // P1.3 Community Blocklist State
+    var selectedCommunityPreset by remember(resumeKey) { mutableStateOf(customFilterManager.getCommunityPreset()) }
+    var communityCustomUrl by remember(resumeKey) { mutableStateOf(customFilterManager.getCommunityCustomUrl()) }
+    var communityAutoRefresh by remember(resumeKey) { mutableStateOf(customFilterManager.isCommunityAutoRefreshEnabled()) }
+    var communityDomainCount by remember(resumeKey) { mutableStateOf(customFilterManager.getCommunityDomainCount()) }
+    var communityLastUpdatedMs by remember(resumeKey) { mutableStateOf(customFilterManager.getCommunityLastUpdatedMs()) }
+    var isRefreshingCommunity by remember { mutableStateOf(false) }
+
+    // P2.1 Encrypted Upstream DNS & VPN Coexistence State
+    var vpnCoexistenceMode by remember(resumeKey) { mutableStateOf(customFilterManager.isVpnCoexistenceModeEnabled()) }
+    var selectedDnsProvider by remember(resumeKey) { mutableStateOf(customFilterManager.getUpstreamDnsProvider()) }
+    var selectedDnsTransport by remember(resumeKey) { mutableStateOf(customFilterManager.getUpstreamDnsTransport()) }
+    var nextDnsProfileId by remember(resumeKey) { mutableStateOf(customFilterManager.getNextDnsProfileId()) }
+
     LaunchedEffect(resumeKey) {
         vectorCount = vectorStore.getCount()
         isA11yActive = isAccessibilityServiceEnabled(context)
@@ -132,6 +168,18 @@ fun SentinelDashboardScreen(
         settingsSelfDefenseEnabled = customFilterManager.isSettingsSelfDefenseEnabled()
         nightOwlModeEnabled = customFilterManager.isNightOwlModeEnabled()
         isNightWatchActiveNow = customFilterManager.isNightWatchCurrentlyActive()
+        webhookEnabled = webhookManager.isEnabled()
+        webhookUrlInput = webhookManager.getWebhookUrl()
+        webhookLastStatus = webhookManager.getLastDispatchStatus()
+        selectedCommunityPreset = customFilterManager.getCommunityPreset()
+        communityCustomUrl = customFilterManager.getCommunityCustomUrl()
+        communityAutoRefresh = customFilterManager.isCommunityAutoRefreshEnabled()
+        communityDomainCount = customFilterManager.getCommunityDomainCount()
+        communityLastUpdatedMs = customFilterManager.getCommunityLastUpdatedMs()
+        vpnCoexistenceMode = customFilterManager.isVpnCoexistenceModeEnabled()
+        selectedDnsProvider = customFilterManager.getUpstreamDnsProvider()
+        selectedDnsTransport = customFilterManager.getUpstreamDnsTransport()
+        nextDnsProfileId = customFilterManager.getNextDnsProfileId()
     }
 
     if (showFeedbackDialog) {
@@ -162,6 +210,72 @@ fun SentinelDashboardScreen(
                 } else {
                     policyStatus = policyManager.getPolicyStatus()
                     statusNotification = "Accountability Partner Lock armed by ${policyStatus.partnerName}!"
+                }
+            }
+        )
+    }
+
+    if (showImportPolicyDialog) {
+        AlertDialog(
+            onDismissRequest = { showImportPolicyDialog = false },
+            containerColor = Color(0xFF1C1917),
+            title = {
+                Text(
+                    text = "Import Policy JSON (capyguard-policy-v1)",
+                    color = Color(0xFFFEF3C7),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Paste a capyguard-policy-v1 JSON snapshot exported from CapyGuard or the Web Partner Portal.",
+                        color = Color(0xFFA8A29E),
+                        fontSize = 12.sp
+                    )
+                    OutlinedTextField(
+                        value = importPolicyText,
+                        onValueChange = { importPolicyText = it },
+                        placeholder = { Text("{\"schema\":\"capyguard-policy-v1\", ...}", fontSize = 11.sp) },
+                        minLines = 5,
+                        maxLines = 8,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color(0xFFD97706),
+                            unfocusedBorderColor = Color(0xFF44403C),
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (customFilterManager.importPolicyJson(importPolicyText)) {
+                            customBlockedTerms = customFilterManager.getCustomBlockedTerms()
+                            whitelistedDomains = customFilterManager.getWhitelistedDomains()
+                            socialFeedShieldEnabled = customFilterManager.isSocialFeedShieldEnabled()
+                            incognitoGuardEnabled = customFilterManager.isIncognitoGuardEnabled()
+                            settingsSelfDefenseEnabled = customFilterManager.isSettingsSelfDefenseEnabled()
+                            nightOwlModeEnabled = customFilterManager.isNightOwlModeEnabled()
+                            isNightWatchActiveNow = customFilterManager.isNightWatchCurrentlyActive()
+                            showImportPolicyDialog = false
+                            importPolicyText = ""
+                            statusNotification = "Imported capyguard-policy-v1 rules & guards!"
+                        } else {
+                            statusNotification = "Invalid capyguard-policy-v1 JSON."
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706))
+                ) {
+                    Text("Import", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportPolicyDialog = false }) {
+                    Text("Cancel", color = Color(0xFFA8A29E))
                 }
             }
         )
@@ -535,6 +649,129 @@ fun SentinelDashboardScreen(
                 }
             }
 
+            // 3A. Partner Webhook Alerts (Optional, Metadata-Only)
+            item {
+                val detectedWebhookFormat = WebhookPayloadFormatter.detectFormat(webhookUrlInput)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1917)),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, Color(0xFF44403C)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Partner Webhook Alerts (Optional)",
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFFEF3C7),
+                                fontSize = 15.sp
+                            )
+                            Text(
+                                text = if (webhookEnabled) detectedWebhookFormat.name else "OFF",
+                                color = if (webhookEnabled) Color(0xFF34D399) else Color(0xFF78716C),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Text(
+                            text = "Metadata-only: sends only event type + UTC timestamp to your own ntfy, Discord, Slack, or JSON webhook. Zero URLs, screen text, or images ever leave your device.",
+                            fontSize = 11.sp,
+                            color = Color(0xFFA8A29E),
+                            lineHeight = 16.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Enable Tamper & 12h Heartbeat Alerts",
+                                fontSize = 12.sp,
+                                color = Color(0xFFE7E5E4)
+                            )
+                            Switch(
+                                checked = webhookEnabled,
+                                onCheckedChange = { next ->
+                                    if (!next && policyStatus.isAccountabilityArmed) {
+                                        isSettingNewPasscode = false
+                                        showAccountabilityDialog = true
+                                        statusNotification = "Partner PIN required to disable webhook alerts."
+                                    } else {
+                                        webhookEnabled = next
+                                        webhookManager.saveConfig(next, webhookUrlInput)
+                                        PartnerHeartbeatWorker.syncSchedule(context)
+                                    }
+                                }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        OutlinedTextField(
+                            value = webhookUrlInput,
+                            onValueChange = { webhookUrlInput = it },
+                            label = { Text("Webhook URL (ntfy.sh, Discord, Slack, HTTPS)", fontSize = 11.sp) },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Color(0xFFD97706),
+                                unfocusedBorderColor = Color(0xFF44403C),
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Button(
+                            onClick = {
+                                if (policyStatus.isAccountabilityArmed && webhookUrlInput.trim() != webhookManager.getWebhookUrl()) {
+                                    isSettingNewPasscode = false
+                                    showAccountabilityDialog = true
+                                    statusNotification = "Partner PIN required to change webhook URL."
+                                    return@Button
+                                }
+                                webhookManager.saveConfig(webhookEnabled, webhookUrlInput)
+                                PartnerHeartbeatWorker.syncSchedule(context)
+                                coroutineScope.launch {
+                                    val res = webhookManager.dispatchEvent(WebhookAlertEvent.TEST_PING, force = true)
+                                    webhookLastStatus = webhookManager.getLastDispatchStatus()
+                                    statusNotification = if (res.success) {
+                                        "Webhook test ping succeeded (HTTP ${res.statusCode ?: 200})."
+                                    } else {
+                                        "Webhook test ping failed: ${res.error ?: "unknown"}"
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF292524)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Save & Send Test Ping", fontSize = 12.sp, color = Color(0xFFFDE68A))
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Last status: $webhookLastStatus",
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = Color(0xFF78716C)
+                        )
+                    }
+                }
+            }
+
             // 3B. Smart Zen Guards (Incognito, Settings Self-Defense, Night Owl, Visual Memory)
             item {
                 Card(
@@ -574,32 +811,241 @@ fun SentinelDashboardScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // Toggle 00: Local Zero-Telemetry DNS Sinkhole VPN (1.1.1.3 + Offline Blocklist)
+                        // Toggle 00A: VPN Coexistence Mode (Use with WireGuard / Mullvad / Tailscale)
                         GuardToggleRow(
-                            title = "🌐 Local DNS Sinkhole VPN (${if (isDnsVpnActive) "$dnsBlockedCount blocked" else "1.1.1.3"})",
-                            subtitle = "Blocks 100+ adult domains & custom blocklist at the DNS layer—even inside FLAG_SECURE browsers & WebViews—with zero speed penalty.",
-                            checked = isDnsVpnActive,
-                            onCheckedChange = { wantEnabled ->
-                                if (!wantEnabled && policyStatus.isAccountabilityArmed) {
-                                    statusNotification = "Locked by ${policyStatus.partnerName}! Partner PIN required to turn off DNS Sinkhole."
+                            title = "🔀 VPN Coexistence Mode (WireGuard / Mullvad / Tailscale)",
+                            subtitle = "Pauses CapyGuard's local VpnService so external VPNs can run, while keeping Accessibility, TFLite, k-NN & Private DNS guidance active.",
+                            checked = vpnCoexistenceMode,
+                            onCheckedChange = { wantCoexistence ->
+                                if (wantCoexistence && policyStatus.isAccountabilityArmed) {
+                                    statusNotification = "Locked by ${policyStatus.partnerName}! Partner PIN required to enable VPN Coexistence Mode."
                                     isSettingNewPasscode = false
                                     showAccountabilityDialog = true
-                                } else if (wantEnabled) {
-                                    val prepareIntent = VpnService.prepare(context)
-                                    if (prepareIntent != null) {
-                                        vpnPermissionLauncher.launch(prepareIntent)
-                                    } else {
-                                        startDnsVpnService(context)
-                                        isDnsVpnActive = true
-                                        statusNotification = "Local DNS Sinkhole Shield (1.1.1.3) started!"
-                                    }
                                 } else {
-                                    stopDnsVpnService(context)
-                                    isDnsVpnActive = false
-                                    statusNotification = "Local DNS Sinkhole Shield stopped."
+                                    customFilterManager.setVpnCoexistenceModeEnabled(wantCoexistence)
+                                    vpnCoexistenceMode = wantCoexistence
+                                    if (wantCoexistence) {
+                                        stopDnsVpnService(context)
+                                        isDnsVpnActive = false
+                                        statusNotification = "VPN Coexistence Mode enabled. Configure System Private DNS below."
+                                    } else {
+                                        statusNotification = "VPN Coexistence Mode disabled. You can start Local DNS Sinkhole VPN."
+                                    }
                                 }
                             }
                         )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        if (!vpnCoexistenceMode) {
+                            val activeTransportShort = when (selectedDnsTransport) {
+                                UpstreamDnsTransport.DOH -> "DoH"
+                                UpstreamDnsTransport.DOT -> "DoT"
+                                UpstreamDnsTransport.UDP -> "UDP"
+                            }
+                            // Toggle 00: Local Zero-Telemetry DNS Sinkhole VPN (DoH / DoT / UDP + Offline Blocklist)
+                            GuardToggleRow(
+                                title = "🌐 Local DNS Sinkhole VPN (${if (isDnsVpnActive) "$dnsBlockedCount blocked · $activeTransportShort" else "$activeTransportShort · ${selectedDnsProvider.label}"})",
+                                subtitle = "Blocks 100+ adult domains & custom blocklist at the DNS layer—even inside FLAG_SECURE browsers & WebViews—with encrypted upstream forwarding.",
+                                checked = isDnsVpnActive,
+                                onCheckedChange = { wantEnabled ->
+                                    if (!wantEnabled && policyStatus.isAccountabilityArmed) {
+                                        statusNotification = "Locked by ${policyStatus.partnerName}! Partner PIN required to turn off DNS Sinkhole."
+                                        isSettingNewPasscode = false
+                                        showAccountabilityDialog = true
+                                    } else if (wantEnabled) {
+                                        val prepareIntent = VpnService.prepare(context)
+                                        if (prepareIntent != null) {
+                                            vpnPermissionLauncher.launch(prepareIntent)
+                                        } else {
+                                            startDnsVpnService(context)
+                                            isDnsVpnActive = true
+                                            statusNotification = "Local DNS Sinkhole ($activeTransportShort · ${selectedDnsProvider.label}) started!"
+                                        }
+                                    } else {
+                                        stopDnsVpnService(context)
+                                        isDnsVpnActive = false
+                                        statusNotification = "Local DNS Sinkhole Shield stopped."
+                                    }
+                                }
+                            )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Text(
+                                text = "Encrypted Upstream Transport",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFD6D3D1)
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                UpstreamDnsTransport.values().forEach { transport ->
+                                    val selected = selectedDnsTransport == transport
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable {
+                                                customFilterManager.setUpstreamDnsTransport(transport)
+                                                selectedDnsTransport = transport
+                                            },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (selected) Color(0xFF14532D) else Color(0xFF292524),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (selected) Color(0xFF22C55E) else Color(0xFF44403C)
+                                        )
+                                    ) {
+                                        Text(
+                                            text = when (transport) {
+                                                UpstreamDnsTransport.DOH -> "DoH"
+                                                UpstreamDnsTransport.DOT -> "DoT :853"
+                                                UpstreamDnsTransport.UDP -> "UDP :53"
+                                            },
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (selected) Color(0xFFDCFCE7) else Color(0xFFA8A29E),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Text(
+                                text = "Upstream DNS Provider",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFD6D3D1)
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                UpstreamDnsProvider.values().toList().chunked(2).forEach { rowProviders ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        rowProviders.forEach { provider ->
+                                            val selected = selectedDnsProvider == provider
+                                            Surface(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clickable {
+                                                        customFilterManager.setUpstreamDnsProvider(provider)
+                                                        selectedDnsProvider = provider
+                                                    },
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = if (selected) Color(0xFF1E3A8A) else Color(0xFF292524),
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (selected) Color(0xFF60A5FA) else Color(0xFF44403C)
+                                                )
+                                            ) {
+                                                Text(
+                                                    text = provider.label,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = if (selected) Color(0xFFDBEAFE) else Color(0xFFA8A29E),
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (selectedDnsProvider == UpstreamDnsProvider.NEXTDNS) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = nextDnsProfileId,
+                                    onValueChange = { raw ->
+                                        nextDnsProfileId = raw
+                                        customFilterManager.setNextDnsProfileId(raw)
+                                    },
+                                    label = { Text("NextDNS Profile ID (e.g. abc123)", fontSize = 12.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        } else {
+                            val privateDnsHost = UpstreamDnsResolver.getPrivateDnsHostname(
+                                provider = selectedDnsProvider,
+                                nextDnsProfileId = nextDnsProfileId
+                            )
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                                border = BorderStroke(1.dp, Color(0xFF38BDF8)),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(
+                                        text = "🛡️ Private DNS Coexistence Setup",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFE0F2FE)
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "Local VpnService is paused so WireGuard / Mullvad / Tailscale can run. Accessibility + TFLite + k-NN + Community Blocklist remain active. Set Android System Private DNS to:",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFFCBD5E1)
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = Color(0xFF0F172A),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = privateDnsHost,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 12.sp,
+                                            color = Color(0xFF38BDF8),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                clipboardManager.setText(AnnotatedString(privateDnsHost))
+                                                statusNotification = "Copied Private DNS hostname: $privateDnsHost"
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Copy Hostname", fontSize = 11.sp)
+                                        }
+                                        Button(
+                                            onClick = {
+                                                val intent = Intent(Settings.ACTION_WIRELESS_SETTINGS).apply {
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                                try {
+                                                    context.startActivity(intent)
+                                                } catch (_: Exception) {
+                                                    context.startActivity(
+                                                        Intent(Settings.ACTION_SETTINGS).apply {
+                                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        }
+                                                    )
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Private DNS Settings", fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
                         Spacer(modifier = Modifier.height(10.dp))
 
@@ -931,6 +1377,219 @@ fun SentinelDashboardScreen(
                                 }
                             }
                         }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HorizontalDivider(color = Color(0xFF292524))
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val exported = customFilterManager.exportPolicyJson()
+                                    clipboardManager.setText(AnnotatedString(exported))
+                                    statusNotification = "Copied capyguard-policy-v1 JSON to clipboard."
+                                },
+                                border = BorderStroke(1.dp, Color(0xFF44403C)),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Export Policy JSON", fontSize = 11.sp, color = Color(0xFFFDE68A))
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    if (policyStatus.isAccountabilityArmed) {
+                                        isSettingNewPasscode = false
+                                        showAccountabilityDialog = true
+                                        statusNotification = "Partner PIN required to import policy while armed."
+                                    } else {
+                                        showImportPolicyDialog = true
+                                    }
+                                },
+                                border = BorderStroke(1.dp, Color(0xFF44403C)),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Import Policy JSON", fontSize = 11.sp, color = Color(0xFF6EE7B7))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4B. Community Blocklist Subscriptions (P1.3)
+            item {
+                val formattedLastUpdated = remember(communityLastUpdatedMs) {
+                    if (communityLastUpdatedMs <= 0L) {
+                        "Never"
+                    } else {
+                        SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(communityLastUpdatedMs))
+                    }
+                }
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1917)),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, Color(0xFF44403C)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Community Blocklist Subscriptions",
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFFEF3C7),
+                                fontSize = 15.sp
+                            )
+                            Text(
+                                text = "$communityDomainCount DOMAINS",
+                                color = if (communityDomainCount > 0) Color(0xFF34D399) else Color(0xFF78716C),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Text(
+                            text = "Optional open-source adult/ad blocklists (HaGeZi, StevenBlack, or custom HTTPS URL) enforced in both the Local DNS Sinkhole and Accessibility Fast-Path.",
+                            fontSize = 11.sp,
+                            color = Color(0xFFA8A29E),
+                            lineHeight = 16.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            CommunityBlocklistPreset.entries.forEach { preset ->
+                                val isSelected = selectedCommunityPreset == preset
+                                Surface(
+                                    color = if (isSelected) Color(0xFF292524) else Color(0xFF12100E),
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isSelected) Color(0xFFD97706) else Color(0xFF292524)
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (preset == CommunityBlocklistPreset.NONE && policyStatus.isAccountabilityArmed) {
+                                                isSettingNewPasscode = false
+                                                showAccountabilityDialog = true
+                                                statusNotification = "Partner PIN required to disable community blocklist."
+                                            } else {
+                                                selectedCommunityPreset = preset
+                                                customFilterManager.setCommunityPreset(preset)
+                                                communityDomainCount = customFilterManager.getCommunityDomainCount()
+                                                communityLastUpdatedMs = customFilterManager.getCommunityLastUpdatedMs()
+                                            }
+                                        }
+                                ) {
+                                    Text(
+                                        text = if (isSelected) "● ${preset.label}" else "○ ${preset.label}",
+                                        fontSize = 12.sp,
+                                        color = if (isSelected) Color(0xFFFDE68A) else Color(0xFFD6D3D1),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (selectedCommunityPreset == CommunityBlocklistPreset.CUSTOM) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = communityCustomUrl,
+                                onValueChange = {
+                                    communityCustomUrl = it
+                                    customFilterManager.setCommunityCustomUrl(it)
+                                },
+                                label = { Text("Custom HTTPS Blocklist URL", fontSize = 11.sp) },
+                                singleLine = true,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = Color(0xFFD97706),
+                                    unfocusedBorderColor = Color(0xFF44403C),
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Weekly Auto-Refresh (Wi-Fi/Connected)",
+                                fontSize = 12.sp,
+                                color = Color(0xFFE7E5E4)
+                            )
+                            Switch(
+                                checked = communityAutoRefresh,
+                                onCheckedChange = { enabled ->
+                                    if (!enabled && policyStatus.isAccountabilityArmed) {
+                                        isSettingNewPasscode = false
+                                        showAccountabilityDialog = true
+                                        statusNotification = "Partner PIN required to disable auto-refresh."
+                                    } else {
+                                        communityAutoRefresh = enabled
+                                        customFilterManager.setCommunityAutoRefreshEnabled(enabled)
+                                        if (enabled) {
+                                            CommunityBlocklistWorker.scheduleWeekly(context)
+                                        } else {
+                                            CommunityBlocklistWorker.cancel(context)
+                                        }
+                                    }
+                                }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Button(
+                            onClick = {
+                                if (isRefreshingCommunity) return@Button
+                                isRefreshingCommunity = true
+                                coroutineScope.launch {
+                                    val res = customFilterManager.refreshCommunityBlocklist()
+                                    isRefreshingCommunity = false
+                                    communityDomainCount = customFilterManager.getCommunityDomainCount()
+                                    communityLastUpdatedMs = customFilterManager.getCommunityLastUpdatedMs()
+                                    res.onSuccess { count ->
+                                        statusNotification = "Loaded $count community blocklist domains."
+                                    }.onFailure { err ->
+                                        statusNotification = "Blocklist refresh failed: ${err.message}"
+                                    }
+                                }
+                            },
+                            enabled = !isRefreshingCommunity && selectedCommunityPreset != CommunityBlocklistPreset.NONE,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (isRefreshingCommunity) "Downloading & Parsing..." else "Refresh Now",
+                                fontSize = 12.sp,
+                                color = Color.White
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "$communityDomainCount domains loaded · Last updated: $formattedLastUpdated",
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = Color(0xFF78716C)
+                        )
                     }
                 }
             }

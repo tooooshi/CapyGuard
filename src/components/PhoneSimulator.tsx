@@ -1,6 +1,8 @@
 import type React from 'react';
 import { useState } from 'react';
 import { useInterval } from '../hooks/useInterval';
+import capybaraShieldEmblem from '../assets/images/capybara_shield_emblem_1794195910414.jpg';
+import capybaraZenGuardian from '../assets/images/capybara_zen_guardian_1794195910418.jpg';
 import {
   Shield,
   ShieldAlert,
@@ -299,7 +301,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                     >
                       <div className="w-12 h-12 rounded-2xl bg-[#1c1917] border border-amber-600/60 overflow-hidden shadow-lg shadow-amber-950/60 group-hover:scale-105 transition-transform flex items-center justify-center p-0.5">
                         <img 
-                          src="/src/assets/images/capybara_shield_emblem_1794195910414.jpg" 
+                          src={capybaraShieldEmblem} 
                           alt="CapyGuard" 
                           className="w-full h-full object-cover rounded-xl"
                         />
@@ -818,7 +820,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                   <div className="flex items-center gap-2">
                     <div className="w-6 h-6 rounded-lg overflow-hidden border border-amber-600/60">
                       <img 
-                        src="/src/assets/images/capybara_shield_emblem_1794195910414.jpg" 
+                        src={capybaraShieldEmblem} 
                         alt="CapyGuard" 
                         className="w-full h-full object-cover"
                       />
@@ -950,7 +952,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                 <div className="pt-4 space-y-2.5 flex flex-col items-center">
                   <div className="relative">
                     <img 
-                      src="/src/assets/images/capybara_zen_guardian_1794195910418.jpg" 
+                      src={capybaraZenGuardian} 
                       alt="Capybara Zen Guardian" 
                       className="w-24 h-24 rounded-2xl object-cover shadow-2xl border-2 border-amber-500/70 ring-2 ring-amber-950/80"
                     />
