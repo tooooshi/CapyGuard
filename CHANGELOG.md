@@ -6,6 +6,13 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.13.3] - 2026-11-17 (`versionCode = 32`)
+### Fixed
+- **Browser Social-Feed AI Thirst-Trap Detection (`DecisionEngine.kt`, `SentinelAccessibilityService.kt`, `DecisionEngineUnitTest.kt`)**:
+  - Recognized social web domains (`instagram.com`, `tiktok.com`, etc.) in `BROWSER_PACKAGES` via host-extracted `urlBarText` (`isSocialMediaContext`) so Chrome on `instagram.com` activates Social Feed Shield thresholds (`0.55f`) and `SOCIAL_REVEALING_TRIGGERS` without false-positiving on search queries or spoofed hostnames.
+  - Prevented `InferenceZone.SAFE` from short-circuiting before Social Feed Shield and Night Owl rules evaluate.
+  - Cropped top 15% + bottom 10% browser/social chrome on portrait frames before `224×224` TFLite scaling, passed `urlBarText` and `hasEmbeddedWebOrAd` to `evaluateScreenFrame`, reset `consecutiveSafeFrames` on `TYPE_VIEW_SCROLLED`, and raised browser DOM inspection limit to `500` nodes.
+
 ## [0.13.2] - 2026-11-17 (`versionCode = 31`)
 ### Fixed
 - **EncryptedPrefsStore Unit Tests (`DecisionEncryptedPrefsStoreTest.kt`, `EncryptedPrefsStoreTest.kt`)**:

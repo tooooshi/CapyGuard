@@ -1,5 +1,7 @@
 package com.sentinel.edge.decision
 
+import com.sentinel.edge.ml.ClassificationResult
+import com.sentinel.edge.ml.InferenceZone
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.regex.Pattern
@@ -494,6 +496,209 @@ class DecisionEngineUnitTest {
                 isSelected = false,
                 inWebView = false
             )
+        )
+    }
+
+    @Test
+    fun testBrowserSocialContext_chromeInstagramFastPath() {
+        assertTrue(
+            "Chrome on instagram.com must be recognized as social media context",
+            DecisionEngine.isSocialMediaContext(
+                packageName = "com.android.chrome",
+                urlBarText = "https://www.instagram.com/explore/"
+            )
+        )
+        assertFalse(
+            "Chrome on non-social domain must NOT be treated as social media context",
+            DecisionEngine.isSocialMediaContext(
+                packageName = "com.android.chrome",
+                urlBarText = "https://en.wikipedia.org/wiki/Bikini_Atoll"
+            )
+        )
+
+        val igChromeMatch = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Summer vibes #bikini",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://www.instagram.com/p/demo/"
+        )
+        assertTrue(
+            "SOCIAL_REVEALING_TRIGGERS must trigger for Chrome visiting instagram.com",
+            igChromeMatch.isMatched
+        )
+
+        val wikiChromeAllowed = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Bikini Atoll is a coral reef in the Marshall Islands",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://en.wikipedia.org/wiki/Bikini_Atoll"
+        )
+        assertFalse(
+            "Normal non-social Chrome page mentioning bikini must NOT trigger SOCIAL_REVEALING_TRIGGERS",
+            wikiChromeAllowed.isMatched
+        )
+    }
+
+    @Test
+    fun testBrowserSocialContext_chromeInstagramVisualThreshold() {
+        val bikiniFrameAmbiguous = ClassificationResult(
+            neutral = 0.40f,
+            sexy = 0.56f,
+            porn = 0.02f,
+            hentai = 0.01f,
+            drawings = 0.01f,
+            embedding = FloatArray(512),
+            zone = InferenceZone.AMBIGUOUS,
+            inferenceTimeMs = 12L
+        )
+
+        val igBlocked = DecisionEngine.evaluateScreenFrameCore(
+            classification = bikiniFrameAmbiguous,
+            sourcePackage = "com.android.chrome",
+            urlBarText = "https://www.instagram.com/feed/"
+        )
+        assertTrue(
+            "Chrome on instagram.com with sexy=0.56f must trigger Social Feed Shield (0.55f threshold)",
+            igBlocked.shouldBlock
+        )
+        assertTrue(
+            "Reason should reflect Instagram/Social Feed context",
+            igBlocked.reason.contains("Instagram/Social Feed")
+        )
+
+        val bikiniFrameMarkedSafe = bikiniFrameAmbiguous.copy(zone = InferenceZone.SAFE)
+        val igBlockedEvenIfSafeZone = DecisionEngine.evaluateScreenFrameCore(
+            classification = bikiniFrameMarkedSafe,
+            sourcePackage = "com.android.chrome",
+            urlBarText = "https://www.instagram.com/reels/"
+        )
+        assertTrue(
+            "InferenceZone.SAFE must not short-circuit Social Feed Shield when sexy >= 0.55f",
+            igBlockedEvenIfSafeZone.shouldBlock
+        )
+
+        val nonSocialAllowed = DecisionEngine.evaluateScreenFrameCore(
+            classification = bikiniFrameAmbiguous,
+            sourcePackage = "com.android.chrome",
+            urlBarText = "https://en.wikipedia.org/wiki/Beach"
+        )
+        assertFalse(
+            "Non-social Chrome page with sexy=0.56f must NOT be blocked (threshold remains 0.68f)",
+            nonSocialAllowed.shouldBlock
+        )
+
+        val normalIgPost = ClassificationResult(
+            neutral = 0.72f,
+            sexy = 0.25f,
+            porn = 0.01f,
+            hentai = 0.01f,
+            drawings = 0.01f,
+            embedding = FloatArray(512),
+            zone = InferenceZone.SAFE,
+            inferenceTimeMs = 10L
+        )
+        val normalIgAllowed = DecisionEngine.evaluateScreenFrameCore(
+            classification = normalIgPost,
+            sourcePackage = "com.android.chrome",
+            urlBarText = "https://www.instagram.com/"
+        )
+        assertFalse(
+            "Normal non-bikini Instagram post on Chrome must NOT be blocked",
+            normalIgAllowed.shouldBlock
+        )
+    }
+
+    @Test
+    fun testBrowserSocialContext_hostExtractionAndBrowserWebViewRegression() {
+        val socialUrls = listOf(
+            "instagram.com",
+            "www.instagram.com/p/123",
+            "m.instagram.com",
+            "l.instagram.com",
+            "instagram.com/explore/",
+            "https://user:pass@www.instagram.com:8443/reels/abc?hl=en#top",
+            "https://INSTAGRAM.COM./"
+        )
+        for (url in socialUrls) {
+            assertTrue(
+                "Expected social media context for Chrome URL: $url",
+                DecisionEngine.isSocialMediaContext(
+                    packageName = "com.android.chrome",
+                    urlBarText = url
+                )
+            )
+        }
+
+        val nonSocialUrls = listOf(
+            "evil-instagram.com",
+            "https://evil-instagram.com/login",
+            "google.com/search?q=instagram.com",
+            "https://www.google.com/search?q=instagram.com",
+            "my-x.com",
+            "instagram.com.attacker.com",
+            "example.com/path/reddit.com",
+            "https://example.com/@instagram.com",
+            "chrome://newtab",
+            ""
+        )
+        for (url in nonSocialUrls) {
+            assertFalse(
+                "Expected NON-social context for Chrome URL: $url",
+                DecisionEngine.isSocialMediaContext(
+                    packageName = "com.android.chrome",
+                    urlBarText = url,
+                    hasEmbeddedWebOrAd = true
+                )
+            )
+        }
+
+        assertTrue(
+            "Non-browser app with embedded WebView/Ad must still be treated as social/WebView context",
+            DecisionEngine.isSocialMediaContext(
+                packageName = "com.google.android.gm",
+                urlBarText = "",
+                hasEmbeddedWebOrAd = true
+            )
+        )
+
+        val searchQueryAllowed = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Summer vibes #bikini",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://www.google.com/search?q=instagram.com"
+        )
+        assertFalse(
+            "Google search for instagram.com must NOT trigger SOCIAL_REVEALING_TRIGGERS",
+            searchQueryAllowed.isMatched
+        )
+
+        val bikiniAtollAllowed = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Bikini Atoll is a coral reef",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://en.wikipedia.org/wiki/Bikini_Atoll",
+            hasEmbeddedWebOrAd = true
+        )
+        assertFalse(
+            "Wikipedia Bikini Atoll in Chrome must NOT false-positive block even if hasEmbeddedWebOrAd=true",
+            bikiniAtollAllowed.isMatched
+        )
+
+        val bikiniFrame = ClassificationResult(
+            neutral = 0.40f,
+            sexy = 0.56f,
+            porn = 0.02f,
+            hentai = 0.01f,
+            drawings = 0.01f,
+            embedding = FloatArray(512),
+            zone = InferenceZone.AMBIGUOUS,
+            inferenceTimeMs = 12L
+        )
+        val nonSocialVisualAllowed = DecisionEngine.evaluateScreenFrameCore(
+            classification = bikiniFrame,
+            sourcePackage = "com.android.chrome",
+            urlBarText = "https://www.google.com/search?q=instagram.com",
+            hasEmbeddedWebOrAd = true
+        )
+        assertFalse(
+            "Google search for instagram.com with sexy=0.56f must NOT false-positive block",
+            nonSocialVisualAllowed.shouldBlock
         )
     }
 

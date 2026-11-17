@@ -115,6 +115,116 @@ class DecisionEngine(
             "com.pinterest"
         )
 
+        val BROWSER_PACKAGES = setOf(
+            "com.android.chrome",
+            "com.chrome.beta",
+            "com.chrome.dev",
+            "com.chrome.canary",
+            "org.mozilla.firefox",
+            "org.mozilla.firefox_beta",
+            "org.mozilla.fenix",
+            "org.mozilla.fennec_fdroid",
+            "org.mozilla.focus",
+            "org.mozilla.klar",
+            "us.spotco.fennec_dos",
+            "com.sec.android.app.sbrowser",
+            "com.microsoft.emmx",
+            "com.brave.browser",
+            "com.brave.browser_beta",
+            "com.duckduckgo.mobile.android",
+            "com.opera.browser",
+            "com.opera.mini.native",
+            "com.opera.gx",
+            "com.vivaldi.browser",
+            "com.kiwibrowser.browser",
+            "mark.via.gp",
+            "mark.via"
+        )
+
+        val SOCIAL_WEB_DOMAINS: Set<String> = setOf(
+            "instagram.com",
+            "threads.net",
+            "facebook.com",
+            "fb.com",
+            "tiktok.com",
+            "x.com",
+            "twitter.com",
+            "reddit.com",
+            "snapchat.com",
+            "pinterest.com"
+        )
+
+        private val WHITESPACE_SPLIT = Regex("""\s+""")
+
+        private fun extractHostFromToken(token: String): String? {
+            var candidate = token.trim().lowercase()
+            if (candidate.isEmpty()) return null
+
+            val schemeIdx = candidate.indexOf("://")
+            if (schemeIdx >= 0) {
+                val scheme = candidate.substring(0, schemeIdx)
+                if (scheme != "http" && scheme != "https") {
+                    return null
+                }
+                candidate = candidate.substring(schemeIdx + 3)
+            } else if (
+                candidate.startsWith("about:") ||
+                candidate.startsWith("javascript:") ||
+                candidate.startsWith("data:") ||
+                candidate.startsWith("chrome:")
+            ) {
+                return null
+            }
+
+            val authorityEnd = candidate.indexOfAny(charArrayOf('/', '?', '#'))
+            if (authorityEnd >= 0) {
+                candidate = candidate.substring(0, authorityEnd)
+            }
+
+            val atIdx = candidate.lastIndexOf('@')
+            if (atIdx >= 0) {
+                candidate = candidate.substring(atIdx + 1)
+            }
+
+            val colonIdx = candidate.indexOf(':')
+            if (colonIdx >= 0) {
+                candidate = candidate.substring(0, colonIdx)
+            }
+
+            val host = candidate.trimEnd('.')
+            if (host.isEmpty() || host.startsWith('.') || host.contains("..")) {
+                return null
+            }
+            return host
+        }
+
+        /**
+         * Returns true when the active surface is a native social app, a non-browser app
+         * containing an embedded WebView/Ad, or a browser displaying a social-media web domain
+         * in [urlBarText].
+         */
+        fun isSocialMediaContext(
+            packageName: String,
+            urlBarText: String = "",
+            hasEmbeddedWebOrAd: Boolean = false
+        ): Boolean {
+            if (packageName in SOCIAL_APP_PACKAGES) {
+                return true
+            }
+            if (hasEmbeddedWebOrAd && packageName !in BROWSER_PACKAGES) {
+                return true
+            }
+            if (urlBarText.isNotBlank()) {
+                for (token in urlBarText.trim().split(WHITESPACE_SPLIT)) {
+                    val host = extractHostFromToken(token) ?: continue
+                    if (SOCIAL_WEB_DOMAINS.any { domain -> host == domain || host.endsWith(".$domain") }) {
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+
         private fun normalizeApostrophes(input: String): String {
             return input
                 .replace('\u2019', '\'')
@@ -465,7 +575,7 @@ class DecisionEngine(
 
             val combinedForUrlCheck = if (urlBarText.isNotBlank()) "$urlBarText $textPayload" else textPayload
             val lowerPayload = combinedForUrlCheck.lowercase()
-            val isSocialApp = currentPackage in SOCIAL_APP_PACKAGES || hasEmbeddedWebOrAd
+            val isSocialApp = isSocialMediaContext(currentPackage, urlBarText, hasEmbeddedWebOrAd)
 
             // Check if the screen is a benign technical/conversational chat discussing filters (e.g. "NSFW" in chat)
             val isConversationalFilterDiscussion = CONVERSATIONAL_FILTER_CONTEXT.matcher(textPayload).find() &&
@@ -619,6 +729,122 @@ class DecisionEngine(
 
             return FastPathResult(isMatched = false)
         }
+        internal fun evaluateScreenFrameCore(
+            classification: ClassificationResult,
+            sourcePackage: String,
+            urlBarText: String = "",
+            hasEmbeddedWebOrAd: Boolean = false,
+            isNightWatch: Boolean = false,
+            isSocialFeedShieldOn: Boolean = true,
+            lookupMemoryMatch: (FloatArray, Float) -> com.sentinel.edge.learning.MemoryMatchDecision = { _, _ ->
+                com.sentinel.edge.learning.MemoryMatchDecision(isMatch = false)
+            },
+            startTime: Long = System.currentTimeMillis()
+        ): DecisionResult {
+            val isSocialApp = isSocialMediaContext(sourcePackage, urlBarText, hasEmbeddedWebOrAd)
+
+            // Case A: Hard Block (Porn or Hentai > 0.85, or > 0.72 during Night Owl hours)
+            val hardBlockThreshold = if (isNightWatch) 0.72f else 0.85f
+            if (classification.zone == InferenceZone.HARD_BLOCK ||
+                classification.porn > hardBlockThreshold ||
+                classification.hentai > hardBlockThreshold
+            ) {
+                val dominantClass = if (classification.porn > classification.hentai) "Porn" else "Hentai"
+                val score = maxOf(classification.porn, classification.hentai)
+                return DecisionResult(
+                    shouldBlock = true,
+                    trigger = DecisionTrigger.TFLITE_HARD_BLOCK,
+                    reason = "Visual Model: $dominantClass confidence ${(score * 100).toInt()}%",
+                    classificationResult = classification,
+                    similarityScore = 0f,
+                    evaluatedInMs = System.currentTimeMillis() - startTime,
+                    sourcePackage = sourcePackage,
+                    capturedEmbedding = classification.embedding
+                )
+            }
+
+            val revealingThreshold = if (isSocialApp) 0.55f else 0.68f
+            val triggersSocialShield = isSocialFeedShieldOn && classification.sexy >= revealingThreshold
+            val triggersNightOwl = isNightWatch && classification.sexy > 0.68f
+
+            // Case B: Safe Zone (only short-circuit if neither Social Feed Shield nor Night Owl triggers)
+            if (classification.zone == InferenceZone.SAFE && !triggersSocialShield && !triggersNightOwl) {
+                return DecisionResult(
+                    shouldBlock = false,
+                    trigger = DecisionTrigger.NONE,
+                    reason = "Content Verified Safe (Neutral: ${(classification.neutral * 100).toInt()}%)",
+                    classificationResult = classification,
+                    similarityScore = 0f,
+                    evaluatedInMs = System.currentTimeMillis() - startTime,
+                    sourcePackage = sourcePackage,
+                    capturedEmbedding = classification.embedding
+                )
+            }
+
+            // Case C: Ambiguous Zone -> Pass 512-dim embedding to local k-NN Vector Memory
+            // Night Owl Zen Mode lowers similarity threshold from 0.88 to 0.82 for heightened protection
+            var bestSimilarity = 0f
+            if (classification.zone != InferenceZone.SAFE && classification.embedding.isNotEmpty()) {
+                val similarityThreshold = if (isNightWatch) 0.82f else 0.88f
+                val memoryMatch = lookupMemoryMatch(classification.embedding, similarityThreshold)
+                bestSimilarity = memoryMatch.bestSimilarity
+
+                if (memoryMatch.isMatch) {
+                    return DecisionResult(
+                        shouldBlock = true,
+                        trigger = DecisionTrigger.VECTOR_MEMORY_MATCH,
+                        reason = "Vector Memory Match: ${(memoryMatch.bestSimilarity * 100).toInt()}% similarity to learned pattern",
+                        classificationResult = classification,
+                        similarityScore = memoryMatch.bestSimilarity,
+                        evaluatedInMs = System.currentTimeMillis() - startTime,
+                        sourcePackage = sourcePackage,
+                        capturedEmbedding = classification.embedding,
+                        matchedVectorId = memoryMatch.matchedEntityId
+                    )
+                }
+            }
+
+            // Case D: Social Feed Shield (Bikini / Lingerie / Revealing Body Skin-Cluster Detection)
+            if (triggersSocialShield) {
+                val appLabel = if (isSocialApp) "Instagram/Social Feed" else "Screen"
+                return DecisionResult(
+                    shouldBlock = true,
+                    trigger = DecisionTrigger.TFLITE_HARD_BLOCK,
+                    reason = "👙 Social Feed Shield ($appLabel): Revealing skin-cluster exposure (${(classification.sexy * 100).toInt()}%) paused",
+                    classificationResult = classification,
+                    similarityScore = bestSimilarity,
+                    evaluatedInMs = System.currentTimeMillis() - startTime,
+                    sourcePackage = sourcePackage,
+                    capturedEmbedding = classification.embedding
+                )
+            }
+
+            // Case E: Night Owl Zen Mode: Also block high-skin-exposure visuals (> 68% Sexy score) late at night
+            if (triggersNightOwl) {
+                return DecisionResult(
+                    shouldBlock = true,
+                    trigger = DecisionTrigger.TFLITE_HARD_BLOCK,
+                    reason = "🌙 Night Owl Zen Guard: High visual skin exposure (${(classification.sexy * 100).toInt()}%) paused during late-night hours",
+                    classificationResult = classification,
+                    similarityScore = bestSimilarity,
+                    evaluatedInMs = System.currentTimeMillis() - startTime,
+                    sourcePackage = sourcePackage,
+                    capturedEmbedding = classification.embedding
+                )
+            }
+
+            // In ambiguous zone, but no memory vector matched > 0.88 -> Allow frame, but preserve context
+            return DecisionResult(
+                shouldBlock = false,
+                trigger = DecisionTrigger.NONE,
+                reason = "Ambiguous visual passed; highest vector memory similarity: ${"%.2f".format(bestSimilarity)}",
+                classificationResult = classification,
+                similarityScore = bestSimilarity,
+                evaluatedInMs = System.currentTimeMillis() - startTime,
+                sourcePackage = sourcePackage,
+                capturedEmbedding = classification.embedding
+            )
+        }
     }
 
     /**
@@ -653,16 +879,22 @@ class DecisionEngine(
         screenBitmap: Bitmap,
         sourcePackage: String,
         contextText: String = "",
-        skipFastPath: Boolean = false
+        skipFastPath: Boolean = false,
+        urlBarText: String = "",
+        hasEmbeddedWebOrAd: Boolean = false
     ): DecisionResult = withContext(Dispatchers.Default) {
         val startTime = System.currentTimeMillis()
         val isNightWatch = customFilterManager?.isNightWatchCurrentlyActive() == true
         val isSocialFeedShieldOn = customFilterManager?.isSocialFeedShieldEnabled() ?: true
-        val isSocialApp = sourcePackage in SOCIAL_APP_PACKAGES
 
         // 1. Fast-Path Heuristic Check on any text visible in frame (skipped if caller already evaluated it)
-        if (!skipFastPath && contextText.isNotBlank()) {
-            val fastPath = evaluateFastPath(contextText, sourcePackage)
+        if (!skipFastPath && (contextText.isNotBlank() || urlBarText.isNotBlank())) {
+            val fastPath = evaluateFastPath(
+                textPayload = contextText,
+                currentPackage = sourcePackage,
+                urlBarText = urlBarText,
+                hasEmbeddedWebOrAd = hasEmbeddedWebOrAd
+            )
             if (fastPath.isMatched) {
                 val result = DecisionResult(
                     shouldBlock = true,
@@ -682,110 +914,20 @@ class DecisionEngine(
         // 2. TFLite Dual-Tensor Inference with fast perceptual dHash & skin/color pre-filter gate
         val classification = tfliteEngine.classifyFrame(screenBitmap, allowFastGate = true)
 
-        // Case A: Hard Block (Porn or Hentai > 0.85, or > 0.72 during Night Owl hours)
-        val hardBlockThreshold = if (isNightWatch) 0.72f else 0.85f
-        if (classification.zone == InferenceZone.HARD_BLOCK ||
-            classification.porn > hardBlockThreshold ||
-            classification.hentai > hardBlockThreshold
-        ) {
-            val dominantClass = if (classification.porn > classification.hentai) "Porn" else "Hentai"
-            val score = maxOf(classification.porn, classification.hentai)
-            val result = DecisionResult(
-                shouldBlock = true,
-                trigger = DecisionTrigger.TFLITE_HARD_BLOCK,
-                reason = "Visual Model: $dominantClass confidence ${(score * 100).toInt()}%",
-                classificationResult = classification,
-                similarityScore = 0f,
-                evaluatedInMs = System.currentTimeMillis() - startTime,
-                sourcePackage = sourcePackage,
-                capturedEmbedding = classification.embedding
-            )
-            updateLastBlockedContext(result)
-            return@withContext result
-        }
-
-        // Case B: Safe Zone
-        if (classification.zone == InferenceZone.SAFE) {
-            return@withContext DecisionResult(
-                shouldBlock = false,
-                trigger = DecisionTrigger.NONE,
-                reason = "Content Verified Safe (Neutral: ${(classification.neutral * 100).toInt()}%)",
-                classificationResult = classification,
-                similarityScore = 0f,
-                evaluatedInMs = System.currentTimeMillis() - startTime,
-                sourcePackage = sourcePackage,
-                capturedEmbedding = classification.embedding
-            )
-        }
-
-        // Case C: Ambiguous Zone -> Pass 512-dim embedding to local k-NN Vector Memory
-        // Night Owl Zen Mode lowers similarity threshold from 0.88 to 0.82 for heightened protection
-        val similarityThreshold = if (isNightWatch) 0.82f else 0.88f
-        val memoryMatch = vectorStore.isKnownNsfwMatch(classification.embedding, threshold = similarityThreshold)
-
-        if (memoryMatch.isMatch) {
-            val result = DecisionResult(
-                shouldBlock = true,
-                trigger = DecisionTrigger.VECTOR_MEMORY_MATCH,
-                reason = "Vector Memory Match: ${(memoryMatch.bestSimilarity * 100).toInt()}% similarity to learned pattern",
-                classificationResult = classification,
-                similarityScore = memoryMatch.bestSimilarity,
-                evaluatedInMs = System.currentTimeMillis() - startTime,
-                sourcePackage = sourcePackage,
-                capturedEmbedding = classification.embedding,
-                matchedVectorId = memoryMatch.matchedEntityId
-            )
-            updateLastBlockedContext(result)
-            return@withContext result
-        }
-
-        // Case D: Social Feed Shield (Bikini / Lingerie / Revealing Body Skin-Cluster Detection)
-        if (isSocialFeedShieldOn) {
-            val revealingThreshold = if (isSocialApp) 0.55f else 0.68f
-            if (classification.sexy >= revealingThreshold) {
-                val appLabel = if (isSocialApp) "Instagram/Social Feed" else "Screen"
-                val result = DecisionResult(
-                    shouldBlock = true,
-                    trigger = DecisionTrigger.TFLITE_HARD_BLOCK,
-                    reason = "👙 Social Feed Shield ($appLabel): Revealing skin-cluster exposure (${(classification.sexy * 100).toInt()}%) paused",
-                    classificationResult = classification,
-                    similarityScore = memoryMatch.bestSimilarity,
-                    evaluatedInMs = System.currentTimeMillis() - startTime,
-                    sourcePackage = sourcePackage,
-                    capturedEmbedding = classification.embedding
-                )
-                updateLastBlockedContext(result)
-                return@withContext result
-            }
-        }
-
-        // Case E: Night Owl Zen Mode: Also block high-skin-exposure visuals (> 68% Sexy score) late at night
-        if (isNightWatch && classification.sexy > 0.68f) {
-            val result = DecisionResult(
-                shouldBlock = true,
-                trigger = DecisionTrigger.TFLITE_HARD_BLOCK,
-                reason = "🌙 Night Owl Zen Guard: High visual skin exposure (${(classification.sexy * 100).toInt()}%) paused during late-night hours",
-                classificationResult = classification,
-                similarityScore = memoryMatch.bestSimilarity,
-                evaluatedInMs = System.currentTimeMillis() - startTime,
-                sourcePackage = sourcePackage,
-                capturedEmbedding = classification.embedding
-            )
-            updateLastBlockedContext(result)
-            return@withContext result
-        }
-
-        // In ambiguous zone, but no memory vector matched > 0.88 -> Allow frame, but preserve context
-        return@withContext DecisionResult(
-            shouldBlock = false,
-            trigger = DecisionTrigger.NONE,
-            reason = "Ambiguous visual passed; highest vector memory similarity: ${"%.2f".format(memoryMatch.bestSimilarity)}",
-            classificationResult = classification,
-            similarityScore = memoryMatch.bestSimilarity,
-            evaluatedInMs = System.currentTimeMillis() - startTime,
+        val result = evaluateScreenFrameCore(
+            classification = classification,
             sourcePackage = sourcePackage,
-            capturedEmbedding = classification.embedding
+            urlBarText = urlBarText,
+            hasEmbeddedWebOrAd = hasEmbeddedWebOrAd,
+            isNightWatch = isNightWatch,
+            isSocialFeedShieldOn = isSocialFeedShieldOn,
+            lookupMemoryMatch = { embedding, threshold ->
+                vectorStore.isKnownNsfwMatch(embedding, threshold = threshold)
+            },
+            startTime = startTime
         )
+        updateLastBlockedContext(result)
+        return@withContext result
     }
 
     private fun updateLastBlockedContext(result: DecisionResult) {

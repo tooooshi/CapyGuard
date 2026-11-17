@@ -36,7 +36,7 @@ enum class InferenceZone {
     /** Safe content: No intervention needed */
     SAFE,
 
-    /** Ambiguous zone: Requires k-NN vector memory inspection (Sexy > 0.60 or Porn in [0.40, 0.85]) */
+    /** Ambiguous zone: Requires k-NN vector memory inspection (Sexy > 0.54 or Porn in [0.40, 0.85]) */
     AMBIGUOUS,
 
     /** Immediate hard block: Porn or Hentai > 0.85 */

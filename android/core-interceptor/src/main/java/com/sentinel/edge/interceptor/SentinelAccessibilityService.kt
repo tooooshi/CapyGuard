@@ -367,7 +367,8 @@ class SentinelAccessibilityService : AccessibilityService() {
                 if (sourcePackage != lastMonitoredPackage ||
                     eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                     eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
-                    eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+                    eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
+                    eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
                 ) {
                     lastMonitoredPackage = sourcePackage
                     consecutiveSafeFrames = 0
@@ -491,7 +492,12 @@ class SentinelAccessibilityService : AccessibilityService() {
 
             if (isEvaluatingFrame.compareAndSet(false, true)) {
                 lastCaptureTimeMs = now
-                dispatchScreenshotCapture(sourcePackage, inspection.extractedText)
+                dispatchScreenshotCapture(
+                    sourcePackage = sourcePackage,
+                    extractedText = inspection.extractedText,
+                    urlBarText = inspection.urlBarText,
+                    hasEmbeddedWebOrAd = inspection.hasEmbeddedWebOrAd
+                )
             }
         } catch (t: Throwable) {
             Log.e(TAG, "Unhandled error in onAccessibilityEvent", t)
@@ -589,7 +595,9 @@ class SentinelAccessibilityService : AccessibilityService() {
                 dispatchScreenshotCapture(
                     sourcePackage = sourcePackage,
                     extractedText = inspection.extractedText,
-                    secureProbeOnly = useSecureProbeOnly
+                    secureProbeOnly = useSecureProbeOnly,
+                    urlBarText = inspection.urlBarText,
+                    hasEmbeddedWebOrAd = inspection.hasEmbeddedWebOrAd
                 )
             }
         } catch (t: Throwable) {
@@ -719,7 +727,7 @@ class SentinelAccessibilityService : AccessibilityService() {
         val maxNodesToInspect = when {
             isSettings -> 120
             !isPrimaryVisualPkg -> 45
-            isBrowser -> 250
+            isBrowser -> 500
             else -> 85
         }
 
@@ -738,7 +746,7 @@ class SentinelAccessibilityService : AccessibilityService() {
             val isNodeSelected = node.isSelected || node.isChecked
             val nodeInWebView = parentInWebView || isWebViewContainerNode(className, viewId)
 
-            if (!hasEmbeddedWebOrAd && DecisionEngine.isEmbeddedWebViewOrAdNode(className, viewId, nodeDesc)) {
+            if (!isBrowser && !hasEmbeddedWebOrAd && DecisionEngine.isEmbeddedWebViewOrAdNode(className, viewId, nodeDesc)) {
                 hasEmbeddedWebOrAd = true
             }
 
@@ -830,7 +838,9 @@ class SentinelAccessibilityService : AccessibilityService() {
     private fun dispatchScreenshotCapture(
         sourcePackage: String,
         extractedText: String,
-        secureProbeOnly: Boolean = false
+        secureProbeOnly: Boolean = false,
+        urlBarText: String = "",
+        hasEmbeddedWebOrAd: Boolean = false
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             takeScreenshot(
@@ -840,29 +850,63 @@ class SentinelAccessibilityService : AccessibilityService() {
                     override fun onSuccess(screenshotResult: ScreenshotResult) {
                         val hardwareBuffer = screenshotResult.hardwareBuffer
                         val colorSpace = screenshotResult.colorSpace
+                        var hwBitmap: Bitmap? = null
+                        var scaledHw: Bitmap? = null
+                        var softwareBitmap: Bitmap? = null
 
                         try {
                             if (secureProbeOnly) {
                                 isEvaluatingFrame.set(false)
                                 return
                             }
-                            val hwBitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, colorSpace)
+                            hwBitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, colorSpace)
                             if (hwBitmap != null) {
-                                // Downscale directly from HardwareBuffer to 224x224 before copying into CPU ARGB_8888 memory
-                                val scaledHw = Bitmap.createScaledBitmap(
-                                    hwBitmap,
-                                    TFLiteEmbeddingEngine.INPUT_WIDTH,
-                                    TFLiteEmbeddingEngine.INPUT_HEIGHT,
-                                    true
-                                )
-                                val smallSoftwareBitmap = scaledHw.copy(Bitmap.Config.ARGB_8888, false)
-                                if (scaledHw !== hwBitmap) {
-                                    scaledHw.recycle()
-                                }
-                                hwBitmap.recycle()
+                                val isBrowserOrSocial = BlockOverlayManager.isBrowserPackage(sourcePackage) ||
+                                        DecisionEngine.isSocialMediaContext(sourcePackage, urlBarText, hasEmbeddedWebOrAd)
+                                val shouldCropChrome = isBrowserOrSocial && hwBitmap.height > hwBitmap.width
 
-                                if (smallSoftwareBitmap != null) {
-                                    processScreenBuffer(smallSoftwareBitmap, sourcePackage, extractedText)
+                                val targetWidth = TFLiteEmbeddingEngine.INPUT_WIDTH
+                                val targetHeight = if (shouldCropChrome) {
+                                    // Preserve feed viewport aspect ratio by scaling so the middle 75% is 224px tall
+                                    (TFLiteEmbeddingEngine.INPUT_HEIGHT / 0.75f).toInt()
+                                } else {
+                                    TFLiteEmbeddingEngine.INPUT_HEIGHT
+                                }
+
+                                scaledHw = Bitmap.createScaledBitmap(hwBitmap, targetWidth, targetHeight, true)
+                                softwareBitmap = scaledHw.copy(Bitmap.Config.ARGB_8888, false)
+
+                                val finalBitmap = if (shouldCropChrome && softwareBitmap != null &&
+                                    softwareBitmap.height >= TFLiteEmbeddingEngine.INPUT_HEIGHT
+                                ) {
+                                    val cropTop = (softwareBitmap.height * 0.15f).toInt()
+                                        .coerceIn(0, softwareBitmap.height - TFLiteEmbeddingEngine.INPUT_HEIGHT)
+                                    val cropped = Bitmap.createBitmap(
+                                        softwareBitmap,
+                                        0,
+                                        cropTop,
+                                        TFLiteEmbeddingEngine.INPUT_WIDTH,
+                                        TFLiteEmbeddingEngine.INPUT_HEIGHT
+                                    )
+                                    if (cropped !== softwareBitmap) {
+                                        softwareBitmap.recycle()
+                                        softwareBitmap = null
+                                    }
+                                    cropped
+                                } else {
+                                    val result = softwareBitmap
+                                    softwareBitmap = null
+                                    result
+                                }
+
+                                if (finalBitmap != null) {
+                                    processScreenBuffer(
+                                        bitmap = finalBitmap,
+                                        sourcePackage = sourcePackage,
+                                        extractedText = extractedText,
+                                        urlBarText = urlBarText,
+                                        hasEmbeddedWebOrAd = hasEmbeddedWebOrAd
+                                    )
                                 } else {
                                     isEvaluatingFrame.set(false)
                                 }
@@ -873,6 +917,11 @@ class SentinelAccessibilityService : AccessibilityService() {
                             Log.e(TAG, "Error processing screenshot hardware buffer", e)
                             isEvaluatingFrame.set(false)
                         } finally {
+                            softwareBitmap?.recycle()
+                            if (scaledHw != null && scaledHw !== hwBitmap) {
+                                scaledHw.recycle()
+                            }
+                            hwBitmap?.recycle()
                             hardwareBuffer.close()
                         }
                     }
@@ -918,7 +967,9 @@ class SentinelAccessibilityService : AccessibilityService() {
     private fun processScreenBuffer(
         bitmap: Bitmap,
         sourcePackage: String,
-        extractedText: String
+        extractedText: String,
+        urlBarText: String = "",
+        hasEmbeddedWebOrAd: Boolean = false
     ) {
         serviceScope.launch {
             try {
@@ -927,7 +978,9 @@ class SentinelAccessibilityService : AccessibilityService() {
                     screenBitmap = bitmap,
                     sourcePackage = sourcePackage,
                     contextText = extractedText,
-                    skipFastPath = true
+                    skipFastPath = true,
+                    urlBarText = urlBarText,
+                    hasEmbeddedWebOrAd = hasEmbeddedWebOrAd
                 )
                 if (decision.shouldBlock) {
                     consecutiveSafeFrames = 0

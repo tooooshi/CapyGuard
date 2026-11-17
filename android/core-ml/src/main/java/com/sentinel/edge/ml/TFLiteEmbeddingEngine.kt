@@ -282,7 +282,7 @@ class TFLiteEmbeddingEngine(
             return InferenceZone.HARD_BLOCK
         }
 
-        // Ambiguous Zone: Sexy > 0.60 or Porn between 0.40 and 0.85
+        // Ambiguous Zone: Sexy > 0.54 or Porn between 0.40 and 0.85
         if (sexy > THRESHOLD_AMBIGUOUS_SEXY || (porn in THRESHOLD_AMBIGUOUS_PORN_MIN..THRESHOLD_HARD_BLOCK)) {
             return InferenceZone.AMBIGUOUS
         }
