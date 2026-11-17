@@ -8,3 +8,5 @@ coverage/
 !.env.example
 playwright-artifacts/
 playwright-report/
+.gradle/
+android/.gradle/

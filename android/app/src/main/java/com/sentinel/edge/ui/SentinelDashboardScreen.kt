@@ -1063,10 +1063,11 @@ fun SentinelDashboardScreen(
                                         val wikiAllowed = !decisionEngine.evaluateFastPath("https://en.wikipedia.org/wiki/Bikini_history", "com.android.chrome").isMatched
                                         val chatNsfwAllowed = !decisionEngine.evaluateFastPath("In these chats when you explain the filters in which NSFW is written in the chat", "com.android.chrome").isMatched
                                         val menuIncognitoAllowed = !DecisionEngine.isActiveIncognitoNode("New incognito tab", "", "com.android.chrome:id/new_incognito_tab_menu_id")
+                                        val closeIncognitoAllowed = !DecisionEngine.isActiveIncognitoNode("Close all Incognito tabs", "", "")
                                         val chromeIncognitoNtpText = "You’ve gone Incognito Now you can browse privately. However, downloads, bookmarks and reading list items will be saved. Your browsing history"
                                         val activeIncognitoCaught = DecisionEngine.isActiveIncognitoNode("You’ve gone Incognito", "", "com.android.chrome:id/new_tab_incognito_title") &&
                                                 !DecisionEngine.isBrowserOverflowMenu(chromeIncognitoNtpText)
-                                        checks.add("2. Fast-Path, Whitelist & Incognito Guard" to (explicitBlocked && wikiAllowed && chatNsfwAllowed && menuIncognitoAllowed && activeIncognitoCaught))
+                                        checks.add("2. Fast-Path, Whitelist & Incognito Guard" to (explicitBlocked && wikiAllowed && chatNsfwAllowed && menuIncognitoAllowed && closeIncognitoAllowed && activeIncognitoCaught))
 
                                         // 3. Instagram / Facebook AI Alt-Text Bikini Check
                                         val igAltMatch = DecisionEngine.META_AI_REVEALING_ALT_TEXT.matcher(

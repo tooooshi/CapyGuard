@@ -208,12 +208,36 @@ class DecisionEngineUnitTest {
                 viewId = "com.android.chrome:id/optional_toolbar_button"
             )
         )
-        assertTrue(
-            "Active 'Close all Incognito tabs' banner must trigger Incognito Guard",
+        assertFalse(
+            "Closing/leaving incognito tabs (e.g. 'Close all Incognito tabs' notification/button) must NOT trigger Incognito Guard",
             DecisionEngine.isActiveIncognitoNode(
                 nodeText = "Close all Incognito tabs",
                 nodeDesc = "",
                 viewId = ""
+            )
+        )
+        assertFalse(
+            "Close all private tabs must NOT trigger Incognito Guard",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "Close all private tabs",
+                nodeDesc = "",
+                viewId = ""
+            )
+        )
+        assertFalse(
+            "Switch or close incognito tabs must NOT trigger Incognito Guard",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "Switch or close incognito tabs",
+                nodeDesc = "",
+                viewId = ""
+            )
+        )
+        assertFalse(
+            "Direct click on 'Close all Incognito tabs' notification must NOT be treated as incognito launch",
+            DecisionEngine.isIncognitoLaunchClick(
+                nodeText = "Close all Incognito tabs",
+                nodeDesc = "",
+                viewId = "com.android.chrome:id/close_all_incognito_tabs"
             )
         )
         assertFalse(

@@ -5,6 +5,15 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Minor (`0.X.0`)**: New features (`feat`)
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
+## [0.12.2] - 2026-11-16 (`versionCode = 27`)
+### Fixed
+- **Permanent APK Signing Keystore for Obtainium Updates (`android/app/build.gradle.kts`, `capyguard.keystore`)**: Checked in a permanent 28-year RSA signing keystore (`capyguard.keystore`) and configured `signingConfigs.release` for both `debug` and `release` builds. This ensures GitHub Actions and local builds produce identical, reproducible certificate fingerprints across all releases, eliminating Obtainium's `"Signing certificate mismatch"` dialog and enabling seamless in-place APK updates without requiring an uninstall.
+- **Notification Drawer & System UI Incognito Lock-Out (`DecisionEngine.kt`, `SentinelAccessibilityService.kt`, `DecisionEngineUnitTest.kt`, `SentinelDashboardScreen.kt`)**:
+  - Excluded incognito dismiss/close actions (`"Close all incognito tabs"`, `"Close all private tabs"`, `"Switch or close incognito tabs"`, `"Leave incognito"`) from `ACTIVE_INCOGNITO_INDICATORS` and added `INCOGNITO_DISMISS_ACTIONS` exclusion in `isActiveIncognitoNode` and `isIncognitoLaunchClick`.
+  - Added strict system UI guardrails in `SentinelAccessibilityService.kt`: ignored events and roots from `com.android.systemui` and `android` so pulling down the notification shade or interacting with status bar notifications never triggers CapyGuard blocks.
+  - In `collectWindowInspection`, strictly filtered for `win.type == AccessibilityWindowInfo.TYPE_APPLICATION` and matching browser package so system windows and notification drawer views are never inspected as webpage content.
+  - On incognito tab interception, automatically dispatches `GLOBAL_ACTION_BACK` before the safe page redirect to cleanly close/back out of newly opened incognito tabs.
+  - Updated unit and dashboard self-tests to ensure closing/dismissing incognito tabs is always permitted.
 
 ## [0.12.1] - 2026-11-16 (`versionCode = 26`)
 ### Fixed

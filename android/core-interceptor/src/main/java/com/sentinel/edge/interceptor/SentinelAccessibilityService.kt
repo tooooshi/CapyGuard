@@ -13,6 +13,7 @@ import android.util.Log
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import com.sentinel.edge.decision.CustomFilterManager
 import com.sentinel.edge.decision.DecisionEngine
 import com.sentinel.edge.learning.VectorStoreRepository
@@ -201,16 +202,26 @@ class SentinelAccessibilityService : AccessibilityService() {
             }
 
             val now = SystemClock.elapsedRealtime()
-            val sourcePackage = event.packageName?.toString() ?: lastMonitoredPackage
+            val rawPackage = event.packageName?.toString()
+                ?: try { event.source?.packageName?.toString() } catch (_: Throwable) { null }
+                ?: try { rootInActiveWindow?.packageName?.toString() } catch (_: Throwable) { null }
+            val sourcePackage = rawPackage ?: lastMonitoredPackage
 
-            // Ignore events originating from CapyGuard itself, keyboards, or system UI
+            // Ignore events originating from CapyGuard itself, keyboards, notification shade, or system UI
             if (sourcePackage.isEmpty() ||
                 sourcePackage == packageName ||
                 sourcePackage == "com.android.systemui" ||
+                sourcePackage == "android" ||
                 sourcePackage.contains("inputmethod") ||
                 sourcePackage.contains("keyboard") ||
                 sourcePackage.contains("launcher")
             ) {
+                return
+            }
+
+            // If the user currently has the notification drawer, quick settings, or system dialog active, do not evaluate
+            val activeRootPkg = try { rootInActiveWindow?.packageName?.toString() } catch (_: Throwable) { null }
+            if (activeRootPkg == "com.android.systemui" || activeRootPkg == "android") {
                 return
             }
 
@@ -244,7 +255,8 @@ class SentinelAccessibilityService : AccessibilityService() {
                 ) {
                     Log.w(TAG, "Incognito launch click intercepted in $sourcePackage ($fullClickedText / $clickedViewId)")
                     customFilterManager.recordInterception()
-                    // Also schedule a delayed redirect so once Chrome finishes creating the Incognito tab, it flips back to a normal tab
+                    // Back out of the newly created Incognito tab and schedule a delayed safe redirect
+                    performGlobalAction(GLOBAL_ACTION_BACK)
                     mainHandler.postDelayed({
                         overlayManager.redirectBrowserTabToSafePage(sourcePackage)
                     }, 180L)
@@ -441,6 +453,10 @@ class SentinelAccessibilityService : AccessibilityService() {
             val now = SystemClock.elapsedRealtime()
             if (now < allowGraceUntilMs || now - lastInterceptionTimeMs < 1500L) return
 
+            // If the user has pulled down the notification drawer or opened system UI, skip settled inspection
+            val activeRootPkg = try { rootInActiveWindow?.packageName?.toString() } catch (_: Throwable) { null }
+            if (activeRootPkg == "com.android.systemui" || activeRootPkg == "android") return
+
             lastTreeInspectTimeMs = now
             val inspection = collectWindowInspection(sourcePackage, isPrimaryVisualPkg = true, event = null)
 
@@ -493,23 +509,35 @@ class SentinelAccessibilityService : AccessibilityService() {
     ): WindowInspectionResult {
         val roots = ArrayList<AccessibilityNodeInfo>(4)
         try {
-            rootInActiveWindow?.let { roots.add(it) }
+            val activeRoot = rootInActiveWindow
+            if (activeRoot != null) {
+                val activePkg = activeRoot.packageName?.toString() ?: ""
+                if (activePkg != "com.android.systemui" && activePkg != "android") {
+                    roots.add(activeRoot)
+                }
+            }
         } catch (_: Throwable) {
         }
         try {
             val evtSource = event?.source
             if (evtSource != null && !roots.contains(evtSource)) {
-                roots.add(evtSource)
+                val evtPkg = evtSource.packageName?.toString() ?: ""
+                if (evtPkg != "com.android.systemui" && evtPkg != "android") {
+                    roots.add(evtSource)
+                }
             }
         } catch (_: Throwable) {
         }
-        // In browsers, also check interactive windows belonging to the browser package if available
+        // In browsers, only check interactive application windows belonging strictly to the browser package
         if (BlockOverlayManager.isBrowserPackage(sourcePackage)) {
             try {
                 for (win in windows) {
+                    if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION) {
+                        continue
+                    }
                     val winRoot = win.root ?: continue
                     val winPkg = winRoot.packageName?.toString() ?: ""
-                    if ((winPkg.isEmpty() || winPkg == sourcePackage) && !roots.contains(winRoot)) {
+                    if (winPkg == sourcePackage && !roots.contains(winRoot)) {
                         roots.add(winRoot)
                     }
                 }
@@ -814,6 +842,10 @@ class SentinelAccessibilityService : AccessibilityService() {
         mainHandler.removeCallbacks(trailingBrowserInspectRunnable)
 
         if (BlockOverlayManager.isBrowserPackage(sourcePackage)) {
+            if (reason.contains("Incognito", ignoreCase = true)) {
+                // Exit / close the active incognito tab so Chrome drops back to a safe screen
+                performGlobalAction(GLOBAL_ACTION_BACK)
+            }
             overlayManager.redirectBrowserTabToSafePage(sourcePackage)
         } else {
             if (sourcePackage in DecisionEngine.SOCIAL_APP_PACKAGES) {

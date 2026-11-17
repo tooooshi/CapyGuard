@@ -67,6 +67,11 @@ class DecisionEngine(
             """(?i)\b(filter|filters|filtering|false\s+positive|false\s+positives|blocker|capyguard|sentineledge|in\s+the\s+chat|written\s+in|explain|explaining|regex|fast-path|whitelist|blocklist|self-test|accessibility\s+service)\b"""
         )
 
+        // Actions to close, dismiss, or leave incognito tabs must NEVER be flagged as active incognito browsing
+        private val INCOGNITO_DISMISS_ACTIONS = Pattern.compile(
+            """(?i)\b(close\s+(all\s+)?(incognito|private|inprivate|secret)\s+tabs?|close\s+all\s+tabs|leave\s+incognito|switch\s+or\s+close\s+incognito\s+tabs)\b"""
+        )
+
         // Browser menu options that offer to open a new incognito tab (ignored during passive tree scans,
         // but intercepted immediately when the user explicitly clicks them via TYPE_VIEW_CLICKED)
         private val INCOGNITO_MENU_EXCLUSIONS = Pattern.compile(
@@ -75,7 +80,7 @@ class DecisionEngine(
 
         // Positive indicators that the user is actively INSIDE an incognito / private browsing session
         private val ACTIVE_INCOGNITO_INDICATORS = Pattern.compile(
-            """(?i)(\b(you('ve|\s+have)?\s+gone\s+incognito|gone\s+incognito|now\s+you\s+can\s+browse\s+privately|browse\s+privately|chrome\s+won't\s+save|close\s+all\s+incognito\s+tabs|close\s+all\s+private\s+tabs|incognito\s+mode\s+is\s+on|browsing\s+in\s+private\s+mode|private\s+browsing\s+mode|this\s+is\s+a\s+private\s+window|you\s+are\s+in\s+inprivate|you('re|\s+are)\s+in\s+incognito|inprivate\s+browsing(\s+is\s+active)?|secret\s+mode(\s+is\s+on)?|leave\s+incognito|switch\s+or\s+close\s+incognito\s+tabs|search\s+or\s+type\s+url\s+in\s+incognito)\b|\b\d+\s+(incognito|private|inprivate|secret)\s+tabs?\b)"""
+            """(?i)(\b(you('ve|\s+have)?\s+gone\s+incognito|gone\s+incognito|now\s+you\s+can\s+browse\s+privately|browse\s+privately|chrome\s+won't\s+save|incognito\s+mode\s+is\s+on|browsing\s+in\s+private\s+mode|private\s+browsing\s+mode|this\s+is\s+a\s+private\s+window|you\s+are\s+in\s+inprivate|you('re|\s+are)\s+in\s+incognito|inprivate\s+browsing(\s+is\s+active)?|secret\s+mode(\s+is\s+on)?|search\s+or\s+type\s+url\s+in\s+incognito)\b|\b\d+\s+(incognito|private|inprivate|secret)\s+tabs?\b)"""
         )
 
         // Standalone toolbar / profile badge labels shown in Chrome, Brave, Firefox, Edge, Samsung Internet when Incognito is active
@@ -126,6 +131,13 @@ class DecisionEngine(
         fun isIncognitoLaunchClick(nodeText: String, nodeDesc: String, viewId: String): Boolean {
             val combined = normalizeApostrophes("$nodeText $nodeDesc").trim()
             val lowerViewId = viewId.lowercase()
+            // Never treat closing or dismissing incognito tabs as an incognito launch
+            if (INCOGNITO_DISMISS_ACTIONS.matcher(combined).find() ||
+                lowerViewId.contains("close_all_incognito") ||
+                lowerViewId.contains("close_incognito")
+            ) {
+                return false
+            }
             if (INCOGNITO_MENU_EXCLUSIONS.matcher(combined).find()) {
                 return true
             }
@@ -142,8 +154,8 @@ class DecisionEngine(
 
         /**
          * Determines whether a single Accessibility node represents an ACTIVE incognito session,
-         * explicitly ignoring browser 3-dot overflow menu items like "New incognito tab" or
-         * resource IDs like `new_incognito_tab_menu_id`.
+         * explicitly ignoring browser 3-dot overflow menu items like "New incognito tab",
+         * close actions like "Close all incognito tabs", or resource IDs like `new_incognito_tab_menu_id`.
          */
         fun isActiveIncognitoNode(
             nodeText: String,
@@ -153,6 +165,14 @@ class DecisionEngine(
         ): Boolean {
             val combined = normalizeApostrophes("$nodeText $nodeDesc").trim()
             val lowerViewId = viewId.lowercase()
+
+            // 0. Actions or notifications to close/dismiss incognito tabs must NEVER trigger Incognito Guard
+            if (INCOGNITO_DISMISS_ACTIONS.matcher(combined).find() ||
+                lowerViewId.contains("close_all_incognito") ||
+                lowerViewId.contains("close_incognito")
+            ) {
+                return false
+            }
 
             // 1. Never trigger on menu items or buttons to open a new incognito tab during passive tree traversal
             if (INCOGNITO_MENU_EXCLUSIONS.matcher(combined).find()) {
