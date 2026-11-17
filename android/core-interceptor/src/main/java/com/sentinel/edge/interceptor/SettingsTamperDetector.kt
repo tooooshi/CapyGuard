@@ -88,7 +88,7 @@ object SettingsTamperDetector {
         "停用", "取消激活", "使用capyguard", "使用 capyguard",
         "비활성화", "사용 안 함", "capyguard 사용",
         "إلغاء التفعيل", "إيقاف تشغيل", "निष्क्रिय करें", "बंद करें"
-    )
+    ).map(::normalizeForMatching)
 
     fun isSettingsOrInstallerPackage(pkg: String): Boolean = pkg in SETTINGS_PACKAGES
 

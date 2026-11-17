@@ -1,13 +1,17 @@
 package com.sentinel.edge.policy
 
-import com.sun.net.httpserver.HttpServer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.net.InetSocketAddress
+import java.io.BufferedInputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 
 class WebhookPayloadAndDispatchTest {
 
@@ -63,25 +67,68 @@ class WebhookPayloadAndDispatchTest {
         val capturedMethod = AtomicReference<String>()
         val capturedContentType = AtomicReference<String>()
         val capturedBody = AtomicReference<String>()
+        val doneLatch = CountDownLatch(1)
 
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/webhook") { exchange ->
-            capturedMethod.set(exchange.requestMethod)
-            capturedContentType.set(exchange.requestHeaders.getFirst("Content-Type"))
-            capturedBody.set(exchange.requestBody.bufferedReader(Charsets.UTF_8).readText())
-            exchange.sendResponseHeaders(204, -1)
-            exchange.close()
+        val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val serverThread = thread(isDaemon = true) {
+            try {
+                server.accept().use { socket ->
+                    val input = BufferedInputStream(socket.getInputStream())
+                    val headerBytes = ArrayList<Byte>()
+                    var prev3 = 0
+                    var prev2 = 0
+                    var prev1 = 0
+                    while (true) {
+                        val b = input.read()
+                        if (b == -1) break
+                        headerBytes.add(b.toByte())
+                        if (prev3 == '\r'.code && prev2 == '\n'.code && prev1 == '\r'.code && b == '\n'.code) {
+                            break
+                        }
+                        prev3 = prev2
+                        prev2 = prev1
+                        prev1 = b
+                    }
+                    val headerText = String(headerBytes.toByteArray(), Charsets.UTF_8)
+                    val lines = headerText.split("\r\n")
+                    capturedMethod.set(lines.firstOrNull()?.substringBefore(" ") ?: "")
+                    var contentLength = 0
+                    for (line in lines.drop(1)) {
+                        val idx = line.indexOf(':')
+                        if (idx > 0) {
+                            val name = line.substring(0, idx).trim().lowercase()
+                            val value = line.substring(idx + 1).trim()
+                            if (name == "content-type") capturedContentType.set(value)
+                            if (name == "content-length") contentLength = value.toIntOrNull() ?: 0
+                        }
+                    }
+                    val bodyBytes = ByteArray(contentLength)
+                    var readTotal = 0
+                    while (readTotal < contentLength) {
+                        val n = input.read(bodyBytes, readTotal, contentLength - readTotal)
+                        if (n <= 0) break
+                        readTotal += n
+                    }
+                    capturedBody.set(String(bodyBytes, 0, readTotal, Charsets.UTF_8))
+
+                    val out = socket.getOutputStream()
+                    out.write("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray(Charsets.US_ASCII))
+                    out.flush()
+                }
+            } finally {
+                doneLatch.countDown()
+            }
         }
-        server.start()
 
         try {
-            val url = "http://127.0.0.1:${server.address.port}/webhook"
+            val url = "http://127.0.0.1:${server.localPort}/webhook"
             val req = WebhookPayloadFormatter.format(
                 event = WebhookAlertEvent.SETTINGS_TAMPER_ATTEMPT,
                 url = url,
                 timestampIso = "2026-11-17T16:30:00Z"
             )
             val result = WebhookHttpDispatcher.post(url, req)
+            assertTrue(doneLatch.await(5, TimeUnit.SECONDS))
             assertTrue(result.success)
             assertEquals(204, result.statusCode)
             assertEquals("POST", capturedMethod.get())
@@ -92,7 +139,8 @@ class WebhookPayloadAndDispatchTest {
             val invalidResult = WebhookHttpDispatcher.post("ftp://invalid.local", req)
             assertFalse(invalidResult.success)
         } finally {
-            server.stop(0)
+            server.close()
+            serverThread.join(2000)
         }
     }
 }

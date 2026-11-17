@@ -37,8 +37,8 @@ class DecisionEncryptedPrefsStoreTest {
 
         assertEquals(1700000000000L, encrypted.getLong("install_timestamp_ms", 0L))
         assertEquals(1700000500000L, encrypted.getLong("streak_reset_timestamp_ms", 0L))
-        assertEquals(setOf("badsite.com", "gamble"), encrypted.getStringSet("custom_blocked_terms", emptySet()))
-        assertEquals(setOf("wikipedia.org"), encrypted.getStringSet("whitelisted_domains", emptySet()))
+        assertEquals(setOf("badsite.com", "gamble"), encrypted.getStringSet("custom_blocked_terms", mutableSetOf()))
+        assertEquals(setOf("wikipedia.org"), encrypted.getStringSet("whitelisted_domains", mutableSetOf()))
         assertTrue(encrypted.getBoolean("guard_block_incognito", false))
         assertEquals("quad9", encrypted.getString("dns_upstream_provider", ""))
         assertTrue(encrypted.getBoolean(EncryptedPrefsStore.MIGRATED_FLAG_KEY, false))

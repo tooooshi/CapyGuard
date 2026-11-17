@@ -6,6 +6,15 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.13.1] - 2026-11-17 (`versionCode = 30`)
+### Fixed
+- **Android CI Unit Tests & Unicode NFD Tamper Matching (`SettingsTamperDetector.kt`, `DecisionEncryptedPrefsStoreTest.kt`, `WebhookPayloadAndDispatchTest.kt`)**:
+  - Normalized `MULTI_LOCALE_TAMPER_VERBS` with `normalizeForMatching` so Hangul Jamo, Devanagari, and Arabic diacritics match symmetrically after NFD normalization.
+  - Replaced `emptySet()` with `mutableSetOf()` in `DecisionEncryptedPrefsStoreTest.kt` to match `SharedPreferences.getStringSet` signature.
+  - Replaced `com.sun.net.httpserver.HttpServer` with `java.net.ServerSocket` in `WebhookPayloadAndDispatchTest.kt` for Android unit-test classpath compatibility.
+- **GitHub Pages CI Gate (`.github/workflows/build-apk.yml`)**:
+  - Gated `deploy-pages` on `vars.ENABLE_PAGES == 'true'` so private repositories without GitHub Pages enabled do not fail the `Build Android APK` workflow.
+
 ## [0.13.0] - 2026-11-17 (`versionCode = 29`)
 ### Added
 - **Manifest V3 Browser Extension (`extension/`, `scripts/build-extension.mjs`)**:

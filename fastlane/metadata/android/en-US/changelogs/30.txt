@@ -1,0 +1,2 @@
+- Fixed Android unit test compilation and Unicode NFD tamper-verb matching in CI.
+- Gated GitHub Pages deployment on ENABLE_PAGES repository variable.
