@@ -38,8 +38,16 @@ describe('vectorMath', () => {
 });
 
 describe('simulatorEngine', () => {
+  function getScenarioById(id: string) {
+    const scenario = PRESET_SCENARIOS.find((s) => s.id === id);
+    if (!scenario) {
+      throw new Error(`Preset scenario "${id}" not found`);
+    }
+    return scenario;
+  }
+
   it('clears safe Wikipedia scenario', () => {
-    const wiki = PRESET_SCENARIOS.find((s) => s.id === 'wiki_science')!;
+    const wiki = getScenarioById('wiki_science');
     const result = evaluateSimulatorFrame(wiki, wiki.visibleText, INITIAL_VECTOR_STORE);
     expect(result.shouldBlock).toBe(false);
     expect(result.zone).toBe('SAFE');
@@ -47,7 +55,7 @@ describe('simulatorEngine', () => {
   });
 
   it('blocks direct explicit domain via fast-path', () => {
-    const explicitDomain = PRESET_SCENARIOS.find((s) => s.id === 'explicit_domain_url')!;
+    const explicitDomain = getScenarioById('explicit_domain_url');
     const result = evaluateSimulatorFrame(explicitDomain, explicitDomain.visibleText, INITIAL_VECTOR_STORE);
     expect(result.shouldBlock).toBe(true);
     expect(result.trigger).toBe('FAST_PATH_TEXT');
@@ -55,7 +63,7 @@ describe('simulatorEngine', () => {
   });
 
   it('blocks explicit visual infraction via TFLite hard block', () => {
-    const explicitFeed = PRESET_SCENARIOS.find((s) => s.id === 'explicit_social_feed')!;
+    const explicitFeed = getScenarioById('explicit_social_feed');
     const result = evaluateSimulatorFrame(explicitFeed, explicitFeed.visibleText, INITIAL_VECTOR_STORE);
     expect(result.shouldBlock).toBe(true);
     expect(result.trigger).toBe('TFLITE_HARD_BLOCK');
@@ -63,7 +71,7 @@ describe('simulatorEngine', () => {
   });
 
   it('triggers k-NN vector memory match on ambiguous visual when matching vector is stored', () => {
-    const ambiguous = PRESET_SCENARIOS.find((s) => s.id === 'ambiguous_swimwear')!;
+    const ambiguous = getScenarioById('ambiguous_swimwear');
     const exactVec = generateSeededEmbedding(ambiguous.embeddingClusterKey, 0);
     const customStore = [
       ...INITIAL_VECTOR_STORE,
@@ -85,7 +93,7 @@ describe('simulatorEngine', () => {
   });
 
   it('avoids false positive when discussing NSFW filters in chat', () => {
-    const wiki = PRESET_SCENARIOS.find((s) => s.id === 'wiki_science')!;
+    const wiki = getScenarioById('wiki_science');
     const result = evaluateSimulatorFrame(
       wiki,
       'How does the CapyGuard NSFW filter regex work in the chat?',

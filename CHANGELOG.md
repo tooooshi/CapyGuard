@@ -6,6 +6,12 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.12.1] - 2026-11-16 (`versionCode = 26`)
+### Fixed
+- **Zero-Warning Biome & Config Migration (`biome.json`, `src/main.tsx`, `src/services/__tests__/simulatorEngine.test.ts`, `package.json`)**: Migrated `biome.json` to `"preset": "recommended"`, replaced all 6 `!` non-null assertions with explicit null checks/helpers, promoted `noNonNullAssertion` to `"error"`, and enforced `biome lint --error-on-warnings` across `src/`, `scripts/`, `e2e/`, and `playwright.config.ts`.
+- **Unconditional Playwright E2E Assertions & Route Stubbing (`e2e/simulator.spec.ts`, `PhoneSimulator.tsx`, `AccountabilityLockoutModal.tsx`, `useEscapeKey.ts`)**: Added `useEscapeKey` hook for clean modal dismissal, deterministic `data-testid` attributes on preset scenario selectors and the block overlay, `page.route()` stubbing for external HTTP/HTTPS requests, strict zero-console-error assertions, and unconditional `03-block-overlay.png` verification.
+- **Android Cross-Surface Parity & Detekt Static Analysis (`fixtures/decision-parity.json`, `DecisionEngine.kt`, `DecisionEngineUnitTest.kt`, `android/build.gradle.kts`, `.github/workflows/build-apk.yml`)**: Wired `DecisionEngineUnitTest.kt` to parse `fixtures/decision-parity.json` and assert identical `shouldBlock`/`zone`/`trigger` outcomes across Web and Android, and integrated Detekt (`1.23.5`) into the Android Gradle build and CI workflow.
+
 ## [0.12.0] - 2026-11-16 (`versionCode = 25`)
 ### Added
 - **Executable Guardrails & Strict Static Checks (`biome.json`, `tsconfig.json`, `scripts/check-guardrails.mjs`, `scripts/check-version-sync.mjs`)**: Enabled TypeScript `strict` + unused-symbol checks, Biome linting with unidirectional import boundaries, component `useEffect` bans (extracted to `src/hooks/useInterval.ts`), `@ts-ignore`/`as any` bans, Kotlin `core-*` UI/GlobalScope guardrails, and automated `package.json`/`build.gradle.kts`/`CHANGELOG.md` version-sync verification.

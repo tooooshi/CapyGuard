@@ -120,9 +120,9 @@ jobs:
             chmod +x android/gradlew
           fi
 
-      - name: Run Unit Tests
+      - name: Run Detekt Static Analysis & Unit Tests
         working-directory: ./android
-        run: gradle test --continue
+        run: gradle detekt test --continue
 
       - name: Assemble Debug APK
         working-directory: ./android

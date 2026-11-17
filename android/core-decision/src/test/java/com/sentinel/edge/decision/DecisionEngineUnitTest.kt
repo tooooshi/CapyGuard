@@ -275,5 +275,98 @@ class DecisionEngineUnitTest {
             DecisionEngine.HIGH_CONFIDENCE_ADULT_PHRASES.matcher("watch physics lecture videos").find()
         )
     }
+
+    @Test
+    fun testCrossSurfaceDecisionParityFixture() {
+        val candidateFiles = listOf(
+            java.io.File("../../fixtures/decision-parity.json"),
+            java.io.File("../fixtures/decision-parity.json"),
+            java.io.File("fixtures/decision-parity.json")
+        )
+        val fixtureFile = candidateFiles.firstOrNull { it.exists() }
+        assertNotNull(
+            "Cross-surface parity fixture file fixtures/decision-parity.json must exist",
+            fixtureFile
+        )
+
+        val root = org.json.JSONObject(fixtureFile!!.readText(Charsets.UTF_8))
+        val scenariosObj = root.getJSONObject("scenarios")
+        val casesArray = root.getJSONArray("cases")
+        assertTrue("Parity fixture must contain at least 6 canonical test cases", casesArray.length() >= 6)
+
+        for (i in 0 until casesArray.length()) {
+            val testCase = casesArray.getJSONObject(i)
+            val caseId = testCase.getString("id")
+            val scenarioId = testCase.getString("scenarioId")
+            val scenario = scenariosObj.getJSONObject(scenarioId)
+
+            val appPackage = scenario.getString("appPackage")
+            val url = scenario.optString("url", "")
+            val text = if (testCase.isNull("overrideText")) {
+                scenario.getString("visibleText")
+            } else {
+                testCase.getString("overrideText")
+            }
+            val probs = scenario.getJSONObject("mockProbabilities")
+            val clusterKey = scenario.getString("embeddingClusterKey")
+            val useMatchingFeedbackVector = testCase.getBoolean("useMatchingFeedbackVector")
+
+            val candidateVector = generateDeterministicUnitVector(clusterKey)
+            val storedVectors = if (useMatchingFeedbackVector) {
+                listOf(candidateVector.clone())
+            } else {
+                emptyList()
+            }
+
+            val outcome = DecisionEngine.evaluateCanonicalPipeline(
+                sourcePackage = appPackage,
+                urlBarText = url,
+                textPayload = text,
+                neutral = probs.getDouble("neutral").toFloat(),
+                sexy = probs.getDouble("sexy").toFloat(),
+                porn = probs.getDouble("porn").toFloat(),
+                hentai = probs.getDouble("hentai").toFloat(),
+                drawings = probs.getDouble("drawings").toFloat(),
+                candidateEmbedding = candidateVector,
+                storedEmbeddings = storedVectors
+            )
+
+            val expected = testCase.getJSONObject("expected")
+            assertEquals(
+                "Parity case '$caseId' shouldBlock mismatch",
+                expected.getBoolean("shouldBlock"),
+                outcome.shouldBlock
+            )
+            assertEquals(
+                "Parity case '$caseId' zone mismatch",
+                expected.getString("zone"),
+                outcome.zone.name
+            )
+            assertEquals(
+                "Parity case '$caseId' trigger mismatch",
+                expected.getString("trigger"),
+                outcome.trigger.name
+            )
+        }
+    }
+
+    private fun generateDeterministicUnitVector(seedKey: String, dimensions: Int = 512): FloatArray {
+        val vec = FloatArray(dimensions)
+        var hash = seedKey.hashCode()
+        var sumSq = 0.0
+        for (i in 0 until dimensions) {
+            hash = hash * 1664525 + 1013904223
+            val v = ((hash and 0x7FFFFFFF).toDouble() / Int.MAX_VALUE.toDouble()).toFloat() - 0.5f
+            vec[i] = v
+            sumSq += (v * v).toDouble()
+        }
+        val norm = kotlin.math.sqrt(sumSq).toFloat()
+        if (norm > 1e-6f) {
+            for (i in 0 until dimensions) {
+                vec[i] /= norm
+            }
+        }
+        return vec
+    }
 }
 

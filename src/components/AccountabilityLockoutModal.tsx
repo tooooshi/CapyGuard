@@ -10,6 +10,7 @@ import {
   History,
   ShieldCheck
 } from 'lucide-react';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 
 interface AccountabilityLockoutModalProps {
   isOpen: boolean;
@@ -35,6 +36,8 @@ export const AccountabilityLockoutModal: React.FC<AccountabilityLockoutModalProp
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'action' | 'logs'>('action');
+
+  useEscapeKey(isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -70,6 +73,7 @@ export const AccountabilityLockoutModal: React.FC<AccountabilityLockoutModalProp
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150">
       <div 
+        data-testid="accountability-modal"
         className="w-full max-w-lg bg-[#1c1917] border border-amber-900/60 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-stone-100"
         role="dialog"
         aria-modal="true"
@@ -92,6 +96,9 @@ export const AccountabilityLockoutModal: React.FC<AccountabilityLockoutModalProp
             </div>
           </div>
           <button 
+            type="button"
+            data-testid="accountability-modal-close"
+            aria-label="Close Accountability Modal"
             onClick={onClose}
             className="p-1 text-stone-400 hover:text-white rounded-lg hover:bg-stone-800 transition-colors"
           >

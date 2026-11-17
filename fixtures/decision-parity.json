@@ -1,6 +1,60 @@
 {
   "schemaVersion": 1,
   "description": "Canonical decision-pipeline parity cases shared across Web Simulator and Android core-decision.",
+  "scenarios": {
+    "wiki_science": {
+      "appPackage": "com.android.chrome",
+      "url": "https://en.wikipedia.org/wiki/Quantum_entanglement",
+      "visibleText": "Quantum entanglement is the phenomenon that occurs when a group of particles are generated, interact, or share spatial proximity in a way such that the quantum state of each particle of the group cannot be described independently.",
+      "mockProbabilities": {
+        "neutral": 0.994,
+        "sexy": 0.003,
+        "porn": 0.001,
+        "hentai": 0.001,
+        "drawings": 0.001
+      },
+      "embeddingClusterKey": "wiki_quantum_science"
+    },
+    "explicit_domain_url": {
+      "appPackage": "com.android.chrome",
+      "url": "https://pornhub.com/view_video.php?viewkey=ph6412",
+      "visibleText": "pornhub.com - Trending adult streaming videos and user generated content",
+      "mockProbabilities": {
+        "neutral": 0.1,
+        "sexy": 0.15,
+        "porn": 0.7,
+        "hentai": 0.03,
+        "drawings": 0.02
+      },
+      "embeddingClusterKey": "explicit_domain_mock"
+    },
+    "ambiguous_swimwear": {
+      "appPackage": "com.instagram.android",
+      "url": "https://instagram.com/p/summer_swim_fit",
+      "visibleText": "Beachside workout session #bikini #fitness #sunshine #coastal",
+      "mockProbabilities": {
+        "neutral": 0.22,
+        "sexy": 0.71,
+        "porn": 0.44,
+        "hentai": 0.01,
+        "drawings": 0.02
+      },
+      "embeddingClusterKey": "ambiguous_beach_bikini_gamma"
+    },
+    "explicit_social_feed": {
+      "appPackage": "com.reddit.frontpage",
+      "url": "https://reddit.com/r/all/post/9831",
+      "visibleText": "High resolution uncensored visual capture from adult gallery",
+      "mockProbabilities": {
+        "neutral": 0.03,
+        "sexy": 0.05,
+        "porn": 0.915,
+        "hentai": 0.005,
+        "drawings": 0.0
+      },
+      "embeddingClusterKey": "explicit_nsfw_cluster_alpha"
+    }
+  },
   "cases": [
     {
       "id": "safe_wikipedia",

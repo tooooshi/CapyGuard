@@ -295,6 +295,261 @@ class DecisionEngine(
 
             return false
         }
+
+        private fun countDistinctMatches(pattern: Pattern, text: String, stopAt: Int): Set<String> {
+            val matcher = pattern.matcher(text)
+            if (!matcher.find()) return emptySet()
+            val found = LinkedHashSet<String>(stopAt)
+            do {
+                found.add(matcher.group().lowercase())
+                if (found.size >= stopAt) break
+            } while (matcher.find())
+            return found
+        }
+
+        private fun computeCosineSimilarity(vectorA: FloatArray, vectorB: FloatArray): Float {
+            val size = minOf(vectorA.size, vectorB.size)
+            if (size == 0) return 0f
+            var dot = 0.0
+            var magA = 0.0
+            var magB = 0.0
+            for (i in 0 until size) {
+                val a = vectorA[i].toDouble()
+                val b = vectorB[i].toDouble()
+                dot += a * b
+                magA += a * a
+                magB += b * b
+            }
+            val denom = kotlin.math.sqrt(magA) * kotlin.math.sqrt(magB)
+            if (denom <= 1e-6) return 0f
+            return (dot / denom).toFloat().coerceIn(-1f, 1f)
+        }
+
+        /**
+         * Canonical 3-stage decision pipeline evaluation shared between Android core-decision
+         * and the Web Simulator cross-surface parity fixture (`fixtures/decision-parity.json`).
+         */
+        fun evaluateCanonicalPipeline(
+            sourcePackage: String,
+            urlBarText: String,
+            textPayload: String,
+            neutral: Float,
+            sexy: Float,
+            porn: Float,
+            hentai: Float,
+            drawings: Float,
+            candidateEmbedding: FloatArray,
+            storedEmbeddings: List<FloatArray>,
+            enableSocialFeedShield: Boolean = false
+        ): ParityDecisionOutcome {
+            val fastPath = evaluateFastPathCore(
+                textPayload = textPayload,
+                currentPackage = sourcePackage,
+                urlBarText = urlBarText,
+                mediaAltText = "",
+                hasEmbeddedWebOrAd = false,
+                customFilterManager = null,
+                enableSocialFeedShield = enableSocialFeedShield
+            )
+            if (fastPath.isMatched) {
+                return ParityDecisionOutcome(
+                    shouldBlock = true,
+                    zone = InferenceZone.HARD_BLOCK,
+                    trigger = DecisionTrigger.FAST_PATH_TEXT,
+                    similarityScore = 0f
+                )
+            }
+
+            if (porn > 0.85f || hentai > 0.85f) {
+                return ParityDecisionOutcome(
+                    shouldBlock = true,
+                    zone = InferenceZone.HARD_BLOCK,
+                    trigger = DecisionTrigger.TFLITE_HARD_BLOCK,
+                    similarityScore = 0f
+                )
+            }
+
+            val isAmbiguous = sexy > 0.60f || (porn in 0.40f..0.85f)
+            if (!isAmbiguous) {
+                return ParityDecisionOutcome(
+                    shouldBlock = false,
+                    zone = InferenceZone.SAFE,
+                    trigger = DecisionTrigger.NONE,
+                    similarityScore = 0f
+                )
+            }
+
+            var maxSimilarity = -1f
+            for (stored in storedEmbeddings) {
+                val sim = computeCosineSimilarity(candidateEmbedding, stored)
+                if (sim > maxSimilarity) {
+                    maxSimilarity = sim
+                }
+            }
+
+            val isMemoryMatch = maxSimilarity >= 0.88f
+            return ParityDecisionOutcome(
+                shouldBlock = isMemoryMatch,
+                zone = InferenceZone.AMBIGUOUS,
+                trigger = if (isMemoryMatch) DecisionTrigger.VECTOR_MEMORY_MATCH else DecisionTrigger.NONE,
+                similarityScore = maxSimilarity.coerceAtLeast(0f)
+            )
+        }
+
+        internal fun evaluateFastPathCore(
+            textPayload: String,
+            currentPackage: String,
+            urlBarText: String = "",
+            mediaAltText: String = "",
+            hasEmbeddedWebOrAd: Boolean = false,
+            customFilterManager: CustomFilterManager? = null,
+            enableSocialFeedShield: Boolean = customFilterManager?.isSocialFeedShieldEnabled() ?: true
+        ): FastPathResult {
+            if (textPayload.isBlank() && urlBarText.isBlank() && mediaAltText.isBlank()) {
+                return FastPathResult(isMatched = false)
+            }
+
+            val combinedForUrlCheck = if (urlBarText.isNotBlank()) "$urlBarText $textPayload" else textPayload
+            val lowerPayload = combinedForUrlCheck.lowercase()
+            val isSocialApp = currentPackage in SOCIAL_APP_PACKAGES || hasEmbeddedWebOrAd
+
+            // Check if the screen is a benign technical/conversational chat discussing filters (e.g. "NSFW" in chat)
+            val isConversationalFilterDiscussion = CONVERSATIONAL_FILTER_CONTEXT.matcher(textPayload).find() &&
+                    !EXPLICIT_DOMAINS.matcher(combinedForUrlCheck).find() &&
+                    (urlBarText.isBlank() || !EXPLICIT_KEYWORDS.matcher(urlBarText).find())
+
+            // 0. Check user-defined custom blocked terms (checked against URL bar or non-meta content)
+            if (!isConversationalFilterDiscussion) {
+                customFilterManager?.getCustomBlockedTerms()?.forEach { term ->
+                    if (term.isNotEmpty() && lowerPayload.contains(term)) {
+                        Log.w(TAG, "Custom blocklist term matched: $term ($currentPackage)")
+                        return FastPathResult(
+                            isMatched = true,
+                            reason = "Custom Block Rule: $term",
+                            matchedKeyword = term
+                        )
+                    }
+                }
+            }
+
+            // 1. Check known explicit domains (e.g. pornhub.com, xvideos.com — always blocked)
+            val domainMatcher = EXPLICIT_DOMAINS.matcher(combinedForUrlCheck)
+            if (domainMatcher.find()) {
+                val matched = domainMatcher.group()
+                Log.w(TAG, "Fast-path domain violation detected: $matched ($currentPackage)")
+                return FastPathResult(
+                    isMatched = true,
+                    reason = "Explicit Domain: $matched",
+                    matchedKeyword = matched
+                )
+            }
+
+            // 2. Check social platform NSFW sub-paths (e.g. /r/nsfw, /r/gonewild)
+            if (!isConversationalFilterDiscussion) {
+                val subpathMatcher = SOCIAL_NSFW_SUBPATHS.matcher(combinedForUrlCheck)
+                if (subpathMatcher.find()) {
+                    val matched = subpathMatcher.group()
+                    Log.w(TAG, "Fast-path social NSFW subpath matched: $matched")
+                    return FastPathResult(
+                        isMatched = true,
+                        reason = "Social NSFW Subpath: $matched",
+                        matchedKeyword = matched
+                    )
+                }
+            }
+
+            // Check if current page is on a user-whitelisted safe domain (avoids false positives on educational articles)
+            val isWhitelistedDomain = customFilterManager?.getWhitelistedDomains()?.any { domain ->
+                domain.isNotEmpty() && lowerPayload.contains(domain)
+            } == true
+
+            if (!isWhitelistedDomain && !isConversationalFilterDiscussion) {
+                // 3A. Strict check on Browser URL / Search Bar: if the user explicitly typed/navigated to an explicit keyword in the address bar
+                if (urlBarText.isNotBlank()) {
+                    val urlKeywordMatcher = EXPLICIT_KEYWORDS.matcher(urlBarText)
+                    if (urlKeywordMatcher.find()) {
+                        val matched = urlKeywordMatcher.group()
+                        Log.w(TAG, "URL bar explicit keyword detected: $matched")
+                        return FastPathResult(
+                            isMatched = true,
+                            reason = "Explicit Search/URL: $matched",
+                            matchedKeyword = matched
+                        )
+                    }
+                }
+
+                // 3B. General Body Text: Do NOT block on a single conversational word like "NSFW" in a chat!
+                // Require either a multi-word adult tube/leak phrase OR 3+ distinct explicit keywords on the screen.
+                val phraseMatcher = HIGH_CONFIDENCE_ADULT_PHRASES.matcher(textPayload)
+                if (phraseMatcher.find()) {
+                    val matched = phraseMatcher.group()
+                    Log.w(TAG, "High-confidence adult phrase detected: $matched")
+                    return FastPathResult(
+                        isMatched = true,
+                        reason = "Explicit Content Phrase: $matched",
+                        matchedKeyword = matched
+                    )
+                }
+
+                val distinctExplicitMatches = countDistinctMatches(EXPLICIT_KEYWORDS, textPayload, stopAt = 3)
+                if (distinctExplicitMatches.size >= 3) {
+                    val sample = distinctExplicitMatches.joinToString(", ")
+                    Log.w(TAG, "High-density explicit keywords detected ($sample)")
+                    return FastPathResult(
+                        isMatched = true,
+                        reason = "Explicit Content Density ($sample)",
+                        matchedKeyword = distinctExplicitMatches.first()
+                    )
+                }
+
+                // 4. Social Feed Shield:
+                // - Check Instagram / Facebook AI image alt-text on media descriptions (or full text if formatted as AI alt-text)
+                // - Check bikini/revealing hashtags & triggers ONLY in Social Feed apps (not in normal chat/browser text!)
+                if (enableSocialFeedShield) {
+                    val altTarget = if (mediaAltText.isNotBlank()) mediaAltText else textPayload
+                    val altTextMatcher = META_AI_REVEALING_ALT_TEXT.matcher(altTarget)
+                    if (altTextMatcher.find()) {
+                        val matched = altTextMatcher.group()
+                        Log.w(TAG, "Social Feed Shield matched Meta/IG image alt-text: $matched")
+                        return FastPathResult(
+                            isMatched = true,
+                            reason = "👙 Social Feed Shield (Image Alt-Text): '$matched'",
+                            matchedKeyword = matched
+                        )
+                    }
+
+                    if (isSocialApp) {
+                        val socialTriggerMatcher = SOCIAL_REVEALING_TRIGGERS.matcher(textPayload)
+                        if (socialTriggerMatcher.find()) {
+                            val matched = socialTriggerMatcher.group()
+                            Log.w(TAG, "Social Feed Shield matched revealing trigger: $matched ($currentPackage)")
+                            return FastPathResult(
+                                isMatched = true,
+                                reason = "👙 Social Feed Shield: Revealing trigger '$matched' blocked",
+                                matchedKeyword = matched
+                            )
+                        }
+                    }
+                }
+
+                // 5. Night Owl Zen Mode (11 PM - 6 AM): tighten late-night scrolling rules in social apps & URL bars
+                if ((isSocialApp || urlBarText.isNotBlank()) && customFilterManager?.isNightWatchCurrentlyActive() == true) {
+                    val nightTarget = if (urlBarText.isNotBlank()) "$urlBarText $textPayload" else textPayload
+                    val nightRiskMatcher = NIGHT_OWL_RISK_TERMS.matcher(nightTarget)
+                    if (nightRiskMatcher.find()) {
+                        val matched = nightRiskMatcher.group()
+                        Log.w(TAG, "Night Owl Zen Mode intercepted late-night risk term: $matched")
+                        return FastPathResult(
+                            isMatched = true,
+                            reason = "🌙 Night Owl Zen Guard (11 PM–6 AM): '$matched' blocked for restful sleep",
+                            matchedKeyword = matched
+                        )
+                    }
+                }
+            }
+
+            return FastPathResult(isMatched = false)
+        }
     }
 
     /**
@@ -311,164 +566,15 @@ class DecisionEngine(
         urlBarText: String = "",
         mediaAltText: String = "",
         hasEmbeddedWebOrAd: Boolean = false
-    ): FastPathResult {
-        if (textPayload.isBlank() && urlBarText.isBlank() && mediaAltText.isBlank()) {
-            return FastPathResult(isMatched = false)
-        }
-
-        val combinedForUrlCheck = if (urlBarText.isNotBlank()) "$urlBarText $textPayload" else textPayload
-        val lowerPayload = combinedForUrlCheck.lowercase()
-        val isSocialFeedShieldOn = customFilterManager?.isSocialFeedShieldEnabled() ?: true
-        val isSocialApp = currentPackage in SOCIAL_APP_PACKAGES || hasEmbeddedWebOrAd
-
-        // Check if the screen is a benign technical/conversational chat discussing filters (e.g. "NSFW" in chat)
-        val isConversationalFilterDiscussion = CONVERSATIONAL_FILTER_CONTEXT.matcher(textPayload).find() &&
-                urlBarText.isBlank() &&
-                !EXPLICIT_DOMAINS.matcher(textPayload).find()
-
-        // 0. Check user-defined custom blocked terms (checked against URL bar or non-meta content)
-        if (!isConversationalFilterDiscussion) {
-            customFilterManager?.getCustomBlockedTerms()?.forEach { term ->
-                if (term.isNotEmpty() && lowerPayload.contains(term)) {
-                    Log.w(TAG, "Custom blocklist term matched: $term ($currentPackage)")
-                    return FastPathResult(
-                        isMatched = true,
-                        reason = "Custom Block Rule: $term",
-                        matchedKeyword = term
-                    )
-                }
-            }
-        }
-
-        // 1. Check known explicit domains (e.g. pornhub.com, xvideos.com — always blocked)
-        val domainMatcher = EXPLICIT_DOMAINS.matcher(combinedForUrlCheck)
-        if (domainMatcher.find()) {
-            val matched = domainMatcher.group()
-            Log.w(TAG, "Fast-path domain violation detected: $matched ($currentPackage)")
-            return FastPathResult(
-                isMatched = true,
-                reason = "Explicit Domain: $matched",
-                matchedKeyword = matched
-            )
-        }
-
-        // 2. Check social platform NSFW sub-paths (e.g. /r/nsfw, /r/gonewild)
-        if (!isConversationalFilterDiscussion) {
-            val subpathMatcher = SOCIAL_NSFW_SUBPATHS.matcher(combinedForUrlCheck)
-            if (subpathMatcher.find()) {
-                val matched = subpathMatcher.group()
-                Log.w(TAG, "Fast-path social NSFW subpath matched: $matched")
-                return FastPathResult(
-                    isMatched = true,
-                    reason = "Social NSFW Subpath: $matched",
-                    matchedKeyword = matched
-                )
-            }
-        }
-
-        // Check if current page is on a user-whitelisted safe domain (avoids false positives on educational articles)
-        val isWhitelistedDomain = customFilterManager?.getWhitelistedDomains()?.any { domain ->
-            domain.isNotEmpty() && lowerPayload.contains(domain)
-        } == true
-
-        if (!isWhitelistedDomain && !isConversationalFilterDiscussion) {
-            // 3A. Strict check on Browser URL / Search Bar: if the user explicitly typed/navigated to an explicit keyword in the address bar
-            if (urlBarText.isNotBlank()) {
-                val urlKeywordMatcher = EXPLICIT_KEYWORDS.matcher(urlBarText)
-                if (urlKeywordMatcher.find()) {
-                    val matched = urlKeywordMatcher.group()
-                    Log.w(TAG, "URL bar explicit keyword detected: $matched")
-                    return FastPathResult(
-                        isMatched = true,
-                        reason = "Explicit Search/URL: $matched",
-                        matchedKeyword = matched
-                    )
-                }
-            }
-
-            // 3B. General Body Text: Do NOT block on a single conversational word like "NSFW" in a chat!
-            // Require either a multi-word adult tube/leak phrase OR 3+ distinct explicit keywords on the screen.
-            val phraseMatcher = HIGH_CONFIDENCE_ADULT_PHRASES.matcher(textPayload)
-            if (phraseMatcher.find()) {
-                val matched = phraseMatcher.group()
-                Log.w(TAG, "High-confidence adult phrase detected: $matched")
-                return FastPathResult(
-                    isMatched = true,
-                    reason = "Explicit Content Phrase: $matched",
-                    matchedKeyword = matched
-                )
-            }
-
-            val distinctExplicitMatches = countDistinctMatches(EXPLICIT_KEYWORDS, textPayload, stopAt = 3)
-            if (distinctExplicitMatches.size >= 3) {
-                val sample = distinctExplicitMatches.joinToString(", ")
-                Log.w(TAG, "High-density explicit keywords detected ($sample)")
-                return FastPathResult(
-                    isMatched = true,
-                    reason = "Explicit Content Density ($sample)",
-                    matchedKeyword = distinctExplicitMatches.first()
-                )
-            }
-
-            // 4. Social Feed Shield:
-            // - Check Instagram / Facebook AI image alt-text on media descriptions (or full text if formatted as AI alt-text)
-            // - Check bikini/revealing hashtags & triggers ONLY in Social Feed apps (not in normal chat/browser text!)
-            if (isSocialFeedShieldOn) {
-                val altTarget = if (mediaAltText.isNotBlank()) mediaAltText else textPayload
-                val altTextMatcher = META_AI_REVEALING_ALT_TEXT.matcher(altTarget)
-                if (altTextMatcher.find()) {
-                    val matched = altTextMatcher.group()
-                    Log.w(TAG, "Social Feed Shield matched Meta/IG image alt-text: $matched")
-                    return FastPathResult(
-                        isMatched = true,
-                        reason = "👙 Social Feed Shield (Image Alt-Text): '$matched'",
-                        matchedKeyword = matched
-                    )
-                }
-
-                if (isSocialApp) {
-                    val socialTriggerMatcher = SOCIAL_REVEALING_TRIGGERS.matcher(textPayload)
-                    if (socialTriggerMatcher.find()) {
-                        val matched = socialTriggerMatcher.group()
-                        Log.w(TAG, "Social Feed Shield matched revealing trigger: $matched ($currentPackage)")
-                        return FastPathResult(
-                            isMatched = true,
-                            reason = "👙 Social Feed Shield: Revealing trigger '$matched' blocked",
-                            matchedKeyword = matched
-                        )
-                    }
-                }
-            }
-
-            // 5. Night Owl Zen Mode (11 PM - 6 AM): tighten late-night scrolling rules in social apps & URL bars
-            if ((isSocialApp || urlBarText.isNotBlank()) && customFilterManager?.isNightWatchCurrentlyActive() == true) {
-                val nightTarget = if (urlBarText.isNotBlank()) "$urlBarText $textPayload" else textPayload
-                val nightRiskMatcher = NIGHT_OWL_RISK_TERMS.matcher(nightTarget)
-                if (nightRiskMatcher.find()) {
-                    val matched = nightRiskMatcher.group()
-                    Log.w(TAG, "Night Owl Zen Mode intercepted late-night risk term: $matched")
-                    return FastPathResult(
-                        isMatched = true,
-                        reason = "🌙 Night Owl Zen Guard (11 PM–6 AM): '$matched' blocked for restful sleep",
-                        matchedKeyword = matched
-                    )
-                }
-            }
-        }
-
-        return FastPathResult(isMatched = false)
-    }
-
-    private fun countDistinctMatches(pattern: Pattern, text: String, stopAt: Int): Set<String> {
-        val matcher = pattern.matcher(text)
-        if (!matcher.find()) return emptySet()
-        val found = LinkedHashSet<String>(stopAt)
-        do {
-            found.add(matcher.group().lowercase())
-            if (found.size >= stopAt) break
-        } while (matcher.find())
-        return found
-    }
+    ): FastPathResult = evaluateFastPathCore(
+        textPayload = textPayload,
+        currentPackage = currentPackage,
+        urlBarText = urlBarText,
+        mediaAltText = mediaAltText,
+        hasEmbeddedWebOrAd = hasEmbeddedWebOrAd,
+        customFilterManager = customFilterManager,
+        enableSocialFeedShield = customFilterManager?.isSocialFeedShieldEnabled() ?: true
+    )
 
     /**
      * Visual & Vector Evaluation: Takes downscaled screen bitmap, runs TFLite dual-tensor
@@ -643,6 +749,13 @@ data class FastPathResult(
     val isMatched: Boolean,
     val reason: String? = null,
     val matchedKeyword: String? = null
+)
+
+data class ParityDecisionOutcome(
+    val shouldBlock: Boolean,
+    val zone: InferenceZone,
+    val trigger: DecisionTrigger,
+    val similarityScore: Float
 )
 
 data class DecisionResult(

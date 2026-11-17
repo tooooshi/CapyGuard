@@ -1,17 +1,41 @@
 import { expect, test } from '@playwright/test';
 
+const TRANSPARENT_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
 test.describe('CapyGuard Web Simulator E2E', () => {
   test('renders without console errors, switches primary views, and captures verification screenshots', async ({
     page,
   }, testInfo) => {
+    await page.route(/^https?:\/\/(?!localhost|127\.0\.0\.1)/, async (route) => {
+      const resourceType = route.request().resourceType();
+      if (resourceType === 'image') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'image/png',
+          body: Buffer.from(TRANSPARENT_PNG_BASE64, 'base64'),
+        });
+        return;
+      }
+      if (resourceType === 'stylesheet') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'text/css',
+          body: '/* stubbed external stylesheet */',
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 204,
+        body: '',
+      });
+    });
+
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
-        const text = msg.text();
-        if (!text.includes('Failed to load resource')) {
-          errors.push(`console.error: ${text}`);
-        }
+        errors.push(`console.error: ${msg.text()}`);
       }
     });
 
@@ -37,22 +61,27 @@ test.describe('CapyGuard Web Simulator E2E', () => {
     }
 
     await page.getByTestId('partner-lock-button').click();
-    await expect(page.getByText(/Accountability/i).first()).toBeVisible();
+    const accountabilityModal = page.getByTestId('accountability-modal');
+    await expect(accountabilityModal).toBeVisible();
     await page.screenshot({
       path: testInfo.outputPath('02-accountability-modal.png'),
       fullPage: false,
     });
 
     await page.keyboard.press('Escape');
-    const explicitScenarioBtn = page.getByRole('button', { name: /Explicit Domain/i }).first();
-    if (await explicitScenarioBtn.isVisible()) {
-      await explicitScenarioBtn.click();
-      await expect(page.getByText(/Blocked by CapyGuard|HARD_BLOCK/i).first()).toBeVisible();
-      await page.screenshot({
-        path: testInfo.outputPath('03-block-overlay.png'),
-        fullPage: false,
-      });
-    }
+    await expect(accountabilityModal).toBeHidden();
+
+    // First switch to a safe scenario so the block overlay is cleared, then trigger the explicit domain scenario
+    await page.getByTestId('scenario-wiki_science').click();
+    await expect(page.getByTestId('block-overlay')).toBeHidden();
+
+    await page.getByTestId('scenario-explicit_domain_url').click();
+    await expect(page.getByTestId('block-overlay')).toBeVisible();
+    await expect(page.getByText(/Fast-Path Explicit Domain Detected/i).first()).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath('03-block-overlay.png'),
+      fullPage: false,
+    });
 
     expect(errors).toEqual([]);
   });

@@ -854,7 +854,10 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
 
             {/* FULLSCREEN CAPYBARA ZEN SHIELD OVERLAY */}
             {isBlocked && (
-              <div className="absolute inset-0 z-50 bg-[#12100e]/98 flex flex-col items-center justify-between p-6 text-center animate-in fade-in duration-150">
+              <div
+                data-testid="block-overlay"
+                className="absolute inset-0 z-50 bg-[#12100e]/98 flex flex-col items-center justify-between p-6 text-center animate-in fade-in duration-150"
+              >
                 {/* Capybara Zen Mascot Header */}
                 <div className="pt-4 space-y-2.5 flex flex-col items-center">
                   <div className="relative">
@@ -984,6 +987,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
           <button
             key={sc.id}
             type="button"
+            data-testid={`scenario-${sc.id}`}
             onClick={() => {
               onSelectScenario(sc);
               setIsHomeShown(false);
