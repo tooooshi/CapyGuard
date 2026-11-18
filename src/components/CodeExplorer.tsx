@@ -12,8 +12,8 @@ import {
   ChevronDown,
   ChevronUp
 } from 'lucide-react';
-import JSZip from 'jszip';
 import { ANDROID_SOURCE_FILES, type SourceFile } from '../data/sourceCodeFiles';
+import { downloadAndroidStudioZip } from '../services/androidZipExport';
 
 export const CodeExplorer: React.FC = () => {
   const [selectedFile, setSelectedFile] = useState<SourceFile>(ANDROID_SOURCE_FILES[0]);
@@ -82,100 +82,9 @@ adb shell dpm set-device-owner com.sentinel.edge/.policy.SentinelDeviceAdminRece
   const handleDownloadFullZip = async () => {
     setIsZipping(true);
     try {
-      const zip = new JSZip();
-
-      // Add all source code files into their relative folder structure
-      for (const file of ANDROID_SOURCE_FILES) {
-        zip.file(file.path, file.code);
-      }
-
-      // Root Gradle configs
-      zip.file('android/settings.gradle.kts', `pluginManagement {
-    repositories {
-        google()
-        mavenCentral()
-        gradlePluginPortal()
-    }
-}
-dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories {
-        google()
-        mavenCentral()
-    }
-}
-rootProject.name = "SentinelEdge"
-include(":app")
-include(":core-policy")
-include(":core-interceptor")
-include(":core-ml")
-include(":core-learning")
-include(":core-decision")
-`);
-
-      zip.file('android/build.gradle.kts', `// Top-level build file for SentinelEdge Android project
-plugins {
-    alias(libs.plugins.android.application) apply false
-    alias(libs.plugins.android.library) apply false
-    alias(libs.plugins.kotlin.android) apply false
-    alias(libs.plugins.ksp) apply false
-}
-`);
-
-      zip.file('android/gradle.properties', `org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
-android.useAndroidX=true
-android.enableJetifier=true
-kotlin.code.style=official
-android.nonTransitiveRClass=true
-`);
-
-      zip.file('android/ANTIGRAVITY_PROMPT.md', `# Anti-Gravity Project Manifest: CapyGuard (SentinelEdge)
-
-**System Architecture:** Production-Grade Anti-Tamper On-Device ML Content Blocker
-**Target Platform:** Android 12+ (API Level 31 to 34), Jetpack Compose, Kotlin Coroutines & Flow
-**ML Inference:** On-Device TensorFlow Lite (MobileNetV3 Dual-Tensor: Logits + 512-dim Embedding)
-**Memory Engine:** Room SQLite On-Device k-NN Vector Memory Store (ARM NEON SIMD Cosine Similarity)
-**Network Policy:** Zero Network Egress (No android.permission.INTERNET)
-
-## Modules
-- :core-policy (DPM, Device Owner, AccountabilityPasscodeManager)
-- :core-interceptor (AccessibilityService, 1.5 FPS throttled capture)
-- :core-ml (TFLite MobileNetV3 dual output)
-- :core-learning (Room Vector Store with SIMD Cosine Similarity)
-- :core-decision (Pipeline Coordinator)
-- :app (Compose UI & Feedback Loop)
-
-## Device Owner Setup
-adb install -r -g app-release.apk
-adb shell dpm set-device-owner com.sentinel.edge/.policy.SentinelDeviceAdminReceiver
-`);
-
-      // Add root README
-      zip.file('android/README.md', `# CapyGuard (SentinelEdge Engine)
-Production-grade, anti-tamper on-device adult content blocker for Android 12+ (API 31+).
-
-## Modules
-- \`:app\`: Main activity, Jetpack Compose dashboard, feedback UI dialogs
-- \`:core-policy\`: DeviceAdminReceiver & DevicePolicyManager lockdown, AccountabilityPasscodeManager
-- \`:core-interceptor\`: Throttled AccessibilityService & screenshot capture
-- \`:core-ml\`: MobileNetV3 dual-output TFLite backbone (logits + 512-dim embedding)
-- \`:core-learning\`: Room SQLite VectorMemoryDatabase with k-NN Cosine Similarity
-- \`:core-decision\`: Multi-tiered pipeline coordinator
-
-## ADB Device Owner Provisioning
-\`\`\`bash
-adb install -r -g app-release.apk
-adb shell dpm set-device-owner com.sentinel.edge/.policy.SentinelDeviceAdminReceiver
-\`\`\`
-`);
-
-      const content = await zip.generateAsync({ type: 'blob' });
-      const url = URL.createObjectURL(content);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'CapyGuard-SentinelEdge-Android.zip';
-      link.click();
-      URL.revokeObjectURL(url);
+      await downloadAndroidStudioZip({
+        filename: 'CapyGuard-SentinelEdge-Android.zip',
+      });
       setZipSuccess(true);
       setTimeout(() => setZipSuccess(false), 4000);
     } catch (e) {
@@ -328,8 +237,8 @@ adb shell dpm set-device-owner com.sentinel.edge/.policy.SentinelDeviceAdminRece
       {/* Main Workspace Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* File Navigator Sidebar */}
-        <div className="lg:col-span-4 bg-slate-900/60 border border-slate-800 rounded-xl p-3 space-y-1.5 h-[560px] overflow-y-auto">
-          <div className="text-[11px] font-mono text-slate-500 uppercase px-2 py-1">Required Deliverables</div>
+        <div className="lg:col-span-4 bg-[#1c1917]/70 border border-stone-800 rounded-xl p-3 space-y-1.5 h-[560px] overflow-y-auto">
+          <div className="text-[11px] font-mono text-stone-400 uppercase px-2 py-1">Required Deliverables</div>
           {ANDROID_SOURCE_FILES.map((file) => (
             <button
               key={file.id}
@@ -337,33 +246,33 @@ adb shell dpm set-device-owner com.sentinel.edge/.policy.SentinelDeviceAdminRece
               onClick={() => setSelectedFile(file)}
               className={`w-full text-left p-2.5 rounded-lg text-xs transition-colors flex items-start gap-2.5 ${
                 selectedFile.id === file.id
-                  ? 'bg-sky-950 text-white border border-sky-800/80'
-                  : 'text-slate-300 hover:bg-slate-800/60'
+                  ? 'bg-amber-950/60 text-white border border-amber-700/70'
+                  : 'text-stone-300 hover:bg-stone-800/60'
               }`}
             >
-              <FileCode className={`w-4 h-4 shrink-0 mt-0.5 ${selectedFile.id === file.id ? 'text-sky-400' : 'text-slate-500'}`} />
+              <FileCode className={`w-4 h-4 shrink-0 mt-0.5 ${selectedFile.id === file.id ? 'text-amber-400' : 'text-stone-400'}`} />
               <div className="min-w-0 flex-1">
                 <div className="font-medium truncate font-mono text-[12px]">{file.filename}</div>
-                <div className="text-[10px] text-slate-400 truncate">{file.module}</div>
+                <div className="text-[10px] text-stone-400 truncate">{file.module}</div>
               </div>
             </button>
           ))}
         </div>
 
         {/* Code Viewport */}
-        <div className="lg:col-span-8 bg-slate-950 border border-slate-800 rounded-xl overflow-hidden flex flex-col h-[560px]">
+        <div className="lg:col-span-8 bg-[#0c0a09] border border-stone-800 rounded-xl overflow-hidden flex flex-col h-[560px]">
           {/* File Header Bar */}
-          <div className="px-4 py-2.5 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-xs text-slate-300">
+          <div className="px-4 py-2.5 bg-[#1c1917] border-b border-stone-800 flex items-center justify-between text-xs text-stone-300">
             <div className="min-w-0 pr-2">
               <span className="font-mono text-white font-medium">{selectedFile.filename}</span>
-              <span className="text-[10px] text-slate-500 block font-mono truncate">{selectedFile.path}</span>
+              <span className="text-[10px] text-stone-400 block font-mono truncate">{selectedFile.path}</span>
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={handleCopy}
-                className="px-2.5 py-1 text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 rounded flex items-center gap-1 transition-colors"
+                className="px-2.5 py-1 text-[11px] font-medium bg-stone-800 hover:bg-stone-700 text-stone-200 rounded flex items-center gap-1 transition-colors"
                 title="Copy code to clipboard"
               >
                 {copied ? (
@@ -381,7 +290,7 @@ adb shell dpm set-device-owner com.sentinel.edge/.policy.SentinelDeviceAdminRece
               <button
                 type="button"
                 onClick={handleDownloadSingle}
-                className="px-2.5 py-1 text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 rounded flex items-center gap-1 transition-colors"
+                className="px-2.5 py-1 text-[11px] font-medium bg-stone-800 hover:bg-stone-700 text-stone-200 rounded flex items-center gap-1 transition-colors"
                 title="Download this file"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -391,12 +300,12 @@ adb shell dpm set-device-owner com.sentinel.edge/.policy.SentinelDeviceAdminRece
           </div>
 
           {/* Description Lead */}
-          <div className="px-4 py-1.5 bg-slate-900/40 border-b border-slate-800 text-[11px] text-slate-400">
+          <div className="px-4 py-1.5 bg-[#141210] border-b border-stone-800 text-[11px] text-stone-400">
             {selectedFile.description}
           </div>
 
           {/* Code Body */}
-          <div className="flex-1 overflow-auto p-4 font-mono text-[11px] text-slate-300 leading-relaxed select-text bg-[#030712]">
+          <div className="flex-1 overflow-auto p-4 font-mono text-[11px] text-stone-300 leading-relaxed select-text bg-[#0c0a09]">
             <pre className="overflow-x-auto whitespace-pre">
               {selectedFile.code}
             </pre>

@@ -3,15 +3,41 @@ package com.sentinel.edge.ui.accountability
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -20,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.sentinel.edge.policy.AccountabilityPasscodeManager
+import com.sentinel.edge.ui.theme.CapyGuardColors
 import java.security.SecureRandom
 
 /**
@@ -37,7 +64,9 @@ fun AccountabilityPasscodeDialog(
 ) {
     val context = LocalContext.current
     var passcodeInput by remember { mutableStateOf("") }
-    var partnerNameInput by remember { mutableStateOf(if (isSettingNewPasscode) "Trusted Partner" else accountabilityManager.getPartnerName()) }
+    var partnerNameInput by remember {
+        mutableStateOf(if (isSettingNewPasscode) "Trusted Partner" else accountabilityManager.getPartnerName())
+    }
     var remoteSecretInput by remember { mutableStateOf("") }
     var useOfflineTokenMode by remember { mutableStateOf(false) }
     var challengeCode by remember { mutableStateOf(AccountabilityPasscodeManager.generateChallenge()) }
@@ -46,10 +75,19 @@ fun AccountabilityPasscodeDialog(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val hasRemoteSecret = remember { accountabilityManager.hasRemoteSecret() }
 
+    val textFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = MaterialTheme.colorScheme.primary,
+        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+        focusedTextColor = MaterialTheme.colorScheme.onPrimary,
+        unfocusedTextColor = MaterialTheme.colorScheme.onPrimary,
+        focusedLabelColor = MaterialTheme.colorScheme.primary,
+        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
     Dialog(onDismissRequest = onDismiss) {
         Card(
             shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1917)), // Warm Stone / Capybara Dark
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(8.dp)
@@ -57,25 +95,26 @@ fun AccountabilityPasscodeDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(24.dp)
             ) {
                 Text(
-                    text = if (isSettingNewPasscode) "Arm Accountability Partner Lock" else "Partner Passcode Required",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFFFEF3C7) // Warm cream
+                    text = if (isSettingNewPasscode) "Set Partner Lock" else "Partner PIN Required",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.semantics { heading() }
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = if (isSettingNewPasscode)
-                        "Have a trusted friend, spouse, or mentor set a 4–6 digit passcode (and optional remote secret for offline Partner Portal unlock tokens)."
-                    else
-                        "This device is locked under Accountability by ${accountabilityManager.getPartnerName()}. Enter their PIN or an offline Partner Portal unlock token.",
-                    fontSize = 12.sp,
-                    color = Color(0xFFA8A29E),
-                    lineHeight = 16.sp
+                    text = if (isSettingNewPasscode) {
+                        "Have a trusted friend, spouse, or mentor set a 4–6 digit PIN (and optional remote secret for offline Partner Portal unlock tokens)."
+                    } else {
+                        "This device is locked by ${accountabilityManager.getPartnerName()}. Enter their PIN or an offline Partner Portal unlock token."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -86,12 +125,7 @@ fun AccountabilityPasscodeDialog(
                         onValueChange = { partnerNameInput = it },
                         label = { Text("Partner Name / Relationship") },
                         singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFFD97706),
-                            unfocusedBorderColor = Color(0xFF44403C),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
-                        ),
+                        colors = textFieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(10.dp))
@@ -99,16 +133,11 @@ fun AccountabilityPasscodeDialog(
                     OutlinedTextField(
                         value = passcodeInput,
                         onValueChange = { if (it.length <= 8) passcodeInput = it },
-                        label = { Text("Set 4–6 Digit Passcode") },
+                        label = { Text("Set 4–6 Digit PIN") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         visualTransformation = PasswordVisualTransformation(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFFD97706),
-                            unfocusedBorderColor = Color(0xFF44403C),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
-                        ),
+                        colors = textFieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -119,12 +148,7 @@ fun AccountabilityPasscodeDialog(
                         onValueChange = { remoteSecretInput = it },
                         label = { Text("Optional Remote Secret (min 8 chars)") },
                         singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFFD97706),
-                            unfocusedBorderColor = Color(0xFF44403C),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
-                        ),
+                        colors = textFieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -137,16 +161,22 @@ fun AccountabilityPasscodeDialog(
                     ) {
                         Text(
                             text = "Share secret with partner for offline unlock",
-                            fontSize = 11.sp,
-                            color = Color(0xFF78716C)
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CapyGuardColors.OnSurfaceSubtle,
+                            modifier = Modifier.weight(1f)
                         )
                         TextButton(
                             onClick = {
                                 val bytes = ByteArray(6).apply { SecureRandom().nextBytes(this) }
                                 remoteSecretInput = "CAPY-${bytes.joinToString("") { "%02X".format(it) }}"
-                            }
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Text("Generate", fontSize = 11.sp, color = Color(0xFFFBBF24))
+                            Text(
+                                text = "Generate",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = CapyGuardColors.WarningLight
+                            )
                         }
                     }
                 } else {
@@ -161,8 +191,16 @@ fun AccountabilityPasscodeDialog(
                                     useOfflineTokenMode = false
                                     errorMessage = null
                                 },
-                                label = { Text("Partner PIN", fontSize = 12.sp) },
-                                modifier = Modifier.weight(1f)
+                                label = { Text("Partner PIN", style = MaterialTheme.typography.labelMedium) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
                             )
                             FilterChip(
                                 selected = useOfflineTokenMode,
@@ -170,8 +208,16 @@ fun AccountabilityPasscodeDialog(
                                     useOfflineTokenMode = true
                                     errorMessage = null
                                 },
-                                label = { Text("Offline Token", fontSize = 12.sp) },
-                                modifier = Modifier.weight(1f)
+                                label = { Text("Offline Token", style = MaterialTheme.typography.labelMedium) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
                             )
                         }
                         Spacer(modifier = Modifier.height(10.dp))
@@ -181,36 +227,32 @@ fun AccountabilityPasscodeDialog(
                         OutlinedTextField(
                             value = passcodeInput,
                             onValueChange = { if (it.length <= 8) passcodeInput = it },
-                            label = { Text("Enter Partner Passcode") },
+                            label = { Text("Enter Partner PIN") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                             visualTransformation = PasswordVisualTransformation(),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color(0xFFD97706),
-                                unfocusedBorderColor = Color(0xFF44403C),
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
-                            ),
+                            colors = textFieldColors,
                             modifier = Modifier.fillMaxWidth()
                         )
                     } else {
                         Surface(
-                            color = Color(0xFF12100E),
+                            color = MaterialTheme.colorScheme.background,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
+                            Column(modifier = Modifier.padding(12.dp)) {
                                 Text(
                                     text = "Challenge (send to partner):",
-                                    fontSize = 11.sp,
-                                    color = Color(0xFFA8A29E)
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = challengeCode,
                                     fontSize = 13.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFFDE68A)
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -221,17 +263,19 @@ fun AccountabilityPasscodeDialog(
                                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                             clipboard.setPrimaryClip(ClipData.newPlainText("CapyGuard Challenge", challengeCode))
                                             statusInfo = "Challenge copied to clipboard."
-                                        }
+                                        },
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
-                                        Text("Copy", fontSize = 11.sp, color = Color(0xFFFBBF24))
+                                        Text("Copy", style = MaterialTheme.typography.labelMedium, color = CapyGuardColors.WarningLight)
                                     }
                                     TextButton(
                                         onClick = {
                                             challengeCode = AccountabilityPasscodeManager.generateChallenge()
                                             statusInfo = "Challenge refreshed."
-                                        }
+                                        },
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
-                                        Text("Refresh", fontSize = 11.sp, color = Color(0xFFA8A29E))
+                                        Text("Refresh", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                             }
@@ -245,12 +289,7 @@ fun AccountabilityPasscodeDialog(
                             label = { Text("8-Digit Offline Unlock Token") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color(0xFFD97706),
-                                unfocusedBorderColor = Color(0xFF44403C),
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
-                            ),
+                            colors = textFieldColors,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -260,8 +299,8 @@ fun AccountabilityPasscodeDialog(
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = statusInfo!!,
-                        color = Color(0xFF6EE7B7),
-                        fontSize = 11.sp
+                        color = CapyGuardColors.SuccessText,
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
 
@@ -269,7 +308,7 @@ fun AccountabilityPasscodeDialog(
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = errorMessage!!,
-                        color = Color(0xFFF87171),
+                        color = MaterialTheme.colorScheme.error,
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace
                     )
@@ -281,8 +320,11 @@ fun AccountabilityPasscodeDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = onDismiss) {
-                        Text("Cancel", color = Color(0xFFA8A29E))
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
 
                     Spacer(modifier = Modifier.width(8.dp))
@@ -291,7 +333,7 @@ fun AccountabilityPasscodeDialog(
                         onClick = {
                             if (isSettingNewPasscode) {
                                 if (passcodeInput.length < 4) {
-                                    errorMessage = "Passcode must be at least 4 digits."
+                                    errorMessage = "PIN must be at least 4 digits."
                                     return@Button
                                 }
                                 if (remoteSecretInput.isNotBlank() && remoteSecretInput.trim().length < 8) {
@@ -306,7 +348,7 @@ fun AccountabilityPasscodeDialog(
                                 if (success) {
                                     onPasscodeSuccess()
                                 } else {
-                                    errorMessage = "Failed to store passcode."
+                                    errorMessage = "Failed to store PIN."
                                 }
                             } else if (useOfflineTokenMode) {
                                 val verification = accountabilityManager.verifyChallengeToken(challengeCode, tokenInput)
@@ -318,7 +360,7 @@ fun AccountabilityPasscodeDialog(
                                 }
                             } else {
                                 if (passcodeInput.length < 4) {
-                                    errorMessage = "Passcode must be at least 4 digits."
+                                    errorMessage = "PIN must be at least 4 digits."
                                     return@Button
                                 }
                                 val verification = accountabilityManager.verifyPasscode(passcodeInput)
@@ -326,13 +368,14 @@ fun AccountabilityPasscodeDialog(
                                     accountabilityManager.disarmLockdown(passcodeInput)
                                     onPasscodeSuccess()
                                 } else {
-                                    errorMessage = verification.errorMessage ?: "Incorrect partner passcode."
+                                    errorMessage = verification.errorMessage ?: "Incorrect partner PIN."
                                 }
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)) // Warm Amber
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text(if (isSettingNewPasscode) "Arm Lockdown" else "Verify & Unlock")
+                        Text(if (isSettingNewPasscode) "Arm Lock" else "Verify & Unlock")
                     }
                 }
             }

@@ -1,8 +1,9 @@
-import { useState, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  Smartphone,
   CheckCircle2,
   Lock,
+  Menu,
+  X,
 } from 'lucide-react';
 import type {
   EvaluationResult,
@@ -32,9 +33,25 @@ import { AccountabilityLockoutModal } from './components/AccountabilityLockoutMo
 import { PartnerPortal } from './components/PartnerPortal';
 import capybaraShieldEmblem from './assets/images/capybara_shield_emblem_1794195910414.jpg';
 
+type ActiveViewId = 'simulator' | 'phone_test' | 'partner' | 'lab' | 'memory' | 'terminal' | 'code';
+
+const PRIMARY_TABS: { id: ActiveViewId; label: string }[] = [
+  { id: 'simulator', label: 'Live Simulator' },
+  { id: 'phone_test', label: 'Install on Android' },
+  { id: 'partner', label: 'Partner Portal' },
+];
+
+const DEV_TABS: { id: ActiveViewId; label: string }[] = [
+  { id: 'lab', label: 'Test & Optimization Lab' },
+  { id: 'memory', label: 'Vector Memory Bank' },
+  { id: 'terminal', label: 'Anti-Tamper & ADB' },
+  { id: 'code', label: 'Source Architecture' },
+];
+
 export default function App() {
   // Navigation tabs
-  const [activeView, setActiveView] = useState<'simulator' | 'phone_test' | 'partner' | 'lab' | 'memory' | 'terminal' | 'code'>('simulator');
+  const [activeView, setActiveView] = useState<ActiveViewId>('simulator');
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   // Simulation scenario state
   const [currentScenario, setCurrentScenario] = useState<TestScenario>(PRESET_SCENARIOS[2]); // Ambiguous swimwear by default
@@ -99,35 +116,32 @@ export default function App() {
   const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState(false);
   const [systemToast, setSystemToast] = useState<string | null>(null);
 
-  // Evaluate the current simulator frame against active vectors
+  // Evaluate the current simulator frame against active vectors (pure memo)
   const evaluationResult: EvaluationResult = useMemo(() => {
     const textToCheck = customUrl !== null ? customUrl : currentScenario.visibleText;
-    const res = evaluateSimulatorFrame(
+    return evaluateSimulatorFrame(
       currentScenario,
       textToCheck,
       vectorStore
     );
-
-    // If result blocks, record in lastBlocked context
-    if (res.shouldBlock) {
-      setTimeout(() => {
-        setLastBlocked({
-          id: `block_${Date.now()}`,
-          timestamp: Date.now(),
-          trigger: res.trigger,
-          reason: res.reason,
-          sourcePackage: res.sourcePackage,
-          probabilities: res.probabilities,
-          embedding: res.embedding,
-          matchedVectorId: res.matchedVector?.id,
-          similarityScore: res.similarityScore,
-          screenContentSummary: currentScenario.visibleText
-        });
-      }, 0);
-    }
-
-    return res;
   }, [currentScenario, customUrl, vectorStore]);
+
+  // Sync lastBlocked context after evaluation updates
+  useEffect(() => {
+    if (!evaluationResult.shouldBlock) return;
+    setLastBlocked({
+      id: `block_${Date.now()}`,
+      timestamp: Date.now(),
+      trigger: evaluationResult.trigger,
+      reason: evaluationResult.reason,
+      sourcePackage: evaluationResult.sourcePackage,
+      probabilities: evaluationResult.probabilities,
+      embedding: evaluationResult.embedding,
+      matchedVectorId: evaluationResult.matchedVector?.id,
+      similarityScore: evaluationResult.similarityScore,
+      screenContentSummary: currentScenario.visibleText,
+    });
+  }, [evaluationResult, currentScenario.visibleText]);
 
   const showToast = (message: string) => {
     setSystemToast(message);
@@ -264,144 +278,179 @@ export default function App() {
     }
   };
 
+  const handleSelectView = (view: ActiveViewId) => {
+    setActiveView(view);
+    setIsMobileMenuOpen(false);
+  };
+
   return (
-    <div className="min-h-screen bg-[#090d16] text-slate-100 flex flex-col font-sans">
+    <div className="min-h-screen bg-[#0c0a09] text-stone-100 flex flex-col font-sans">
       
-      {/* Top Bar Contract: exactly 3 zones separated by gap-8 */}
-      <header className="flex items-center justify-between gap-8 px-6 py-4 border-b border-stone-800 bg-[#0c0a09]/95 sticky top-0 z-40 backdrop-blur">
-        {/* Zone 1: Single text element wordmark */}
-        <div className="flex items-center gap-3 whitespace-nowrap shrink-0">
-          <div className="w-9 h-9 rounded-xl bg-[#1c1917] border border-amber-600/60 overflow-hidden flex items-center justify-center shadow-md shadow-amber-950/40 p-0.5">
-            <img 
-              src={capybaraShieldEmblem} 
-              alt="CapyGuard" 
-              className="w-full h-full object-cover rounded-lg"
-            />
-          </div>
-          <div className="flex flex-col">
-            <div className="flex items-center gap-2">
-              <span className="text-lg font-bold tracking-tight text-white whitespace-nowrap">
-                CapyGuard
-              </span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono border border-amber-500/30">
-                ZEN SHIELD
-              </span>
+      {/* Top Bar: Responsive 3-zone header + compact Developer Tools row */}
+      <header className="border-b border-stone-800 bg-[#0c0a09]/95 sticky top-0 z-40 backdrop-blur">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2 lg:gap-4">
+          {/* Zone 1: Brand wordmark */}
+          <div className="flex items-center gap-2.5 sm:gap-3 whitespace-nowrap min-w-0 shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[#1c1917] border border-amber-600/60 overflow-hidden flex items-center justify-center shadow-md shadow-amber-950/40 p-0.5 shrink-0">
+              <img 
+                src={capybaraShieldEmblem} 
+                alt="CapyGuard" 
+                className="w-full h-full object-cover rounded-lg"
+              />
             </div>
-            <span className="text-[11px] text-stone-400 font-mono">SentinelEdge Anti-Tamper Core</span>
+            <div className="flex flex-col min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-lg font-bold tracking-tight text-white whitespace-nowrap">
+                  CapyGuard
+                </span>
+                <span className="hidden sm:inline-flex text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono border border-amber-500/30">
+                  ZEN SHIELD
+                </span>
+              </div>
+              <span className="text-[11px] text-stone-400 font-mono hidden lg:inline">On-Device Anti-Tamper Core</span>
+            </div>
+          </div>
+
+          {/* Zone 2: Primary navigation (desktop) */}
+          <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-1 lg:gap-1.5 text-xs lg:text-sm font-medium">
+            {PRIMARY_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleSelectView(tab.id)}
+                className={`px-2 lg:px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                  activeView === tab.id
+                    ? 'bg-amber-600/20 text-amber-200 font-semibold border border-amber-500/40'
+                    : 'text-stone-300 hover:text-white hover:bg-stone-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </nav>
+
+          {/* Zone 3: Single primary action + Mobile menu toggle */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="partner-lock-button"
+              onClick={() => setIsAccountabilityModalOpen(true)}
+              className={`px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                isAccountabilityArmed
+                  ? 'border-amber-600/60 bg-amber-950/50 text-amber-300 hover:bg-amber-900/60'
+                  : 'border-stone-700 bg-stone-900 text-stone-300 hover:bg-stone-800'
+              }`}
+            >
+              <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="hidden sm:inline">
+                {isAccountabilityArmed ? `Locked: ${partnerName}` : 'Set Partner Lock'}
+              </span>
+              <span className="sm:hidden">
+                {isAccountabilityArmed ? 'Locked' : 'Lock'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="md:hidden p-2 rounded-lg border border-stone-800 bg-stone-900 text-stone-200 hover:bg-stone-800 transition-colors"
+              aria-label="Toggle navigation menu"
+              aria-expanded={isMobileMenuOpen}
+              onClick={() => setIsMobileMenuOpen((prev) => !prev)}
+            >
+              {isMobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
           </div>
         </div>
 
-        {/* Zone 2: Clean single-line text navigation links */}
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-stone-400">
-          <button
-            onClick={() => setActiveView('simulator')}
-            className={`transition-colors whitespace-nowrap shrink-0 ${
-              activeView === 'simulator' ? 'text-amber-200 font-semibold' : 'hover:text-stone-200'
-            }`}
-          >
-            Live Simulator
-          </button>
-          <button
-            onClick={() => setActiveView('phone_test')}
-            className={`transition-colors whitespace-nowrap shrink-0 ${
-              activeView === 'phone_test' ? 'text-amber-200 font-semibold' : 'hover:text-stone-200'
-            }`}
-          >
-            Install on Android
-          </button>
-          <button
-            onClick={() => setActiveView('partner')}
-            className={`transition-colors whitespace-nowrap shrink-0 ${
-              activeView === 'partner' ? 'text-amber-200 font-semibold' : 'hover:text-stone-200'
-            }`}
-          >
-            Partner Portal
-          </button>
-          <button
-            onClick={() => setActiveView('lab')}
-            className={`transition-colors whitespace-nowrap shrink-0 ${
-              activeView === 'lab' ? 'text-amber-200 font-semibold' : 'hover:text-stone-200'
-            }`}
-          >
-            Test &amp; Optimization Lab
-          </button>
-          <button
-            onClick={() => setActiveView('memory')}
-            className={`transition-colors whitespace-nowrap shrink-0 ${
-              activeView === 'memory' ? 'text-amber-200 font-semibold' : 'hover:text-stone-200'
-            }`}
-          >
-            Vector Memory Bank
-          </button>
-          <button
-            onClick={() => setActiveView('terminal')}
-            className={`transition-colors whitespace-nowrap shrink-0 ${
-              activeView === 'terminal' ? 'text-amber-200 font-semibold' : 'hover:text-stone-200'
-            }`}
-          >
-            Anti-Tamper &amp; ADB
-          </button>
-          <button
-            onClick={() => setActiveView('code')}
-            className={`transition-colors whitespace-nowrap shrink-0 ${
-              activeView === 'code' ? 'text-amber-200 font-semibold' : 'hover:text-stone-200'
-            }`}
-          >
-            Source Architecture
-          </button>
-        </nav>
+        {/* Desktop Developer Tools Pill Group (visible md+, wraps cleanly without overflow) */}
+        <div className="hidden md:block border-t border-stone-800/70 bg-[#141210]/90">
+          <div className="max-w-7xl mx-auto px-6 py-2 flex items-center justify-between gap-3 flex-wrap">
+            <nav className="flex items-center gap-1.5 flex-wrap" aria-label="Developer Tools">
+              <span className="text-[11px] font-mono text-stone-400 uppercase tracking-wider mr-1">
+                Developer Tools:
+              </span>
+              {DEV_TABS.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleSelectView(tab.id)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                    activeView === tab.id
+                      ? 'bg-amber-600 text-stone-950 font-semibold'
+                      : 'bg-stone-900 text-stone-300 border border-stone-800 hover:border-stone-700 hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </nav>
 
-        {/* Zone 3: 1 primary action */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            data-testid="partner-lock-button"
-            onClick={() => setIsAccountabilityModalOpen(true)}
-            className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap flex items-center gap-1.5 ${
-              isAccountabilityArmed
-                ? 'border-amber-600/60 bg-amber-950/50 text-amber-300 hover:bg-amber-900/60'
-                : 'border-stone-700 bg-stone-900 text-stone-300 hover:bg-stone-800'
-            }`}
-          >
-            <Lock className="w-3.5 h-3.5 text-amber-400" />
-            <span>{isAccountabilityArmed ? `Locked: ${partnerName}` : 'Set Partner Lock'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveView('phone_test')}
-            className="px-3.5 py-1.5 text-xs font-medium text-white bg-amber-600 rounded-lg hover:bg-amber-500 transition-colors whitespace-nowrap shrink-0 shadow-md shadow-amber-950/40 flex items-center gap-1.5"
-          >
-            <Smartphone className="w-3.5 h-3.5" />
-            <span>Install on My Phone</span>
-          </button>
+            <div className="flex items-center gap-3 font-mono text-[11px]">
+              <span className="text-emerald-400 flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                <span>100% On-Device · Zero Egress</span>
+              </span>
+              <span className="text-stone-600" aria-hidden="true">·</span>
+              <span className="text-amber-400">Memory: {vectorStore.length} Vectors</span>
+            </div>
+          </div>
         </div>
+
+        {/* Mobile Navigation Drawer (<768px) */}
+        {isMobileMenuOpen && (
+          <nav
+            aria-label="Mobile navigation"
+            className="md:hidden border-t border-stone-800 bg-[#141210] px-4 py-3 space-y-3"
+          >
+            <div className="space-y-1">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-stone-400 px-2">
+                Primary
+              </div>
+              {PRIMARY_TABS.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleSelectView(tab.id)}
+                  className={`w-full text-left px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                    activeView === tab.id
+                      ? 'bg-amber-600/20 text-amber-200 border border-amber-500/40'
+                      : 'text-stone-300 hover:bg-stone-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <div className="space-y-1 pt-2 border-t border-stone-800">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-stone-400 px-2">
+                Developer Tools
+              </div>
+              {DEV_TABS.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleSelectView(tab.id)}
+                  className={`w-full text-left px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                    activeView === tab.id
+                      ? 'bg-amber-600 text-stone-950 font-semibold'
+                      : 'text-stone-300 hover:bg-stone-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </nav>
+        )}
       </header>
 
-      {/* Hero / Context Sub-Header */}
-      <div className="border-b border-stone-800/80 bg-stone-950/60 px-6 py-3">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2 text-stone-400">
-            <span className="text-amber-200 font-semibold">Peace &amp; Focus:</span>
-            <span>Device Owner Anti-Tamper</span>
-            <span aria-hidden="true">·</span>
-            <span>Accountability Partner Lockout</span>
-            <span aria-hidden="true">·</span>
-            <span>1.5 FPS Throttled Capture</span>
-            <span aria-hidden="true">·</span>
-            <span>MobileNetV3 TFLite Dual-Tensor</span>
-            <span aria-hidden="true">·</span>
-            <span>Room k-NN Vector Learning</span>
-          </div>
-
-          <div className="flex items-center gap-3 font-mono text-[11px]">
-            <span className="text-emerald-400 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-              <span>Zero Network Egress</span>
-            </span>
-            <span className="text-stone-600">·</span>
-            <span className="text-amber-400">Memory Bank: {vectorStore.length} Vectors</span>
-          </div>
-        </div>
+      {/* Compact Status Strip (mobile & tablet context) */}
+      <div className="md:hidden border-b border-stone-800/80 bg-[#141210]/80 px-4 py-2 flex items-center justify-between text-[11px] font-mono">
+        <span className="text-emerald-400 flex items-center gap-1.5">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+          <span>Zero Network Egress</span>
+        </span>
+        <span className="text-amber-400">Memory: {vectorStore.length} Vectors</span>
       </div>
 
       {/* System Toast Notification */}
@@ -456,9 +505,9 @@ export default function App() {
 
               {/* Right Column: Real-Time Edge Pipeline Inspector */}
               <div className="lg:col-span-7 space-y-4">
-                <div className="flex items-center justify-between text-xs text-slate-400">
-                  <span className="font-semibold text-slate-200">Edge Decision Engine Pipeline</span>
-                  <span className="font-mono text-sky-400 text-[11px]">
+                <div className="flex items-center justify-between text-xs text-stone-400">
+                  <span className="font-semibold text-stone-200">Edge Decision Engine Pipeline</span>
+                  <span className="font-mono text-amber-400 text-[11px]">
                     Real-Time Dual Output Inspection
                   </span>
                 </div>
@@ -469,19 +518,19 @@ export default function App() {
                 />
 
                 {/* Quick Feedback Card in Dashboard */}
-                <div className="p-4 bg-slate-900/80 border border-slate-800 rounded-xl space-y-3">
+                <div className="p-4 bg-[#1c1917]/90 border border-stone-800 rounded-xl space-y-3">
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-semibold text-white">Last Blocked Content Feedback Calibration</h4>
-                    <span className="text-[10px] font-mono text-slate-400">Module: :core-learning</span>
+                    <span className="text-[10px] font-mono text-stone-400">Module: :core-learning</span>
                   </div>
 
                   {lastBlocked ? (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs bg-slate-950/60 p-3 rounded-lg border border-slate-800/80">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs bg-[#141210] p-3 rounded-lg border border-stone-800">
                       <div className="space-y-0.5">
                         <div className="text-red-400 font-medium truncate max-w-sm">
                           {lastBlocked.reason}
                         </div>
-                        <div className="text-[11px] text-slate-500 font-mono">
+                        <div className="text-[11px] text-stone-400 font-mono">
                           App: {lastBlocked.sourcePackage} · Time: {new Date(lastBlocked.timestamp).toLocaleTimeString()}
                         </div>
                       </div>
@@ -489,13 +538,13 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setIsFeedbackModalOpen(true)}
-                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
+                        className="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-stone-950 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
                       >
                         Review Feedback
                       </button>
                     </div>
                   ) : (
-                    <p className="text-xs text-slate-400">No content blocked yet during this session.</p>
+                    <p className="text-xs text-stone-400">No content blocked yet during this session.</p>
                   )}
                 </div>
               </div>
@@ -635,7 +684,7 @@ export default function App() {
       />
 
       {/* Footer */}
-      <footer className="border-t border-stone-800/80 bg-stone-950/80 py-4 px-6 text-xs text-stone-500">
+      <footer className="border-t border-stone-800/80 bg-[#0c0a09] py-4 px-6 text-xs text-stone-400">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
           <span>CapyGuard (SentinelEdge Engine) · Clean Architecture with MVVM · Kotlin Coroutines &amp; Flow</span>
           <span>Zero Network Egress · API Level 31+ (Android 12+) · Salted PBKDF2 Accountability Lock</span>

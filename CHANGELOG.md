@@ -6,6 +6,22 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.14.0] - 2026-11-18 (`versionCode = 33`)
+### Added
+- **Staggered Social Media Linger Pulse (`SentinelAccessibilityService.kt`)**:
+  - Scheduled two lightweight follow-up evaluations (`+1.2s` and `+2.8s`) after scrolling or navigating in social media contexts (`isSocialMediaContext`) so playing video reels/shorts are evaluated right as playback settles instead of waiting 10–15s in static backoff sleep.
+- **DNS SafeSearch VIP Enforcement (`SentinelDnsVpnService.kt`, `DnsSafeSearchTest.kt`)**:
+  - Enforced Google (`216.239.38.120`), Bing (`204.79.197.220`), and DuckDuckGo (`52.142.124.215`) SafeSearch VIPs at the local DNS sinkhole layer, returning `NODATA` for `AAAA`/non-`A` queries on SafeSearch domains so search engines remain filtered even inside Incognito tabs.
+- **Hardened Incognito & Reddit NSFW Defense (`DecisionEngine.kt`, `simulatorEngine.ts`)**:
+  - Added `REDDIT_NSFW_PATTERNS` blocking adult subreddit paths (`/r/*nsfw*`, `/r/*gonewild*`, etc.), `include_over_18=1` / `over18=1` / `nsfw=1` query params, and Reddit 18+ interstitial prompts.
+  - Added `isIncognitoContext` fast-path tightening (blocking revealing search terms in Incognito URL bars and lowering body explicit-keyword density from `3` to `2` when `FLAG_SECURE` blocks visual AI).
+- **Dashboard Incognito Transparency Notice (`SentinelDashboardScreen.kt` / `FiltersTab.kt`)**:
+  - Added an amber status notice when **Block Incognito & Private Tabs** is switched OFF, clarifying `FLAG_SECURE` visual limitations alongside active DNS, SafeSearch, and Hardened URL/Text protections.
+- **Android Compose UI Theme & 4-Tab Navigation Refactor (`ui/theme/CapyGuardTheme.kt`, `ui/screens/*`, `MainActivity.kt`, `BlockOverlayManager.kt`)**:
+  - Introduced `CapyGuardTheme` (`darkColorScheme`, `Typography`, `CapyGuardColors`) and refactored `SentinelDashboardScreen.kt` into a 4-tab `NavigationBar` (`Shield`, `Filters`, `Partner`, `Advanced`) with `SnackbarHost`, plain-English copy, scrollable dialogs, and `>=48dp` touch targets.
+- **Web Simulator UI Unification & Responsive Navigation (`src/App.tsx`, `src/components/simulator/*`, `src/services/androidZipExport.ts`)**:
+  - Added `<768px` mobile navigation drawer, unified all components onto the `stone/amber` Zen palette, decomposed `PhoneSimulator.tsx` into 8 focused subviews, extracted shared `androidZipExport.ts`, and improved keyboard/ARIA accessibility.
+
 ## [0.13.3] - 2026-11-17 (`versionCode = 32`)
 ### Fixed
 - **Browser Social-Feed AI Thirst-Trap Detection (`DecisionEngine.kt`, `SentinelAccessibilityService.kt`, `DecisionEngineUnitTest.kt`)**:

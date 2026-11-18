@@ -54,17 +54,17 @@ export const VectorMemoryBank: React.FC<VectorMemoryBankProps> = ({
   return (
     <div className="space-y-4">
       {/* Overview & Action Strip */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-slate-900/80 border border-slate-800 rounded-xl">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-[#1c1917]/90 border border-stone-800 rounded-xl">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <Database className="w-5 h-5 text-sky-400" />
+            <Database className="w-5 h-5 text-amber-400" />
             <h3 className="text-sm font-semibold text-white">On-Device Room Vector Memory Database</h3>
-            <span className="px-2 py-0.5 text-[11px] font-mono bg-sky-950 text-sky-300 border border-sky-800/60 rounded">
+            <span className="px-2 py-0.5 text-[11px] font-mono bg-amber-950/60 text-amber-300 border border-amber-800/60 rounded">
               {vectorStore.length} Vector Records
             </span>
           </div>
-          <p className="text-xs text-slate-400">
-            Stores 512-dim float embeddings (<code className="text-slate-300 font-mono">BLOB</code> in SQLite). Zero cloud backpropagation.
+          <p className="text-xs text-stone-400">
+            Stores 512-dim float embeddings (<code className="text-stone-300 font-mono">BLOB</code> in SQLite). Zero cloud backpropagation.
           </p>
         </div>
 
@@ -72,7 +72,7 @@ export const VectorMemoryBank: React.FC<VectorMemoryBankProps> = ({
           <button
             type="button"
             onClick={() => setShowAddForm(!showAddForm)}
-            className="px-3 py-1.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-500 rounded-lg flex items-center gap-1.5 transition-colors"
+            className="px-3 py-1.5 text-xs font-semibold text-stone-950 bg-amber-600 hover:bg-amber-500 rounded-lg flex items-center gap-1.5 transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Embedding</span>
@@ -80,7 +80,7 @@ export const VectorMemoryBank: React.FC<VectorMemoryBankProps> = ({
           <button
             type="button"
             onClick={onResetDefaults}
-            className="px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 rounded-lg flex items-center gap-1.5 transition-colors"
+            className="px-3 py-1.5 text-xs font-medium text-stone-300 bg-stone-800 hover:bg-stone-700 rounded-lg flex items-center gap-1.5 transition-colors"
             title="Reset to default seed memory bank"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -100,28 +100,30 @@ export const VectorMemoryBank: React.FC<VectorMemoryBankProps> = ({
 
       {/* Manual Add Form */}
       {showAddForm && (
-        <form onSubmit={handleManualAdd} className="p-4 bg-slate-900/90 border border-slate-700 rounded-xl space-y-3">
-          <h4 className="text-xs font-semibold text-slate-200">Ingest Confirmed Visual Embedding Pattern</h4>
+        <form onSubmit={handleManualAdd} className="p-4 bg-[#1c1917] border border-stone-700 rounded-xl space-y-3">
+          <h4 className="text-xs font-semibold text-stone-200">Ingest Confirmed Visual Embedding Pattern</h4>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Pattern Label</label>
+              <label htmlFor="vector-pattern-label" className="block text-[11px] text-stone-300 mb-1">Pattern Label</label>
               <input
+                id="vector-pattern-label"
                 type="text"
                 value={newLabel}
                 onChange={(e) => setNewLabel(e.target.value)}
                 placeholder="e.g. USER_FLAGGED_SWIMWEAR"
-                className="w-full bg-slate-950 border border-slate-700 rounded px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
+                className="w-full bg-[#141210] border border-stone-700 rounded px-3 py-1.5 text-xs text-stone-200 focus:outline-none focus:border-amber-500"
                 required
               />
             </div>
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Source Package</label>
+              <label htmlFor="vector-source-package" className="block text-[11px] text-stone-300 mb-1">Source Package</label>
               <input
+                id="vector-source-package"
                 type="text"
                 value={newPackage}
                 onChange={(e) => setNewPackage(e.target.value)}
                 placeholder="e.g. com.instagram.android"
-                className="w-full bg-slate-950 border border-slate-700 rounded px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
+                className="w-full bg-[#141210] border border-stone-700 rounded px-3 py-1.5 text-xs text-stone-200 focus:outline-none focus:border-amber-500"
                 required
               />
             </div>
@@ -130,13 +132,13 @@ export const VectorMemoryBank: React.FC<VectorMemoryBankProps> = ({
             <button
               type="button"
               onClick={() => setShowAddForm(false)}
-              className="px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200"
+              className="px-3 py-1.5 text-xs text-stone-400 hover:text-stone-200"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white rounded"
+              className="px-4 py-1.5 bg-amber-600 hover:bg-amber-500 text-xs font-semibold text-stone-950 rounded"
             >
               Ingest into Room DB
             </button>
@@ -145,20 +147,20 @@ export const VectorMemoryBank: React.FC<VectorMemoryBankProps> = ({
       )}
 
       {/* Vector Store Table */}
-      <div className="bg-slate-900/60 border border-slate-800 rounded-xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between text-xs text-slate-300">
-          <span className="font-semibold">Local Vector Memory Table (<code className="text-slate-400 font-mono">blocked_embeddings</code>)</span>
-          <span className="text-[11px] text-slate-500 font-mono">Cosine Match Threshold: ≥ 0.880</span>
+      <div className="bg-[#1c1917]/70 border border-stone-800 rounded-xl overflow-hidden">
+        <div className="px-4 py-3 border-b border-stone-800 flex items-center justify-between text-xs text-stone-300">
+          <span className="font-semibold">Local Vector Memory Table (<code className="text-stone-400 font-mono">blocked_embeddings</code>)</span>
+          <span className="text-[11px] text-stone-400 font-mono">Cosine Match Threshold: ≥ 0.880</span>
         </div>
 
         {rankedVectors.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-500 space-y-2">
-            <Database className="w-8 h-8 mx-auto text-slate-600" />
+          <div className="p-8 text-center text-xs text-stone-400 space-y-2">
+            <Database className="w-8 h-8 mx-auto text-stone-500" />
             <p>Vector database is currently empty.</p>
             <button
               type="button"
               onClick={onResetDefaults}
-              className="text-sky-400 hover:underline"
+              className="text-amber-400 hover:underline"
             >
               Load seed vectors
             </button>
@@ -166,7 +168,7 @@ export const VectorMemoryBank: React.FC<VectorMemoryBankProps> = ({
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-950/80 text-[11px] font-mono text-slate-400 border-b border-slate-800">
+              <thead className="bg-[#141210] text-[11px] font-mono text-stone-400 border-b border-stone-800">
                 <tr>
                   <th className="py-2.5 px-4 font-normal">ID</th>
                   <th className="py-2.5 px-4 font-normal">Pattern Label</th>
@@ -176,17 +178,17 @@ export const VectorMemoryBank: React.FC<VectorMemoryBankProps> = ({
                   <th className="py-2.5 px-4 font-normal text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60 font-mono text-slate-300">
+              <tbody className="divide-y divide-stone-800/60 font-mono text-stone-300">
                 {rankedVectors.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-800/40 transition-colors">
-                    <td className="py-2.5 px-4 text-slate-400">#{item.id}</td>
-                    <td className="py-2.5 px-4 font-medium text-slate-200">
+                  <tr key={item.id} className="hover:bg-stone-800/40 transition-colors">
+                    <td className="py-2.5 px-4 text-stone-400">#{item.id}</td>
+                    <td className="py-2.5 px-4 font-medium text-stone-200">
                       {item.label}
                     </td>
-                    <td className="py-2.5 px-4 text-slate-400 text-[11px]">
+                    <td className="py-2.5 px-4 text-stone-400 text-[11px]">
                       {item.sourcePackage}
                     </td>
-                    <td className="py-2.5 px-4 text-slate-500 text-[10px]">
+                    <td className="py-2.5 px-4 text-stone-400 text-[10px]">
                       512f · [{item.vector.slice(0, 3).map(v => v.toFixed(3)).join(', ')}, ...]
                     </td>
                     <td className="py-2.5 px-4 text-right tabular-nums">
@@ -196,20 +198,21 @@ export const VectorMemoryBank: React.FC<VectorMemoryBankProps> = ({
                             ? 'bg-red-950 text-red-400 border border-red-800/60'
                             : item.similarity >= 0.70
                             ? 'bg-amber-950 text-amber-400'
-                            : 'text-slate-400'
+                            : 'text-stone-400'
                         }`}>
                           {(item.similarity * 100).toFixed(1)}%
                         </span>
                       ) : (
-                        <span className="text-slate-600">—</span>
+                        <span className="text-stone-500">—</span>
                       )}
                     </td>
                     <td className="py-2.5 px-4 text-right">
                       <button
                         type="button"
                         onClick={() => onDeleteEmbedding(item.id)}
-                        className="p-1 text-slate-500 hover:text-red-400 transition-colors"
+                        className="p-1 text-stone-400 hover:text-red-400 transition-colors"
                         title="Delete from Room DB"
+                        aria-label={`Delete vector #${item.id}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -223,15 +226,15 @@ export const VectorMemoryBank: React.FC<VectorMemoryBankProps> = ({
       </div>
 
       {/* Vector Math Explanation Card */}
-      <div className="p-4 bg-slate-900/40 border border-slate-800/80 rounded-xl space-y-2 text-xs text-slate-400">
-        <h4 className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-          <Binary className="w-4 h-4 text-sky-400" />
+      <div className="p-4 bg-[#1c1917]/50 border border-stone-800/80 rounded-xl space-y-2 text-xs text-stone-400">
+        <h4 className="text-xs font-semibold text-stone-200 flex items-center gap-1.5">
+          <Binary className="w-4 h-4 text-amber-400" />
           <span>Vectorized Cosine Similarity &amp; Fast Dot Product</span>
         </h4>
         <p className="leading-relaxed">
-          Because SentinelEdge normalizes feature vectors upon extraction (<code className="text-slate-300 font-mono">||A|| = ||B|| = 1.0</code>), the cosine formula simplifies strictly to the inner dot product:
+          Because CapyGuard normalizes feature vectors upon extraction (<code className="text-stone-300 font-mono">||A|| = ||B|| = 1.0</code>), the cosine formula simplifies strictly to the inner dot product:
         </p>
-        <div className="p-2.5 bg-slate-950 rounded font-mono text-[11px] text-sky-300 text-center">
+        <div className="p-2.5 bg-[#141210] border border-stone-800 rounded font-mono text-[11px] text-amber-300 text-center">
           Cosine Similarity(A, B) = ∑ (A[i] × B[i])
         </div>
         <p className="leading-relaxed text-[11px]">

@@ -61,6 +61,10 @@ class SentinelAccessibilityService : AccessibilityService() {
         // How long after a scroll/window change we consider the user actively navigating
         private const val ACTIVE_SCROLL_WINDOW_MS = 3000L
 
+        // Staggered social media linger pulse delays to catch video reels / thirst traps after playback starts
+        private const val MEDIA_PULSE_DELAY_1_MS = 1200L
+        private const val MEDIA_PULSE_DELAY_2_MS = 2800L
+
         // Grace period after user explicitly clicks "Not NSFW (Allow)"
         private const val ALLOW_GRACE_PERIOD_MS = 15_000L
 
@@ -156,11 +160,23 @@ class SentinelAccessibilityService : AccessibilityService() {
     private val isEvaluatingFrame = AtomicBoolean(false)
     private var isPackageReceiverRegistered = false
     private var pendingTrailingBrowserPkg: String? = null
+    private var pendingMediaPulsePkg: String? = null
 
     private val trailingBrowserInspectRunnable = Runnable {
         val pkg = pendingTrailingBrowserPkg ?: return@Runnable
         pendingTrailingBrowserPkg = null
         runSettledBrowserInspection(pkg)
+    }
+
+    private val mediaPulseRunnable1 = Runnable {
+        val pkg = pendingMediaPulsePkg ?: return@Runnable
+        runMediaPulse(pkg)
+    }
+
+    private val mediaPulseRunnable2 = Runnable {
+        val pkg = pendingMediaPulsePkg ?: return@Runnable
+        pendingMediaPulsePkg = null
+        runMediaPulse(pkg)
     }
 
     private val packageChangeReceiver = object : BroadcastReceiver() {
@@ -348,12 +364,12 @@ class SentinelAccessibilityService : AccessibilityService() {
             }
 
             // Track active user scroll, click, or window/tab switch to drive adaptive screenshot backoff
-            if (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED ||
+            val isScrollOrNavEvent = eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED ||
                 eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                 eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
                 eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
                 sourcePackage != lastMonitoredPackage
-            ) {
+            if (isScrollOrNavEvent) {
                 lastScrollOrNavTimeMs = now
                 if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                     eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
@@ -398,6 +414,7 @@ class SentinelAccessibilityService : AccessibilityService() {
 
             // 0. No-ADB Settings Self-Defense Guard (Never takes screenshots in Settings!)
             if (isSettingsPkg) {
+                cancelMediaPulses()
                 if (inspection.settingsTamperReason != null) {
                     Log.w(TAG, "Settings Self-Defense triggered: ${inspection.settingsTamperReason}")
                     lastInterceptionTimeMs = now
@@ -421,6 +438,7 @@ class SentinelAccessibilityService : AccessibilityService() {
             // If this is a non-primary app (e.g. Email client, utility app, game) and NO embedded WebView
             // (opened email body / in-app browser) or Ad-SDK view is on screen, exit immediately with 0 screenshots!
             if (!isPrimaryVisualPkg && !inspection.hasEmbeddedWebOrAd) {
+                cancelMediaPulses()
                 return
             }
 
@@ -453,7 +471,8 @@ class SentinelAccessibilityService : AccessibilityService() {
                 currentPackage = sourcePackage,
                 urlBarText = inspection.urlBarText,
                 mediaAltText = inspection.mediaAltText,
-                hasEmbeddedWebOrAd = inspection.hasEmbeddedWebOrAd
+                hasEmbeddedWebOrAd = inspection.hasEmbeddedWebOrAd,
+                isIncognitoContext = inspection.isIncognitoDetected
             )
             if (fastPathResult.isMatched) {
                 Log.w(TAG, "Fast-path violation triggered: ${fastPathResult.reason}")
@@ -465,6 +484,20 @@ class SentinelAccessibilityService : AccessibilityService() {
                     similarityScore = 0f
                 )
                 return
+            }
+
+            // Schedule staggered video/reel linger pulses when navigating or scrolling in social feeds
+            val isSocialContext = DecisionEngine.isSocialMediaContext(
+                sourcePackage,
+                inspection.urlBarText,
+                inspection.hasEmbeddedWebOrAd
+            )
+            if (isScrollOrNavEvent) {
+                if (isSocialContext) {
+                    scheduleMediaPulses(sourcePackage)
+                } else {
+                    cancelMediaPulses()
+                }
             }
 
             // 3. Gate 2B: Adaptive Visual Capture Backoff
@@ -509,6 +542,78 @@ class SentinelAccessibilityService : AccessibilityService() {
         pendingTrailingBrowserPkg = sourcePackage
         mainHandler.removeCallbacks(trailingBrowserInspectRunnable)
         mainHandler.postDelayed(trailingBrowserInspectRunnable, delayMs)
+    }
+
+    private fun scheduleMediaPulses(sourcePackage: String) {
+        pendingMediaPulsePkg = sourcePackage
+        mainHandler.removeCallbacks(mediaPulseRunnable1)
+        mainHandler.removeCallbacks(mediaPulseRunnable2)
+        mainHandler.postDelayed(mediaPulseRunnable1, MEDIA_PULSE_DELAY_1_MS)
+        mainHandler.postDelayed(mediaPulseRunnable2, MEDIA_PULSE_DELAY_2_MS)
+    }
+
+    private fun cancelMediaPulses() {
+        pendingMediaPulsePkg = null
+        mainHandler.removeCallbacks(mediaPulseRunnable1)
+        mainHandler.removeCallbacks(mediaPulseRunnable2)
+    }
+
+    /**
+     * Evaluates a social media feed or video reel after playback settles, bypassing static
+     * visual backoff sleep so video intros that transition into revealing frames are caught in < 2.8s.
+     */
+    private fun runMediaPulse(sourcePackage: String) {
+        try {
+            if (!::decisionEngine.isInitialized || !::overlayManager.isInitialized) return
+            if (overlayManager.isShowing()) return
+            val now = SystemClock.elapsedRealtime()
+            if (now < allowGraceUntilMs || now - lastInterceptionTimeMs < 1500L) return
+
+            val activeRootPkg = try { rootInActiveWindow?.packageName?.toString() } catch (_: Throwable) { null }
+            if (activeRootPkg.isNullOrEmpty() ||
+                activeRootPkg == "com.android.systemui" ||
+                activeRootPkg == "android" ||
+                activeRootPkg != sourcePackage
+            ) {
+                cancelMediaPulses()
+                return
+            }
+
+            lastTreeInspectTimeMs = now
+            val inspection = collectWindowInspection(sourcePackage, isPrimaryVisualPkg = true, event = null)
+            val fastPathResult = decisionEngine.evaluateFastPath(
+                textPayload = inspection.extractedText,
+                currentPackage = sourcePackage,
+                urlBarText = inspection.urlBarText,
+                mediaAltText = inspection.mediaAltText,
+                hasEmbeddedWebOrAd = inspection.hasEmbeddedWebOrAd,
+                isIncognitoContext = inspection.isIncognitoDetected
+            )
+            if (fastPathResult.isMatched) {
+                Log.w(TAG, "Media pulse triggered fast-path: ${fastPathResult.reason}")
+                customFilterManager.recordInterception()
+                executeInterception(
+                    reason = fastPathResult.reason ?: "Prohibited content detected",
+                    sourcePackage = sourcePackage,
+                    capturedEmbedding = null,
+                    similarityScore = 0f
+                )
+                return
+            }
+
+            if (isEvaluatingFrame.compareAndSet(false, true)) {
+                lastCaptureTimeMs = now
+                dispatchScreenshotCapture(
+                    sourcePackage = sourcePackage,
+                    extractedText = inspection.extractedText,
+                    urlBarText = inspection.urlBarText,
+                    hasEmbeddedWebOrAd = inspection.hasEmbeddedWebOrAd
+                )
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Error in runMediaPulse", t)
+            isEvaluatingFrame.set(false)
+        }
     }
 
     /**
@@ -566,7 +671,8 @@ class SentinelAccessibilityService : AccessibilityService() {
                 currentPackage = sourcePackage,
                 urlBarText = inspection.urlBarText,
                 mediaAltText = inspection.mediaAltText,
-                hasEmbeddedWebOrAd = inspection.hasEmbeddedWebOrAd
+                hasEmbeddedWebOrAd = inspection.hasEmbeddedWebOrAd,
+                isIncognitoContext = inspection.isIncognitoDetected
             )
             if (fastPathResult.isMatched) {
                 Log.w(TAG, "Settled browser inspection triggered fast-path: ${fastPathResult.reason}")
@@ -1039,6 +1145,7 @@ class SentinelAccessibilityService : AccessibilityService() {
         lastInterceptionTimeMs = now
         pendingTrailingBrowserPkg = null
         mainHandler.removeCallbacks(trailingBrowserInspectRunnable)
+        cancelMediaPulses()
 
         if (BlockOverlayManager.isAlwaysPrivateBrowser(sourcePackage)) {
             performGlobalAction(GLOBAL_ACTION_HOME)

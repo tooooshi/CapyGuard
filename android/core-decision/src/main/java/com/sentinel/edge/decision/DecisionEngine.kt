@@ -47,6 +47,10 @@ class DecisionEngine(
             """(?i)(/r/nsfw|/r/gonewild|/r/realgirls|/r/porn|nsfw_sub|nsfw_content)"""
         )
 
+        val REDDIT_NSFW_PATTERNS: Pattern = Pattern.compile(
+            """(?i)(/r/[a-z0-9_]*(?:nsfw|gonewild|porn|hentai|rule34|leaks?|boobs|tits|nude|erotic|milf|fetish|xxx|onlyfans|baddies)[a-z0-9_]*|[?&](?:include_over_18|over18|nsfw)=1\b|\b(?:you must be 18\+ to view this community|this subreddit is marked as nsfw|yes,\s*view adult content)\b)"""
+        )
+
         // Instagram & Facebook auto-generate accessibility contentDescription on ImageViews:
         // e.g., "Photo by X, may be an image of 1 person, bikini, swimwear, beach"
         val META_AI_REVEALING_ALT_TEXT: Pattern = Pattern.compile(
@@ -567,7 +571,8 @@ class DecisionEngine(
             mediaAltText: String = "",
             hasEmbeddedWebOrAd: Boolean = false,
             customFilterManager: CustomFilterManager? = null,
-            enableSocialFeedShield: Boolean = customFilterManager?.isSocialFeedShieldEnabled() ?: true
+            enableSocialFeedShield: Boolean = customFilterManager?.isSocialFeedShieldEnabled() ?: true,
+            isIncognitoContext: Boolean = false
         ): FastPathResult {
             if (textPayload.isBlank() && urlBarText.isBlank() && mediaAltText.isBlank()) {
                 return FastPathResult(isMatched = false)
@@ -608,7 +613,7 @@ class DecisionEngine(
                 )
             }
 
-            // 2. Check social platform NSFW sub-paths (e.g. /r/nsfw, /r/gonewild)
+            // 2. Check social platform NSFW sub-paths & Reddit 18+ interstitials (e.g. /r/nsfw, /r/gonewild, over18=1)
             if (!isConversationalFilterDiscussion) {
                 val subpathMatcher = SOCIAL_NSFW_SUBPATHS.matcher(combinedForUrlCheck)
                 if (subpathMatcher.find()) {
@@ -617,6 +622,17 @@ class DecisionEngine(
                     return FastPathResult(
                         isMatched = true,
                         reason = "Social NSFW Subpath: $matched",
+                        matchedKeyword = matched
+                    )
+                }
+
+                val redditNsfwMatcher = REDDIT_NSFW_PATTERNS.matcher(combinedForUrlCheck)
+                if (redditNsfwMatcher.find()) {
+                    val matched = redditNsfwMatcher.group()
+                    Log.w(TAG, "Fast-path Reddit NSFW pattern matched: $matched")
+                    return FastPathResult(
+                        isMatched = true,
+                        reason = "Reddit NSFW Guard: $matched",
                         matchedKeyword = matched
                     )
                 }
@@ -655,10 +671,25 @@ class DecisionEngine(
                             matchedKeyword = matched
                         )
                     }
+
+                    // Hardened Incognito Web Shield: also block revealing/thirst-trap searches in Incognito URL bars
+                    if (isIncognitoContext && enableSocialFeedShield) {
+                        val incognitoUrlTrigger = SOCIAL_REVEALING_TRIGGERS.matcher(urlBarText)
+                        if (incognitoUrlTrigger.find()) {
+                            val matched = incognitoUrlTrigger.group()
+                            Log.w(TAG, "Hardened Incognito URL search trigger matched: $matched")
+                            return FastPathResult(
+                                isMatched = true,
+                                reason = "🕵️ Incognito Hardened Search Guard: '$matched' blocked",
+                                matchedKeyword = matched
+                            )
+                        }
+                    }
                 }
 
                 // 3B. General Body Text: Do NOT block on a single conversational word like "NSFW" in a chat!
-                // Require either a multi-word adult tube/leak phrase OR 3+ distinct explicit keywords on the screen.
+                // Require either a multi-word adult tube/leak phrase OR 3+ distinct explicit keywords on the screen
+                // (tightened to 2+ distinct explicit keywords when inside an Incognito session where visual AI is blind).
                 val phraseMatcher = HIGH_CONFIDENCE_ADULT_PHRASES.matcher(textPayload)
                 if (phraseMatcher.find()) {
                     val matched = phraseMatcher.group()
@@ -670,8 +701,9 @@ class DecisionEngine(
                     )
                 }
 
-                val distinctExplicitMatches = countDistinctMatches(EXPLICIT_KEYWORDS, textPayload, stopAt = 3)
-                if (distinctExplicitMatches.size >= 3) {
+                val requiredKeywordDensity = if (isIncognitoContext) 2 else 3
+                val distinctExplicitMatches = countDistinctMatches(EXPLICIT_KEYWORDS, textPayload, stopAt = requiredKeywordDensity)
+                if (distinctExplicitMatches.size >= requiredKeywordDensity) {
                     val sample = distinctExplicitMatches.joinToString(", ")
                     Log.w(TAG, "High-density explicit keywords detected ($sample)")
                     return FastPathResult(
@@ -860,7 +892,8 @@ class DecisionEngine(
         currentPackage: String,
         urlBarText: String = "",
         mediaAltText: String = "",
-        hasEmbeddedWebOrAd: Boolean = false
+        hasEmbeddedWebOrAd: Boolean = false,
+        isIncognitoContext: Boolean = false
     ): FastPathResult = evaluateFastPathCore(
         textPayload = textPayload,
         currentPackage = currentPackage,
@@ -868,7 +901,8 @@ class DecisionEngine(
         mediaAltText = mediaAltText,
         hasEmbeddedWebOrAd = hasEmbeddedWebOrAd,
         customFilterManager = customFilterManager,
-        enableSocialFeedShield = customFilterManager?.isSocialFeedShieldEnabled() ?: true
+        enableSocialFeedShield = customFilterManager?.isSocialFeedShieldEnabled() ?: true,
+        isIncognitoContext = isIncognitoContext
     )
 
     /**

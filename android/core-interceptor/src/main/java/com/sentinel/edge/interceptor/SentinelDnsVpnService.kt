@@ -100,6 +100,100 @@ class SentinelDnsVpnService : VpnService() {
             }
             return blocked
         }
+
+        private val SAFE_SEARCH_VIP_IPV4: Map<String, ByteArray> = mapOf(
+            "google.com" to byteArrayOf(216.toByte(), 239.toByte(), 38, 120),
+            "www.google.com" to byteArrayOf(216.toByte(), 239.toByte(), 38, 120),
+            "m.google.com" to byteArrayOf(216.toByte(), 239.toByte(), 38, 120),
+            "bing.com" to byteArrayOf(204.toByte(), 79, 197.toByte(), 220.toByte()),
+            "www.bing.com" to byteArrayOf(204.toByte(), 79, 197.toByte(), 220.toByte()),
+            "duckduckgo.com" to byteArrayOf(52, 142.toByte(), 124.toByte(), 215.toByte()),
+            "www.duckduckgo.com" to byteArrayOf(52, 142.toByte(), 124.toByte(), 215.toByte())
+        )
+
+        fun getSafeSearchVipIpv4(domain: String): ByteArray? {
+            val clean = domain.trim().lowercase().trimEnd('.')
+            return SAFE_SEARCH_VIP_IPV4[clean]
+        }
+
+        internal fun findDnsQuestionEnd(dns: ByteArray): Int? {
+            if (dns.size < 17) return null
+            var idx = 12
+            var safety = 0
+            while (idx < dns.size && safety < 64) {
+                safety++
+                val labelLen = dns[idx].toInt() and 0xFF
+                if (labelLen == 0) {
+                    idx++
+                    break
+                }
+                if ((labelLen and 0xC0) != 0) {
+                    idx += 2
+                    break
+                }
+                idx += 1 + labelLen
+            }
+            return if (idx + 4 <= dns.size) idx + 4 else null
+        }
+
+        fun parseDnsQueryType(dns: ByteArray): Int? {
+            val qEnd = findDnsQuestionEnd(dns) ?: return null
+            val qTypeOffset = qEnd - 4
+            return ((dns[qTypeOffset].toInt() and 0xFF) shl 8) or (dns[qTypeOffset + 1].toInt() and 0xFF)
+        }
+
+        fun buildSafeSearchResponse(query: ByteArray, ipv4: ByteArray, qtype: Int): ByteArray {
+            val qEnd = findDnsQuestionEnd(query)
+            if (qEnd == null || ipv4.size != 4) {
+                val resp = query.copyOf()
+                if (resp.size >= 12) {
+                    val rd = resp[2].toInt() and 0x01
+                    resp[2] = (0x80 or rd).toByte()
+                    resp[3] = 0x80.toByte()
+                    resp[6] = 0; resp[7] = 0
+                    resp[8] = 0; resp[9] = 0
+                    resp[10] = 0; resp[11] = 0
+                }
+                return resp
+            }
+
+            if (qtype != 1) {
+                // Return NOERROR with 0 answers (NODATA) for AAAA/HTTPS so browser uses IPv4 SafeSearch VIP
+                val resp = query.copyOfRange(0, qEnd)
+                val rd = resp[2].toInt() and 0x01
+                resp[2] = (0x80 or rd).toByte()
+                resp[3] = 0x80.toByte()
+                resp[6] = 0; resp[7] = 0
+                resp[8] = 0; resp[9] = 0
+                resp[10] = 0; resp[11] = 0
+                return resp
+            }
+
+            val resp = ByteArray(qEnd + 16)
+            System.arraycopy(query, 0, resp, 0, qEnd)
+            val rd = resp[2].toInt() and 0x01
+            resp[2] = (0x80 or rd).toByte()
+            resp[3] = 0x80.toByte() // RA=1, RCODE=0 (NOERROR)
+            resp[6] = 0; resp[7] = 1 // ANCOUNT = 1
+            resp[8] = 0; resp[9] = 0
+            resp[10] = 0; resp[11] = 0
+
+            // Answer RR: Name ptr (0xC00C), TYPE=A (1), CLASS=IN (1), TTL=300s, RDLENGTH=4, RDATA=ipv4
+            resp[qEnd] = 0xC0.toByte()
+            resp[qEnd + 1] = 0x0C
+            resp[qEnd + 2] = 0x00
+            resp[qEnd + 3] = 0x01
+            resp[qEnd + 4] = 0x00
+            resp[qEnd + 5] = 0x01
+            resp[qEnd + 6] = 0x00
+            resp[qEnd + 7] = 0x00
+            resp[qEnd + 8] = 0x01
+            resp[qEnd + 9] = 0x2C
+            resp[qEnd + 10] = 0x00
+            resp[qEnd + 11] = 0x04
+            System.arraycopy(ipv4, 0, resp, qEnd + 12, 4)
+            return resp
+        }
     }
 
     private var vpnInterface: ParcelFileDescriptor? = null
@@ -262,15 +356,25 @@ class SentinelDnsVpnService : VpnService() {
                         output.write(responsePacket)
                     }
                 } else {
-                    forwardPool?.execute {
-                        val upstreamResp = forwardDnsToUpstream(dnsPayload)
-                        if (upstreamResp != null && isRunning) {
-                            val responsePacket = wrapUdpIpv4Response(packet, ihl, upstreamResp)
-                            try {
-                                synchronized(output) {
-                                    output.write(responsePacket)
+                    val safeSearchVip = domain?.let { getSafeSearchVipIpv4(it) }
+                    if (safeSearchVip != null) {
+                        val qtype = parseDnsQueryType(dnsPayload) ?: 1
+                        val safeResp = buildSafeSearchResponse(dnsPayload, safeSearchVip, qtype)
+                        val responsePacket = wrapUdpIpv4Response(packet, ihl, safeResp)
+                        synchronized(output) {
+                            output.write(responsePacket)
+                        }
+                    } else {
+                        forwardPool?.execute {
+                            val upstreamResp = forwardDnsToUpstream(dnsPayload)
+                            if (upstreamResp != null && isRunning) {
+                                val responsePacket = wrapUdpIpv4Response(packet, ihl, upstreamResp)
+                                try {
+                                    synchronized(output) {
+                                        output.write(responsePacket)
+                                    }
+                                } catch (_: Exception) {
                                 }
-                            } catch (_: Exception) {
                             }
                         }
                     }

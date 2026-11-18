@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useState } from 'react';
 import { ShieldAlert, CheckCircle2, AlertTriangle, X, Database, } from 'lucide-react';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import type { LastBlockedContext, } from '../types/sentinel';
 
 interface FeedbackModalProps {
@@ -20,6 +21,8 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
 }) => {
   const [processingState, setProcessingState] = useState<'idle' | 'removing' | 'ingesting' | 'done'>('idle');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  useEscapeKey(isOpen, onClose);
 
   if (!isOpen || !lastBlocked) return null;
 
@@ -52,22 +55,24 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150">
       <div 
-        className="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-xl shadow-2xl overflow-hidden flex flex-col text-slate-100"
+        className="w-full max-w-lg bg-[#1c1917] border border-stone-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-stone-100"
         role="dialog"
         aria-modal="true"
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800 bg-slate-950/60">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-stone-800 bg-[#141210]">
           <div className="flex items-center gap-2.5">
             <ShieldAlert className="w-5 h-5 text-red-500" />
             <div>
               <h3 className="text-base font-semibold text-white">Review Blocked Content Feedback</h3>
-              <p className="text-xs text-slate-400">Calibrate on-device k-NN vector memory (Zero Cloud Egress)</p>
+              <p className="text-xs text-stone-400">Calibrate on-device k-NN vector memory (Zero Cloud Egress)</p>
             </div>
           </div>
           <button 
+            type="button"
             onClick={onClose}
-            className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
+            aria-label="Close Feedback Modal"
+            className="p-1 text-stone-400 hover:text-white rounded-lg hover:bg-stone-800 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -76,9 +81,9 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
         {/* Content */}
         <div className="p-5 space-y-4">
           {/* Block Detail Box */}
-          <div className="p-3.5 bg-slate-950/70 border border-slate-800 rounded-lg text-xs space-y-2">
-            <div className="flex justify-between items-center text-slate-400 font-mono">
-              <span>App: <strong className="text-slate-200">{lastBlocked.sourcePackage}</strong></span>
+          <div className="p-3.5 bg-[#141210] border border-stone-800 rounded-lg text-xs space-y-2">
+            <div className="flex justify-between items-center text-stone-400 font-mono">
+              <span>App: <strong className="text-stone-200">{lastBlocked.sourcePackage}</strong></span>
               <span>{new Date(lastBlocked.timestamp).toLocaleTimeString()}</span>
             </div>
             
@@ -87,13 +92,13 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
             </div>
 
             {lastBlocked.similarityScore && lastBlocked.similarityScore > 0 ? (
-              <div className="flex items-center gap-1.5 text-sky-400 font-mono">
+              <div className="flex items-center gap-1.5 text-amber-400 font-mono">
                 <Database className="w-3.5 h-3.5" />
                 <span>Vector Cosine Similarity: {(lastBlocked.similarityScore * 100).toFixed(1)}% (Threshold: 88%)</span>
               </div>
             ) : null}
 
-            <div className="text-slate-400 truncate">
+            <div className="text-stone-400 truncate">
               Content: {lastBlocked.screenContentSummary}
             </div>
           </div>
@@ -104,7 +109,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
               <span>{statusMessage}</span>
             </div>
           ) : (
-            <p className="text-xs text-slate-300 leading-relaxed">
+            <p className="text-xs text-stone-300 leading-relaxed">
               Was this interception an error? Providing feedback directly fine-tunes your local vector memory 
               without any network transmission or model backpropagation.
             </p>
@@ -118,13 +123,13 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
                 type="button"
                 onClick={handleFalsePositive}
                 disabled={processingState !== 'idle'}
-                className="flex flex-col items-center justify-center p-3.5 bg-slate-800 hover:bg-slate-700/80 active:bg-slate-800 border border-slate-600 rounded-lg transition-all text-left group disabled:opacity-50"
+                className="flex flex-col items-center justify-center p-3.5 bg-stone-800 hover:bg-stone-700/80 active:bg-stone-800 border border-stone-600 rounded-lg transition-all text-left group disabled:opacity-50"
               >
                 <div className="flex items-center gap-1.5 font-semibold text-xs text-white group-hover:text-amber-300">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                   <span>Not NSFW</span>
                 </div>
-                <span className="text-[11px] text-slate-400 mt-1 text-center">
+                <span className="text-[11px] text-stone-400 mt-1 text-center">
                   False positive: remove closest matching vector from Room DB
                 </span>
               </button>
@@ -150,7 +155,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-xs font-medium text-white rounded-lg transition-colors"
+                className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-xs font-semibold text-stone-950 rounded-lg transition-colors"
               >
                 Done
               </button>
@@ -159,7 +164,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
         </div>
 
         {/* Footer info */}
-        <div className="px-5 py-3 border-t border-slate-800 bg-slate-950/40 text-[11px] text-slate-500 flex items-center justify-between">
+        <div className="px-5 py-3 border-t border-stone-800 bg-[#141210] text-[11px] text-stone-400 flex items-center justify-between">
           <span>Module: :core-learning / VectorMemoryDatabase</span>
           <span>Zero Network Egress</span>
         </div>

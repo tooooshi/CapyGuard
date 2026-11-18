@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import com.sentinel.edge.decision.CustomFilterManager
 import com.sentinel.edge.learning.VectorStoreRepository
 import com.sentinel.edge.policy.PolicyEnforcementManager
+import com.sentinel.edge.ui.theme.CapyGuardTheme
 
 class MainActivity : ComponentActivity() {
 
@@ -29,13 +30,15 @@ class MainActivity : ComponentActivity() {
         showFeedbackState = intent?.action == "com.sentinel.edge.ACTION_FEEDBACK"
 
         setContent {
-            SentinelDashboardScreen(
-                policyManager = policyManager,
-                vectorStore = vectorStore,
-                customFilterManager = customFilterManager,
-                initialShowFeedback = showFeedbackState,
-                resumeKey = resumeTrigger
-            )
+            CapyGuardTheme {
+                SentinelDashboardScreen(
+                    policyManager = policyManager,
+                    vectorStore = vectorStore,
+                    customFilterManager = customFilterManager,
+                    initialShowFeedback = showFeedbackState,
+                    resumeKey = resumeTrigger
+                )
+            }
         }
     }
 

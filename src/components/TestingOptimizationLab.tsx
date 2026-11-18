@@ -197,13 +197,13 @@ export const TestingOptimizationLab: React.FC = () => {
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
       {/* Header Banner */}
-      <div className="p-5 bg-gradient-to-r from-indigo-950/40 via-slate-900 to-slate-900 border border-slate-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="p-5 bg-gradient-to-r from-amber-950/30 via-[#1c1917] to-[#1c1917] border border-stone-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <FlaskConical className="w-5 h-5 text-indigo-400" />
+            <FlaskConical className="w-5 h-5 text-amber-400" />
             <h2 className="text-base font-semibold text-white">Pre-Porting Test Suite &amp; Optimization Benchmark Lab</h2>
           </div>
-          <p className="text-xs text-slate-400 leading-relaxed max-w-2xl">
+          <p className="text-xs text-stone-400 leading-relaxed max-w-2xl">
             Validate mathematical correctness, regex boundary invariants, decision thresholds, and SIMD vector throughput before porting to Antigravity.
           </p>
         </div>
@@ -213,7 +213,7 @@ export const TestingOptimizationLab: React.FC = () => {
             type="button"
             onClick={runAllTests}
             disabled={isRunningAll}
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold flex items-center gap-2 shadow-lg shadow-indigo-950/40 transition-colors disabled:opacity-50"
+            className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-stone-950 rounded-lg text-xs font-semibold flex items-center gap-2 shadow-lg shadow-amber-950/40 transition-colors disabled:opacity-50"
           >
             {isRunningAll ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
             <span>Run All 10 Tests</span>
@@ -221,9 +221,9 @@ export const TestingOptimizationLab: React.FC = () => {
           <button
             type="button"
             onClick={runVectorScaleBenchmark}
-            className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors"
+            className="px-3 py-2 bg-stone-800 hover:bg-stone-700 text-stone-200 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors"
           >
-            <Gauge className="w-3.5 h-3.5 text-sky-400" />
+            <Gauge className="w-3.5 h-3.5 text-amber-400" />
             <span>Scale Benchmark (1,000 Vectors)</span>
           </button>
         </div>
@@ -231,44 +231,44 @@ export const TestingOptimizationLab: React.FC = () => {
 
       {/* Benchmark Metric Strip (if run) */}
       {benchmarkResult && (
-        <div className="p-4 bg-slate-900/90 border border-sky-800/60 rounded-xl flex flex-wrap items-center justify-between gap-4 text-xs font-mono">
-          <div className="flex items-center gap-2 text-sky-300">
-            <Gauge className="w-4 h-4 text-sky-400" />
+        <div className="p-4 bg-[#1c1917] border border-amber-800/60 rounded-xl flex flex-wrap items-center justify-between gap-4 text-xs font-mono">
+          <div className="flex items-center gap-2 text-amber-300">
+            <Gauge className="w-4 h-4 text-amber-400" />
             <span className="font-sans font-semibold">1,000 Vector Cosine Benchmark Result:</span>
           </div>
-          <div className="flex items-center gap-6 text-slate-300">
+          <div className="flex items-center gap-6 text-stone-300">
             <div>Total Time: <strong className="text-white">{benchmarkResult.totalDurationMs.toFixed(2)} ms</strong></div>
             <div>Latency per Vector: <strong className="text-emerald-400">{benchmarkResult.averageMicrosPerVector.toFixed(2)} µs</strong></div>
-            <div className="text-slate-400 font-sans text-[11px]">✓ Well within 650ms (1.5 FPS) budget</div>
+            <div className="text-stone-400 font-sans text-[11px]">✓ Well within 650ms (1.5 FPS) budget</div>
           </div>
         </div>
       )}
 
       {/* Test Cases Table */}
-      <div className="bg-slate-900/70 border border-slate-800 rounded-xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between text-xs">
+      <div className="bg-[#1c1917]/80 border border-stone-800 rounded-xl overflow-hidden">
+        <div className="px-4 py-3 border-b border-stone-800 flex items-center justify-between text-xs">
           <span className="font-semibold text-white">System Invariants &amp; Boundary Tests</span>
-          <span className="font-mono text-slate-400">
+          <span className="font-mono text-stone-400">
             {passedCount} / {testCases.length} Passing
           </span>
         </div>
 
-        <div className="divide-y divide-slate-800/60 text-xs">
+        <div className="divide-y divide-stone-800/60 text-xs">
           {testCases.map((tc) => (
-            <div key={tc.id} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-800/30 transition-colors">
+            <div key={tc.id} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-stone-800/30 transition-colors">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
                   <span className={`w-2 h-2 rounded-full ${
                     tc.status === 'passed' ? 'bg-emerald-400' :
                     tc.status === 'running' ? 'bg-amber-400 animate-pulse' :
-                    tc.status === 'failed' ? 'bg-red-400' : 'bg-slate-600'
+                    tc.status === 'failed' ? 'bg-red-400' : 'bg-stone-600'
                   }`} />
-                  <span className="font-semibold text-slate-200">{tc.name}</span>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400">
+                  <span className="font-semibold text-stone-200">{tc.name}</span>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-stone-800 text-stone-300">
                     {tc.category}
                   </span>
                 </div>
-                <p className="text-slate-400 text-[11px] pl-4">{tc.assertion}</p>
+                <p className="text-stone-400 text-[11px] pl-4">{tc.assertion}</p>
                 {tc.details && (
                   <p className="text-emerald-400/90 text-[10px] font-mono pl-4">↳ {tc.details}</p>
                 )}
@@ -288,7 +288,7 @@ export const TestingOptimizationLab: React.FC = () => {
                   <span className="text-red-400">FAILED</span>
                 )}
                 {tc.status === 'idle' && (
-                  <span className="text-slate-500">Ready</span>
+                  <span className="text-stone-400">Ready</span>
                 )}
               </div>
             </div>
@@ -305,46 +305,46 @@ export const TestingOptimizationLab: React.FC = () => {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
           {/* Optimization 1 */}
-          <div className="p-3.5 bg-slate-900/60 border border-slate-800 rounded-xl space-y-1.5">
-            <div className="flex items-center justify-between text-slate-200 font-medium">
+          <div className="p-3.5 bg-[#1c1917]/70 border border-stone-800 rounded-xl space-y-1.5">
+            <div className="flex items-center justify-between text-stone-200 font-medium">
               <span>1. ARM NEON SIMD Loop Unrolling</span>
               <span className="text-[10px] font-mono text-emerald-400">IMPLEMENTED</span>
             </div>
-            <p className="text-slate-400 text-[11px] leading-relaxed">
-              In <code className="text-slate-300 font-mono">VectorStoreRepository.kt</code>, dot products use 4-way loop unrolling (<code className="text-slate-300 font-mono">sum0..sum3</code>) over 512 floats. Avoids square roots on pre-normalized vectors, enabling 1,000 vector scans in &lt; 0.3ms.
+            <p className="text-stone-400 text-[11px] leading-relaxed">
+              In <code className="text-stone-300 font-mono">VectorStoreRepository.kt</code>, dot products use 4-way loop unrolling (<code className="text-stone-300 font-mono">sum0..sum3</code>) over 512 floats. Avoids square roots on pre-normalized vectors, enabling 1,000 vector scans in &lt; 0.3ms.
             </p>
           </div>
 
           {/* Optimization 2 */}
-          <div className="p-3.5 bg-slate-900/60 border border-slate-800 rounded-xl space-y-1.5">
-            <div className="flex items-center justify-between text-slate-200 font-medium">
+          <div className="p-3.5 bg-[#1c1917]/70 border border-stone-800 rounded-xl space-y-1.5">
+            <div className="flex items-center justify-between text-stone-200 font-medium">
               <span>2. Direct Boot Persistence</span>
               <span className="text-[10px] font-mono text-emerald-400">IMPLEMENTED</span>
             </div>
-            <p className="text-slate-400 text-[11px] leading-relaxed">
-              Added <code className="text-slate-300 font-mono">android:directBootAware=&quot;true&quot;</code> and <code className="text-slate-300 font-mono">LOCKED_BOOT_COMPLETED</code> to receiver and service. Prevents bypassing protection by rebooting before initial PIN entry.
+            <p className="text-stone-400 text-[11px] leading-relaxed">
+              Added <code className="text-stone-300 font-mono">android:directBootAware=&quot;true&quot;</code> and <code className="text-stone-300 font-mono">LOCKED_BOOT_COMPLETED</code> to receiver and service. Prevents bypassing protection by rebooting before initial PIN entry.
             </p>
           </div>
 
           {/* Optimization 3 */}
-          <div className="p-3.5 bg-slate-900/60 border border-slate-800 rounded-xl space-y-1.5">
-            <div className="flex items-center justify-between text-slate-200 font-medium">
+          <div className="p-3.5 bg-[#1c1917]/70 border border-stone-800 rounded-xl space-y-1.5">
+            <div className="flex items-center justify-between text-stone-200 font-medium">
               <span>3. Zero GC Hot-Path Allocations</span>
               <span className="text-[10px] font-mono text-emerald-400">VERIFIED</span>
             </div>
-            <p className="text-slate-400 text-[11px] leading-relaxed">
-              Pre-allocated Direct <code className="text-slate-300 font-mono">ByteBuffer</code> in <code className="text-slate-300 font-mono">TFLiteEmbeddingEngine</code> reuses buffers on every frame. Eliminates Garbage Collector stop-the-world pauses during active scrolling.
+            <p className="text-stone-400 text-[11px] leading-relaxed">
+              Pre-allocated Direct <code className="text-stone-300 font-mono">ByteBuffer</code> in <code className="text-stone-300 font-mono">TFLiteEmbeddingEngine</code> reuses buffers on every frame. Eliminates Garbage Collector stop-the-world pauses during active scrolling.
             </p>
           </div>
 
           {/* Optimization 4 */}
-          <div className="p-3.5 bg-slate-900/60 border border-slate-800 rounded-xl space-y-1.5">
-            <div className="flex items-center justify-between text-slate-200 font-medium">
+          <div className="p-3.5 bg-[#1c1917]/70 border border-stone-800 rounded-xl space-y-1.5">
+            <div className="flex items-center justify-between text-stone-200 font-medium">
               <span>4. Subdomain &amp; Path Attack Protection</span>
               <span className="text-[10px] font-mono text-emerald-400">VERIFIED</span>
             </div>
-            <p className="text-slate-400 text-[11px] leading-relaxed">
-              Fast-path regex patterns enforce word boundaries (<code className="text-slate-300 font-mono">\b</code>) around recognized domain suffixes, preventing false positive matches on educational URLs like Wikipedia studies.
+            <p className="text-stone-400 text-[11px] leading-relaxed">
+              Fast-path regex patterns enforce word boundaries (<code className="text-stone-300 font-mono">\b</code>) around recognized domain suffixes, preventing false positive matches on educational URLs like Wikipedia studies.
             </p>
           </div>
         </div>

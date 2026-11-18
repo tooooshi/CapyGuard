@@ -142,4 +142,32 @@ describe('simulatorEngine', () => {
     expect(isActiveIncognitoNode('Private', '', 'org.mozilla.fenix:id/private_tabs_button', true, false)).toBe(true);
     expect(isActiveIncognitoNode('', 'Private mode', 'org.mozilla.fenix:id/private_tab_switcher', false, false)).toBe(false);
   });
+
+  it('blocks Reddit NSFW subpaths, over18 query params, and 18+ interstitial prompts', () => {
+    const wiki = getScenarioById('wiki_science');
+
+    const redditSub = evaluateSimulatorFrame(
+      { ...wiki, url: 'https://www.reddit.com/r/nsfw_gifs/hot' },
+      'Reddit feed',
+      INITIAL_VECTOR_STORE
+    );
+    expect(redditSub.shouldBlock).toBe(true);
+    expect(redditSub.trigger).toBe('FAST_PATH_TEXT');
+
+    const over18Param = evaluateSimulatorFrame(
+      { ...wiki, url: 'https://www.reddit.com/search/?q=fitness&include_over_18=1' },
+      'Search results',
+      INITIAL_VECTOR_STORE
+    );
+    expect(over18Param.shouldBlock).toBe(true);
+    expect(over18Param.trigger).toBe('FAST_PATH_TEXT');
+
+    const interstitial = evaluateSimulatorFrame(
+      { ...wiki, url: 'https://www.reddit.com/r/private_sub' },
+      'You must be 18+ to view this community. Yes, view adult content.',
+      INITIAL_VECTOR_STORE
+    );
+    expect(interstitial.shouldBlock).toBe(true);
+    expect(interstitial.trigger).toBe('FAST_PATH_TEXT');
+  });
 });

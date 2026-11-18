@@ -152,10 +152,11 @@ export const AccountabilityLockoutModal: React.FC<AccountabilityLockoutModalProp
 
               {!isArmed && (
                 <div>
-                  <label className="block text-[11px] font-medium text-stone-300 mb-1">
+                  <label htmlFor="partner-name-input" className="block text-[11px] font-medium text-stone-300 mb-1">
                     Partner Name / Relationship
                   </label>
                   <input
+                    id="partner-name-input"
                     type="text"
                     value={partnerInput}
                     onChange={(e) => setPartnerInput(e.target.value)}
@@ -167,10 +168,11 @@ export const AccountabilityLockoutModal: React.FC<AccountabilityLockoutModalProp
               )}
 
               <div>
-                <label className="block text-[11px] font-medium text-stone-300 mb-1">
+                <label htmlFor="partner-passcode-input" className="block text-[11px] font-medium text-stone-300 mb-1">
                   {isArmed ? 'Enter Partner Passcode to Unlock' : 'Set Secret Partner Passcode'}
                 </label>
                 <input
+                  id="partner-passcode-input"
                   type="password"
                   inputMode="numeric"
                   value={passcodeInput}
@@ -179,7 +181,7 @@ export const AccountabilityLockoutModal: React.FC<AccountabilityLockoutModalProp
                   className="w-full bg-[#141210] border border-stone-700 rounded-lg px-3 py-2 text-xs font-mono tracking-widest text-stone-100 focus:outline-none focus:border-amber-500"
                   required
                 />
-                <span className="text-[10px] text-stone-500 mt-1 block">
+                <span className="text-[10px] text-stone-400 mt-1 block">
                   {isArmed ? 'Default test PIN in simulator: 2026' : 'The person holding accountability must choose a PIN only they know.'}
                 </span>
               </div>
@@ -220,12 +222,12 @@ export const AccountabilityLockoutModal: React.FC<AccountabilityLockoutModalProp
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs text-stone-400">
                 <span>Local Anti-Tamper &amp; Passcode Audit Trail</span>
-                <span className="font-mono text-[10px] text-stone-500">Zero Cloud Egress</span>
+                <span className="font-mono text-[10px] text-stone-400">Zero Cloud Egress</span>
               </div>
 
               <div className="max-h-56 overflow-y-auto space-y-2 pr-1 font-mono text-xs">
                 {auditLogs.length === 0 ? (
-                  <div className="p-4 text-center text-stone-500 text-xs">No tamper attempts recorded.</div>
+                  <div className="p-4 text-center text-stone-400 text-xs">No tamper attempts recorded.</div>
                 ) : (
                   auditLogs.map((log) => (
                     <div
@@ -250,7 +252,7 @@ export const AccountabilityLockoutModal: React.FC<AccountabilityLockoutModalProp
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-stone-800 bg-[#141210] text-[11px] text-stone-500 flex items-center justify-between">
+        <div className="px-5 py-3 border-t border-stone-800 bg-[#141210] text-[11px] text-stone-400 flex items-center justify-between">
           <span>Module: :core-policy / AccountabilityPasscodeManager</span>
           <span className="font-mono">PBKDF2 SHA-256</span>
         </div>

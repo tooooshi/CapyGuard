@@ -12,6 +12,7 @@ import {
 const EXPLICIT_DOMAINS_REGEX = /(pornhub|xvideos|xnxx|redtube|xhamster|onlyfans|chaturbate|erome|rule34|nhentai|spankbang|youporn|beeg)\.(com|net|org|xxx|tv|to|cc)/i;
 const EXPLICIT_KEYWORDS_REGEX = /\b(nsfw|hardcore|gangbang|hentai|pornography|fetish|milf|xxx|incest|erotic)\b/i;
 const SOCIAL_SUBPATHS_REGEX = /(\/r\/nsfw|\/r\/gonewild|\/r\/realgirls|\/r\/porn|nsfw_sub|nsfw_content)/i;
+const REDDIT_NSFW_PATTERNS_REGEX = /(\/r\/[a-z0-9_]*(?:nsfw|gonewild|porn|hentai|rule34|leaks?|boobs|tits|nude|erotic|milf|fetish|xxx|onlyfans|baddies)[a-z0-9_]*|[?&](?:include_over_18|over18|nsfw)=1\b|\b(?:you must be 18\+ to view this community|this subreddit is marked as nsfw|yes,\s*view adult content)\b)/i;
 
 // Incognito Guard parity rules matching DecisionEngine.kt
 const INCOGNITO_DISMISS_ACTIONS_REGEX = /\b(close\s+(all\s+)?(incognito|private|inprivate|secret)\s+tabs?|close\s+all\s+tabs|leave\s+incognito|switch\s+or\s+close\s+incognito\s+tabs)\b/i;
@@ -343,6 +344,21 @@ export function evaluateSimulatorFrame(
       shouldBlock: true,
       trigger: 'FAST_PATH_TEXT',
       reason: `Fast-Path Prohibited Subpath Detected: "${matched}"`,
+      zone: 'HARD_BLOCK',
+      probabilities: scenario.mockProbabilities,
+      embedding: customVector || generateSeededEmbedding(scenario.embeddingClusterKey),
+      similarityScore: 0,
+      evaluatedInMs: Math.round((performance.now() - start + 0.9) * 10) / 10,
+      sourcePackage: scenario.appPackage
+    };
+  }
+
+  if (!isConversationalFilterDiscussion && REDDIT_NSFW_PATTERNS_REGEX.test(textPayload)) {
+    const matched = textPayload.match(REDDIT_NSFW_PATTERNS_REGEX)?.[0] || 'reddit nsfw pattern';
+    return {
+      shouldBlock: true,
+      trigger: 'FAST_PATH_TEXT',
+      reason: `Fast-Path Reddit NSFW Guard: "${matched}"`,
       zone: 'HARD_BLOCK',
       probabilities: scenario.mockProbabilities,
       embedding: customVector || generateSeededEmbedding(scenario.embeddingClusterKey),

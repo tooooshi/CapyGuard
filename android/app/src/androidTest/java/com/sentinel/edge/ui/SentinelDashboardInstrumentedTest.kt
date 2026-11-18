@@ -25,7 +25,10 @@ class SentinelDashboardInstrumentedTest {
 
     @Test
     fun dashboardLoadsAndRunsSevenPointSelfTest() {
-        // Scroll the LazyColumn to the off-screen self-test card and tap it
+        // Navigate to the Advanced tab where Self-Test & Simulator live
+        composeTestRule.onNodeWithText("Advanced").performClick()
+
+        // Scroll the LazyColumn to the self-test card and tap it
         composeTestRule
             .onNode(hasScrollToNodeAction())
             .performScrollToNode(hasText("Run 7-Point Self-Test"))
@@ -57,6 +60,9 @@ class SentinelDashboardInstrumentedTest {
 
     @Test
     fun simulateIgBikiniBlockTriggersFeedbackDialog() {
+        // Navigate to the Advanced tab where Self-Test & Simulator live
+        composeTestRule.onNodeWithText("Advanced").performClick()
+
         composeTestRule
             .onNode(hasScrollToNodeAction())
             .performScrollToNode(hasText("Simulate IG Bikini Block"))

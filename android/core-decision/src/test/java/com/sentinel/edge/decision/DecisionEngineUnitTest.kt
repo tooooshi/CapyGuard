@@ -702,6 +702,57 @@ class DecisionEngineUnitTest {
         )
     }
 
+    @Test
+    fun `hardened incognito and reddit nsfw patterns block adult subreddits, interstitials, and revealing searches`() {
+        val redditSubpath = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Reddit feed",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://www.reddit.com/r/nsfw_gifs/hot"
+        )
+        assertTrue("Reddit NSFW subpath should be blocked", redditSubpath.isMatched)
+
+        val redditOver18Param = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Search results",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://www.reddit.com/search/?q=fitness&include_over_18=1"
+        )
+        assertTrue("Reddit include_over_18=1 query param should be blocked", redditOver18Param.isMatched)
+
+        val redditInterstitial = DecisionEngine.evaluateFastPathCore(
+            textPayload = "You must be 18+ to view this community. Go back or Yes, view adult content.",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://www.reddit.com/r/some_private_sub"
+        )
+        assertTrue("Reddit 18+ interstitial modal should be blocked", redditInterstitial.isMatched)
+
+        // In normal mode, 2 distinct explicit keywords in body text do not trigger density block (requires 3)
+        val normalDensity = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Discussing nsfw and hentai topics on a forum",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://example.com/thread",
+            isIncognitoContext = false
+        )
+        assertFalse("Normal mode requires 3 distinct explicit keywords in body text", normalDensity.isMatched)
+
+        // In Incognito mode (where visual AI is blind), 2 distinct explicit keywords in body text trigger block
+        val incognitoDensity = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Discussing nsfw and hentai topics on a forum",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://example.com/thread",
+            isIncognitoContext = true
+        )
+        assertTrue("Incognito mode should tighten body explicit keyword density to 2", incognitoDensity.isMatched)
+
+        // In Incognito mode, revealing searches in URL bar are blocked
+        val incognitoUrlSearch = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Search results",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://www.google.com/search?q=bikini+haul",
+            isIncognitoContext = true
+        )
+        assertTrue("Incognito mode should block revealing search terms in URL bar", incognitoUrlSearch.isMatched)
+    }
+
     private fun generateDeterministicUnitVector(seedKey: String, dimensions: Int = 512): FloatArray {
         val vec = FloatArray(dimensions)
         var hash = seedKey.hashCode()

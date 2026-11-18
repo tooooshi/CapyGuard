@@ -97,7 +97,7 @@ export const AntiTamperTerminal: React.FC<AntiTamperTerminalProps> = ({
   return (
     <div className="space-y-4">
       {/* Policy State Toggles */}
-      <div className="p-4 bg-slate-900/80 border border-slate-800 rounded-xl space-y-4">
+      <div className="p-4 bg-[#1c1917]/90 border border-stone-800 rounded-xl space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-800 pb-3">
           <div>
             <h3 className="text-sm font-semibold text-white flex items-center gap-2">
@@ -144,16 +144,16 @@ export const AntiTamperTerminal: React.FC<AntiTamperTerminalProps> = ({
         {/* Policy Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {/* Item 1 */}
-          <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-lg flex items-center justify-between">
+          <div className="p-3 bg-[#141210] border border-stone-800 rounded-lg flex items-center justify-between">
             <div>
-              <div className="text-xs font-semibold text-slate-200">Device Owner App</div>
-              <div className="text-[10px] text-slate-400 font-mono">dpm.isDeviceOwnerApp</div>
+              <div className="text-xs font-semibold text-stone-200">Device Owner App</div>
+              <div className="text-[10px] text-stone-400 font-mono">dpm.isDeviceOwnerApp</div>
             </div>
             <button
               type="button"
               onClick={() => onTogglePolicy('isDeviceOwner')}
               className={`px-2 py-1 text-[11px] font-mono font-bold rounded ${
-                policyState.isDeviceOwner ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' : 'bg-slate-800 text-slate-500'
+                policyState.isDeviceOwner ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' : 'bg-stone-800 text-stone-400'
               }`}
             >
               {policyState.isDeviceOwner ? 'ACTIVE' : 'INACTIVE'}
@@ -161,16 +161,16 @@ export const AntiTamperTerminal: React.FC<AntiTamperTerminalProps> = ({
           </div>
 
           {/* Item 2 */}
-          <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-lg flex items-center justify-between">
+          <div className="p-3 bg-[#141210] border border-stone-800 rounded-lg flex items-center justify-between">
             <div>
-              <div className="text-xs font-semibold text-slate-200">DISALLOW_UNINSTALL</div>
-              <div className="text-[10px] text-slate-400 font-mono">UserManager restriction</div>
+              <div className="text-xs font-semibold text-stone-200">DISALLOW_UNINSTALL</div>
+              <div className="text-[10px] text-stone-400 font-mono">UserManager restriction</div>
             </div>
             <button
               type="button"
               onClick={() => onTogglePolicy('isUninstallBlocked')}
               className={`px-2 py-1 text-[11px] font-mono font-bold rounded ${
-                policyState.isUninstallBlocked ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' : 'bg-slate-800 text-slate-500'
+                policyState.isUninstallBlocked ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' : 'bg-stone-800 text-stone-400'
               }`}
             >
               {policyState.isUninstallBlocked ? 'LOCKED' : 'OFF'}
@@ -178,16 +178,16 @@ export const AntiTamperTerminal: React.FC<AntiTamperTerminalProps> = ({
           </div>
 
           {/* Item 3 */}
-          <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-lg flex items-center justify-between">
+          <div className="p-3 bg-[#141210] border border-stone-800 rounded-lg flex items-center justify-between">
             <div>
-              <div className="text-xs font-semibold text-slate-200">DISALLOW_FACTORY_RESET</div>
-              <div className="text-[10px] text-slate-400 font-mono">Hardware reset blocker</div>
+              <div className="text-xs font-semibold text-stone-200">DISALLOW_FACTORY_RESET</div>
+              <div className="text-[10px] text-stone-400 font-mono">Hardware reset blocker</div>
             </div>
             <button
               type="button"
               onClick={() => onTogglePolicy('isFactoryResetBlocked')}
               className={`px-2 py-1 text-[11px] font-mono font-bold rounded ${
-                policyState.isFactoryResetBlocked ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' : 'bg-slate-800 text-slate-500'
+                policyState.isFactoryResetBlocked ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' : 'bg-stone-800 text-stone-400'
               }`}
             >
               {policyState.isFactoryResetBlocked ? 'LOCKED' : 'OFF'}
@@ -195,16 +195,16 @@ export const AntiTamperTerminal: React.FC<AntiTamperTerminalProps> = ({
           </div>
 
           {/* Item 4 */}
-          <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-lg flex items-center justify-between">
+          <div className="p-3 bg-[#141210] border border-stone-800 rounded-lg flex items-center justify-between">
             <div>
-              <div className="text-xs font-semibold text-slate-200">DISALLOW_SAFE_BOOT</div>
-              <div className="text-[10px] text-slate-400 font-mono">Safe mode bypass shield</div>
+              <div className="text-xs font-semibold text-stone-200">DISALLOW_SAFE_BOOT</div>
+              <div className="text-[10px] text-stone-400 font-mono">Safe mode bypass shield</div>
             </div>
             <button
               type="button"
               onClick={() => onTogglePolicy('isSafeBootBlocked')}
               className={`px-2 py-1 text-[11px] font-mono font-bold rounded ${
-                policyState.isSafeBootBlocked ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' : 'bg-slate-800 text-slate-500'
+                policyState.isSafeBootBlocked ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' : 'bg-stone-800 text-stone-400'
               }`}
             >
               {policyState.isSafeBootBlocked ? 'LOCKED' : 'OFF'}
@@ -212,16 +212,16 @@ export const AntiTamperTerminal: React.FC<AntiTamperTerminalProps> = ({
           </div>
 
           {/* Item 5 */}
-          <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-lg flex items-center justify-between">
+          <div className="p-3 bg-[#141210] border border-stone-800 rounded-lg flex items-center justify-between">
             <div>
-              <div className="text-xs font-semibold text-slate-200">Accessibility Lockdown</div>
-              <div className="text-[10px] text-slate-400 font-mono">setPermittedAccessibility</div>
+              <div className="text-xs font-semibold text-stone-200">Accessibility Lockdown</div>
+              <div className="text-[10px] text-stone-400 font-mono">setPermittedAccessibility</div>
             </div>
             <button
               type="button"
               onClick={() => onTogglePolicy('isAccessibilityLocked')}
               className={`px-2 py-1 text-[11px] font-mono font-bold rounded ${
-                policyState.isAccessibilityLocked ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' : 'bg-slate-800 text-slate-500'
+                policyState.isAccessibilityLocked ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' : 'bg-stone-800 text-stone-400'
               }`}
             >
               {policyState.isAccessibilityLocked ? 'LOCKED' : 'OFF'}
@@ -229,10 +229,10 @@ export const AntiTamperTerminal: React.FC<AntiTamperTerminalProps> = ({
           </div>
 
           {/* Item 6 */}
-          <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-lg flex items-center justify-between">
+          <div className="p-3 bg-[#141210] border border-stone-800 rounded-lg flex items-center justify-between">
             <div>
-              <div className="text-xs font-semibold text-slate-200">Zero Network Egress</div>
-              <div className="text-[10px] text-slate-400 font-mono">No INTERNET manifest perm</div>
+              <div className="text-xs font-semibold text-stone-200">Zero Network Egress</div>
+              <div className="text-[10px] text-stone-400 font-mono">No INTERNET manifest perm</div>
             </div>
             <span className="px-2 py-1 text-[11px] font-mono font-bold rounded bg-emerald-950 text-emerald-400 border border-emerald-800">
               ENFORCED
@@ -242,23 +242,23 @@ export const AntiTamperTerminal: React.FC<AntiTamperTerminalProps> = ({
       </div>
 
       {/* Interactive ADB Terminal Console */}
-      <div className="bg-slate-950 border border-slate-800 rounded-xl overflow-hidden flex flex-col font-mono text-xs">
-        <div className="px-4 py-2.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-slate-400">
+      <div className="bg-[#0c0a09] border border-stone-800 rounded-xl overflow-hidden flex flex-col font-mono text-xs">
+        <div className="px-4 py-2.5 bg-[#1c1917] border-b border-stone-800 flex items-center justify-between text-stone-400">
           <div className="flex items-center gap-2">
             <Terminal className="w-4 h-4 text-emerald-400" />
-            <span className="text-slate-200 font-sans font-semibold">Interactive ADB Provisioning Shell</span>
+            <span className="text-stone-200 font-sans font-semibold">Interactive ADB Provisioning Shell</span>
           </div>
           <button
             type="button"
             onClick={() => setTerminalHistory([])}
-            className="text-[11px] text-slate-400 hover:text-slate-200 font-sans"
+            className="text-[11px] text-stone-400 hover:text-stone-200 font-sans"
           >
             Clear Log
           </button>
         </div>
 
         {/* Terminal Screen */}
-        <div className="p-4 h-56 overflow-y-auto space-y-1 text-slate-300">
+        <div className="p-4 h-56 overflow-y-auto space-y-1 text-stone-300">
           {terminalHistory.map((line, idx) => (
             <div
               key={
@@ -267,12 +267,12 @@ export const AntiTamperTerminal: React.FC<AntiTamperTerminalProps> = ({
               }
               className={
                 line.startsWith('$')
-                  ? 'text-sky-400 font-semibold pt-1'
+                  ? 'text-amber-400 font-semibold pt-1'
                   : line.includes('Success')
                   ? 'text-emerald-400'
                   : line.includes('Failure') || line.includes('Error')
                   ? 'text-red-400'
-                  : 'text-slate-400 text-[11px]'
+                  : 'text-stone-400 text-[11px]'
               }
             >
               {line}
@@ -286,19 +286,20 @@ export const AntiTamperTerminal: React.FC<AntiTamperTerminalProps> = ({
             e.preventDefault();
             handleRunCommand(commandInput);
           }}
-          className="p-2 bg-slate-900 border-t border-slate-800 flex items-center gap-2"
+          className="p-2 bg-[#1c1917] border-t border-stone-800 flex items-center gap-2"
         >
-          <span className="text-sky-400 pl-2">$</span>
+          <span className="text-amber-400 pl-2">$</span>
           <input
             type="text"
+            aria-label="ADB command input"
             value={commandInput}
             onChange={(e) => setCommandInput(e.target.value)}
             placeholder="Type ADB command (e.g. adb shell dumpsys device_policy)..."
-            className="flex-1 bg-transparent border-0 text-slate-200 text-xs focus:outline-none placeholder:text-slate-600"
+            className="flex-1 bg-transparent border-0 text-stone-200 text-xs focus:outline-none placeholder:text-stone-500"
           />
           <button
             type="submit"
-            className="px-3 py-1 bg-sky-600 hover:bg-sky-500 text-white rounded text-xs font-sans font-medium"
+            className="px-3 py-1 bg-amber-600 hover:bg-amber-500 text-stone-950 rounded text-xs font-sans font-semibold"
           >
             Execute
           </button>
@@ -307,31 +308,33 @@ export const AntiTamperTerminal: React.FC<AntiTamperTerminalProps> = ({
 
       {/* Copyable Quick ADB Commands Strip */}
       <div className="space-y-2">
-        <div className="text-xs font-semibold text-slate-300">Quick ADB Setup Commands:</div>
+        <div className="text-xs font-semibold text-stone-300">Quick ADB Setup Commands:</div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
           {adbQuickCommands.map((item, idx) => (
             <div
               key={item.title}
-              className="p-3 bg-slate-900/60 border border-slate-800 rounded-lg flex items-center justify-between gap-2"
+              className="p-3 bg-[#1c1917]/70 border border-stone-800 rounded-lg flex items-center justify-between gap-2"
             >
               <div className="min-w-0">
-                <div className="text-[11px] font-medium text-slate-300">{item.title}</div>
+                <div className="text-[11px] font-medium text-stone-300">{item.title}</div>
                 <div className="text-[10px] font-mono text-emerald-400 truncate mt-0.5">{item.cmd}</div>
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => handleRunCommand(item.cmd)}
-                  className="p-1.5 text-slate-400 hover:text-sky-400 rounded hover:bg-slate-800"
+                  className="p-1.5 text-stone-400 hover:text-amber-400 rounded hover:bg-stone-800"
                   title="Run in terminal"
+                  aria-label={`Run ${item.title}`}
                 >
                   <Play className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={() => copyToClipboard(item.cmd, idx)}
-                  className="p-1.5 text-slate-400 hover:text-white rounded hover:bg-slate-800"
+                  className="p-1.5 text-stone-400 hover:text-white rounded hover:bg-stone-800"
                   title="Copy command"
+                  aria-label={`Copy ${item.title}`}
                 >
                   {copiedIndex === idx ? (
                     <Check className="w-3.5 h-3.5 text-emerald-400" />

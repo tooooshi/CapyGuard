@@ -499,7 +499,7 @@ class BlockOverlayManager(
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(44)
+                dp(48)
             )
         }
         root.addView(unlockBtn)
@@ -724,7 +724,7 @@ class BlockOverlayManager(
                         dismissOverlay()
                     }
                 }
-                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
                     rightMargin = dp(6)
                 }
             }
@@ -762,7 +762,7 @@ class BlockOverlayManager(
                     redirectBrowserTabToSafePage(sourcePackage)
                 }
             }
-            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
                 leftMargin = dp(6)
             }
         }
@@ -797,7 +797,7 @@ class BlockOverlayManager(
                 }
                 service.startActivity(intent)
             }
-            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
                 rightMargin = dp(6)
             }
         }
@@ -821,7 +821,7 @@ class BlockOverlayManager(
                 }
                 service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
             }
-            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
                 leftMargin = dp(6)
             }
         }
