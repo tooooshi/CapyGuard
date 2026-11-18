@@ -68,7 +68,7 @@ fun FiltersTab(
     isRefreshingCommunity: Boolean,
     vpnCoexistenceMode: Boolean,
     isDnsVpnActive: Boolean,
-    dnsBlockedCount: Long,
+    dnsBlockedCount: Int,
     selectedDnsTransport: UpstreamDnsTransport,
     selectedDnsProvider: UpstreamDnsProvider,
     nextDnsProfileId: String,

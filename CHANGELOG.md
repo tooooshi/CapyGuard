@@ -6,6 +6,11 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.14.1] - 2026-11-18 (`versionCode = 34`)
+### Fixed
+- **Android Compose Build Fix (`FiltersTab.kt`)**:
+  - Fixed `dnsBlockedCount` parameter type mismatch (`Long` -> `Int`) in `FiltersTab` to match `SentinelDnsVpnService.getBlockedDnsCount()`.
+
 ## [0.14.0] - 2026-11-18 (`versionCode = 33`)
 ### Added
 - **Staggered Social Media Linger Pulse (`SentinelAccessibilityService.kt`)**:
