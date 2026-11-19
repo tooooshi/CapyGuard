@@ -181,15 +181,36 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish APK to GitHub Release (Obtainium)
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+  release:
+    name: Publish APK to GitHub Release (Obtainium)
+    needs: [web-test, build]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download Debug APK Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: CapyGuard-SentinelEdge-Debug-APK
+          path: ./release-apk
+
+      - name: Publish APK to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
           TAG="v${VERSION}"
           APK_NAME="CapyGuard-${TAG}.apk"
-          cp android/app/build/outputs/apk/debug/app-debug.apk "${APK_NAME}"
+          cp ./release-apk/app-debug.apk "${APK_NAME}"
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" "${APK_NAME}" --clobber
           else

@@ -23,3 +23,6 @@ Whenever a release is ready to be committed and pushed to GitHub (either immedia
 ## Verification & Feature Map
 - Consult [`FEATURE_MAP.md`](FEATURE_MAP.md) to locate Web Simulator and Android source files before editing.
 - Before committing or releasing, run `npm run lint && npm test && npm run test:e2e && npm run build` (enforces strict TypeScript, Biome, architectural guardrails, version sync, unit/parity/property tests, and Playwright E2E).
+- **Pre-Release Android CI Gate:** Whenever `android/` files are modified:
+  - Run `./gradlew detekt testDebugUnitTest :app:assembleDebug` locally from `android/` if the Android SDK & Gradle are available.
+  - If local Gradle execution is unavailable (e.g., sandboxed cloud VM without Android SDK), **never push an annotated release tag directly to `main`**. Instead, push to a branch, open a PR to `main`, wait for the `Build Android APK` GitHub Actions check (`gh pr checks --watch`) to pass `detekt`, Android unit tests, and APK assembly, and only then merge and push the `vX.Y.Z` tag.
