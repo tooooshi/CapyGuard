@@ -344,7 +344,7 @@ class ElementCoverLayoutTest {
             )
         }
         val incoming = (1..4).map { i ->
-            "new_$i" to CoverBounds(40, 1500 + i * 200, 1040, 1680 + i * 200)
+            "new_$i" to CoverBounds(40, 1400 + i * 200, 1040, 1580 + i * 200)
         }
 
         val plan = ElementCoverLayout.planElementCoverMerge(
