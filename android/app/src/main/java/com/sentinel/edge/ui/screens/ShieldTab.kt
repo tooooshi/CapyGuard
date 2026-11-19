@@ -59,12 +59,14 @@ fun ShieldTab(
     zenStats: ZenStats,
     vectorCount: Int,
     socialFeedShieldEnabled: Boolean,
+    targetedElementCoverEnabled: Boolean,
     incognitoGuardEnabled: Boolean,
     settingsSelfDefenseEnabled: Boolean,
     nightOwlModeEnabled: Boolean,
     isNightWatchActiveNow: Boolean,
     lastBlocked: LastBlockedItem?,
     onToggleSocialFeedShield: (Boolean) -> Unit,
+    onToggleTargetedElementCover: (Boolean) -> Unit,
     onToggleIncognitoGuard: (Boolean) -> Unit,
     onToggleSettingsSelfDefense: (Boolean) -> Unit,
     onToggleNightOwlMode: (Boolean) -> Unit,
@@ -400,6 +402,15 @@ fun ShieldTab(
                         subtitle = "Blocks explicit sites and revealing posts on Instagram, Facebook, and TikTok.",
                         checked = socialFeedShieldEnabled,
                         onCheckedChange = onToggleSocialFeedShield
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    GuardToggleRow(
+                        title = "Targeted Capybara Cover",
+                        subtitle = "Covers flagged images in feeds and search results with a capybara so you can keep scrolling.",
+                        checked = targetedElementCoverEnabled,
+                        onCheckedChange = onToggleTargetedElementCover
                     )
 
                     Spacer(modifier = Modifier.height(10.dp))

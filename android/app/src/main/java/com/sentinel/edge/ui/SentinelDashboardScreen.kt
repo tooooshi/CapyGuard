@@ -137,6 +137,7 @@ fun SentinelDashboardScreen(
     var whitelistedDomains by remember(resumeKey) { mutableStateOf(customFilterManager.getWhitelistedDomains()) }
 
     var socialFeedShieldEnabled by remember(resumeKey) { mutableStateOf(customFilterManager.isSocialFeedShieldEnabled()) }
+    var targetedElementCoverEnabled by remember(resumeKey) { mutableStateOf(customFilterManager.isTargetedElementCoverEnabled()) }
     var incognitoGuardEnabled by remember(resumeKey) { mutableStateOf(customFilterManager.isIncognitoGuardEnabled()) }
     var settingsSelfDefenseEnabled by remember(resumeKey) { mutableStateOf(customFilterManager.isSettingsSelfDefenseEnabled()) }
     var nightOwlModeEnabled by remember(resumeKey) { mutableStateOf(customFilterManager.isNightOwlModeEnabled()) }
@@ -191,6 +192,7 @@ fun SentinelDashboardScreen(
         zenStats = customFilterManager.getZenStats()
         lastBlocked = LastInspectionContext.get()
         socialFeedShieldEnabled = customFilterManager.isSocialFeedShieldEnabled()
+        targetedElementCoverEnabled = customFilterManager.isTargetedElementCoverEnabled()
         incognitoGuardEnabled = customFilterManager.isIncognitoGuardEnabled()
         settingsSelfDefenseEnabled = customFilterManager.isSettingsSelfDefenseEnabled()
         nightOwlModeEnabled = customFilterManager.isNightOwlModeEnabled()
@@ -281,6 +283,7 @@ fun SentinelDashboardScreen(
                             customBlockedTerms = customFilterManager.getCustomBlockedTerms()
                             whitelistedDomains = customFilterManager.getWhitelistedDomains()
                             socialFeedShieldEnabled = customFilterManager.isSocialFeedShieldEnabled()
+                            targetedElementCoverEnabled = customFilterManager.isTargetedElementCoverEnabled()
                             incognitoGuardEnabled = customFilterManager.isIncognitoGuardEnabled()
                             settingsSelfDefenseEnabled = customFilterManager.isSettingsSelfDefenseEnabled()
                             nightOwlModeEnabled = customFilterManager.isNightOwlModeEnabled()
@@ -448,6 +451,7 @@ fun SentinelDashboardScreen(
                         zenStats = zenStats,
                         vectorCount = vectorCount,
                         socialFeedShieldEnabled = socialFeedShieldEnabled,
+                        targetedElementCoverEnabled = targetedElementCoverEnabled,
                         incognitoGuardEnabled = incognitoGuardEnabled,
                         settingsSelfDefenseEnabled = settingsSelfDefenseEnabled,
                         nightOwlModeEnabled = nightOwlModeEnabled,
@@ -461,6 +465,16 @@ fun SentinelDashboardScreen(
                             } else {
                                 customFilterManager.setSocialFeedShieldEnabled(wantEnabled)
                                 socialFeedShieldEnabled = wantEnabled
+                            }
+                        },
+                        onToggleTargetedElementCover = { wantEnabled ->
+                            if (!wantEnabled && policyStatus.isAccountabilityArmed) {
+                                showStatus("Locked by ${policyStatus.partnerName}! Partner PIN required to turn off Targeted Capybara Cover.")
+                                isSettingNewPasscode = false
+                                showAccountabilityDialog = true
+                            } else {
+                                customFilterManager.setTargetedElementCoverEnabled(wantEnabled)
+                                targetedElementCoverEnabled = wantEnabled
                             }
                         },
                         onToggleIncognitoGuard = { wantEnabled ->

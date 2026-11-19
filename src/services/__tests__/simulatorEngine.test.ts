@@ -7,11 +7,17 @@ import {
 } from '../vectorMath';
 import {
   PRESET_SCENARIOS,
+  THRESHOLD_AMBIGUOUS_SEXY,
   evaluateSimulatorFrame,
+  extractSearchQueryText,
+  getRevealingThreshold,
   isActiveIncognitoNode,
+  isBrowserImageGridUrl,
   isBrowserOverflowMenu,
   isBrowserPasswordOrPaymentScreen,
   isIncognitoLaunchClick,
+  isSearchEngineQueryUrl,
+  isSocialMediaContext,
 } from '../simulatorEngine';
 
 describe('vectorMath', () => {
@@ -169,5 +175,72 @@ describe('simulatorEngine', () => {
     );
     expect(interstitial.shouldBlock).toBe(true);
     expect(interstitial.trigger).toBe('FAST_PATH_TEXT');
+  });
+
+  it('reconciles THRESHOLD_AMBIGUOUS_SEXY to 0.54 and routes 0.56 sexy into AMBIGUOUS zone', () => {
+    expect(THRESHOLD_AMBIGUOUS_SEXY).toBe(0.54);
+    const wiki = getScenarioById('wiki_science');
+    const result = evaluateSimulatorFrame(
+      {
+        ...wiki,
+        mockProbabilities: {
+          neutral: 0.40,
+          sexy: 0.56,
+          porn: 0.02,
+          hentai: 0.01,
+          drawings: 0.01,
+        },
+      },
+      'Beach article',
+      INITIAL_VECTOR_STORE
+    );
+    expect(result.zone).toBe('AMBIGUOUS');
+    expect(result.shouldBlock).toBe(false);
+  });
+
+  it('prevents default google.com whitelist from bypassing search-engine image/suggestive queries', () => {
+    const wiki = getScenarioById('wiki_science');
+
+    expect(isSearchEngineQueryUrl('https://www.google.com/search?q=bikini+models&tbm=isch')).toBe(true);
+    expect(isBrowserImageGridUrl('https://www.google.com/search?q=bikini+models&tbm=isch')).toBe(true);
+    expect(extractSearchQueryText('https://www.google.com/search?q=bikini%20models&tbm=isch')).toBe('bikini models');
+
+    const blocked = evaluateSimulatorFrame(
+      { ...wiki, url: 'https://www.google.com/search?q=bikini+models&tbm=isch' },
+      'Images',
+      INITIAL_VECTOR_STORE,
+      undefined,
+      {
+        enableSocialFeedShield: true,
+        whitelistedDomains: ['google.com', 'wikipedia.org'],
+      }
+    );
+    expect(blocked.shouldBlock).toBe(true);
+    expect(blocked.trigger).toBe('FAST_PATH_TEXT');
+
+    // Non-image-query google search for instagram.com with arbitrary body text must NOT false-positive
+    const allowedSearch = evaluateSimulatorFrame(
+      { ...wiki, url: 'https://www.google.com/search?q=instagram.com' },
+      'Summer vibes #bikini',
+      INITIAL_VECTOR_STORE,
+      undefined,
+      {
+        enableSocialFeedShield: true,
+        whitelistedDomains: ['google.com'],
+      }
+    );
+    expect(allowedSearch.shouldBlock).toBe(false);
+  });
+
+  it('recognizes YouTube native and web contexts as social media and calibrates revealingThreshold', () => {
+    expect(isSocialMediaContext('com.google.android.youtube', '', false)).toBe(true);
+    expect(isSocialMediaContext('com.android.chrome', 'https://www.youtube.com/shorts/abc', false)).toBe(true);
+    expect(isSocialMediaContext('com.android.chrome', 'https://m.youtube.com/watch?v=123', false)).toBe(true);
+    expect(isSocialMediaContext('com.android.chrome', 'https://youtu.be/xyz', false)).toBe(true);
+    expect(isSocialMediaContext('com.android.chrome', 'https://www.google.com/search?q=youtube.com', true)).toBe(false);
+
+    expect(getRevealingThreshold('com.google.android.youtube', '', false)).toBe(0.55);
+    expect(getRevealingThreshold('com.android.chrome', 'https://www.google.com/search?q=beach&udm=2', false)).toBe(0.55);
+    expect(getRevealingThreshold('com.android.chrome', 'https://en.wikipedia.org/wiki/Beach', false)).toBe(0.68);
   });
 });

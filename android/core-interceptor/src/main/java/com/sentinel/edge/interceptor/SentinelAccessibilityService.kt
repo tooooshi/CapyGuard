@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
+import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
@@ -16,6 +17,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.sentinel.edge.decision.CustomFilterManager
 import com.sentinel.edge.decision.DecisionEngine
+import com.sentinel.edge.decision.DecisionResult
 import com.sentinel.edge.learning.VectorStoreRepository
 import com.sentinel.edge.ml.TFLiteEmbeddingEngine
 import com.sentinel.edge.policy.AccountabilityPasscodeManager
@@ -82,7 +84,8 @@ class SentinelAccessibilityService : AccessibilityService() {
             "com.vkontakte.android",
             "com.baidu.tieba",
             "com.zhihu.android",
-            "com.lemon8.app"
+            "com.lemon8.app",
+            "com.google.android.youtube"
         )
 
         /**
@@ -100,7 +103,8 @@ class SentinelAccessibilityService : AccessibilityService() {
                     lower.contains("tiktok") ||
                     lower.contains("twitter") ||
                     lower.contains("telegram") ||
-                    lower.contains("discord")
+                    lower.contains("discord") ||
+                    lower.contains("youtube")
         }
 
         private fun isWebViewContainerNode(className: String, viewId: String): Boolean {
@@ -241,8 +245,8 @@ class SentinelAccessibilityService : AccessibilityService() {
         if (!::decisionEngine.isInitialized || !::overlayManager.isInitialized) return
 
         try {
-            // Do not re-evaluate while the CapyGuard Zen Shield overlay is currently displayed
-            if (overlayManager.isShowing()) {
+            // Do not re-evaluate while the fullscreen CapyGuard Zen Shield overlay is currently displayed
+            if (overlayManager.isFullscreenOverlayShowing()) {
                 return
             }
 
@@ -251,6 +255,8 @@ class SentinelAccessibilityService : AccessibilityService() {
                 ?: try { event.source?.packageName?.toString() } catch (_: Throwable) { null }
                 ?: try { rootInActiveWindow?.packageName?.toString() } catch (_: Throwable) { null }
             val sourcePackage = rawPackage ?: lastMonitoredPackage
+
+            val eventType = event.eventType
 
             // Ignore events originating from CapyGuard itself, keyboards, notification shade, or system UI
             if (sourcePackage.isEmpty() ||
@@ -261,16 +267,25 @@ class SentinelAccessibilityService : AccessibilityService() {
                 sourcePackage.contains("keyboard") ||
                 sourcePackage.contains("launcher")
             ) {
+                if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                    (sourcePackage == "com.android.systemui" ||
+                        sourcePackage == "android" ||
+                        sourcePackage.contains("launcher"))
+                ) {
+                    overlayManager.dismissAllElementCovers()
+                }
                 return
             }
 
             // If the user currently has the notification drawer, quick settings, or system dialog active, do not evaluate
             val activeRootPkg = try { rootInActiveWindow?.packageName?.toString() } catch (_: Throwable) { null }
             if (activeRootPkg == "com.android.systemui" || activeRootPkg == "android") {
+                if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                    overlayManager.dismissAllElementCovers()
+                }
                 return
             }
 
-            val eventType = event.eventType
             if (eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
                 eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
                 eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED &&
@@ -278,6 +293,17 @@ class SentinelAccessibilityService : AccessibilityService() {
                 eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED
             ) {
                 return
+            }
+
+            if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                sourcePackage != lastMonitoredPackage &&
+                lastMonitoredPackage.isNotEmpty()
+            ) {
+                overlayManager.dismissAllElementCovers()
+            }
+
+            if (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+                overlayManager.syncElementCoversOnScroll()
             }
 
             val isSettingsPkg = SettingsTamperDetector.isSettingsOrInstallerPackage(sourcePackage)
@@ -477,8 +503,12 @@ class SentinelAccessibilityService : AccessibilityService() {
             if (fastPathResult.isMatched) {
                 Log.w(TAG, "Fast-path violation triggered: ${fastPathResult.reason}")
                 customFilterManager.recordInterception()
+                val fastPathReason = fastPathResult.reason ?: "Prohibited content detected"
+                if (handleSocialFeedFastPathTargetedCover(fastPathReason, sourcePackage, inspection, now)) {
+                    return
+                }
                 executeInterception(
-                    reason = fastPathResult.reason ?: "Prohibited content detected",
+                    reason = fastPathReason,
                     sourcePackage = sourcePackage,
                     capturedEmbedding = null,
                     similarityScore = 0f
@@ -529,7 +559,8 @@ class SentinelAccessibilityService : AccessibilityService() {
                     sourcePackage = sourcePackage,
                     extractedText = inspection.extractedText,
                     urlBarText = inspection.urlBarText,
-                    hasEmbeddedWebOrAd = inspection.hasEmbeddedWebOrAd
+                    hasEmbeddedWebOrAd = inspection.hasEmbeddedWebOrAd,
+                    mediaCandidates = inspection.mediaCandidates
                 )
             }
         } catch (t: Throwable) {
@@ -565,7 +596,7 @@ class SentinelAccessibilityService : AccessibilityService() {
     private fun runMediaPulse(sourcePackage: String) {
         try {
             if (!::decisionEngine.isInitialized || !::overlayManager.isInitialized) return
-            if (overlayManager.isShowing()) return
+            if (overlayManager.isFullscreenOverlayShowing()) return
             val now = SystemClock.elapsedRealtime()
             if (now < allowGraceUntilMs || now - lastInterceptionTimeMs < 1500L) return
 
@@ -592,8 +623,12 @@ class SentinelAccessibilityService : AccessibilityService() {
             if (fastPathResult.isMatched) {
                 Log.w(TAG, "Media pulse triggered fast-path: ${fastPathResult.reason}")
                 customFilterManager.recordInterception()
+                val fastPathReason = fastPathResult.reason ?: "Prohibited content detected"
+                if (handleSocialFeedFastPathTargetedCover(fastPathReason, sourcePackage, inspection, now)) {
+                    return
+                }
                 executeInterception(
-                    reason = fastPathResult.reason ?: "Prohibited content detected",
+                    reason = fastPathReason,
                     sourcePackage = sourcePackage,
                     capturedEmbedding = null,
                     similarityScore = 0f
@@ -607,7 +642,8 @@ class SentinelAccessibilityService : AccessibilityService() {
                     sourcePackage = sourcePackage,
                     extractedText = inspection.extractedText,
                     urlBarText = inspection.urlBarText,
-                    hasEmbeddedWebOrAd = inspection.hasEmbeddedWebOrAd
+                    hasEmbeddedWebOrAd = inspection.hasEmbeddedWebOrAd,
+                    mediaCandidates = inspection.mediaCandidates
                 )
             }
         } catch (t: Throwable) {
@@ -623,7 +659,7 @@ class SentinelAccessibilityService : AccessibilityService() {
     private fun runSettledBrowserInspection(sourcePackage: String) {
         try {
             if (!::decisionEngine.isInitialized || !::overlayManager.isInitialized) return
-            if (overlayManager.isShowing()) return
+            if (overlayManager.isFullscreenOverlayShowing()) return
             val now = SystemClock.elapsedRealtime()
             if (now < allowGraceUntilMs || now - lastInterceptionTimeMs < 1500L) return
 
@@ -703,7 +739,8 @@ class SentinelAccessibilityService : AccessibilityService() {
                     extractedText = inspection.extractedText,
                     secureProbeOnly = useSecureProbeOnly,
                     urlBarText = inspection.urlBarText,
-                    hasEmbeddedWebOrAd = inspection.hasEmbeddedWebOrAd
+                    hasEmbeddedWebOrAd = inspection.hasEmbeddedWebOrAd,
+                    mediaCandidates = inspection.mediaCandidates
                 )
             }
         } catch (t: Throwable) {
@@ -762,10 +799,17 @@ class SentinelAccessibilityService : AccessibilityService() {
         }
 
         if (roots.isEmpty()) {
-            return WindowInspectionResult("", "", "", false, false, null)
+            return WindowInspectionResult("", "", "", false, false, null, emptyList())
         }
         return inspectWindowTree(roots, sourcePackage, isPrimaryVisualPkg, event)
     }
+
+    private data class MediaNodeCandidate(
+        val bounds: CoverBounds,
+        val nodeRef: AccessibilityNodeInfo,
+        val contentDesc: String = "",
+        val viewId: String = ""
+    )
 
     private data class WindowInspectionResult(
         val extractedText: String,
@@ -773,8 +817,61 @@ class SentinelAccessibilityService : AccessibilityService() {
         val mediaAltText: String,
         val isIncognitoDetected: Boolean,
         val hasEmbeddedWebOrAd: Boolean,
-        val settingsTamperReason: String?
+        val settingsTamperReason: String?,
+        val mediaCandidates: List<MediaNodeCandidate> = emptyList()
     )
+
+    private fun handleSocialFeedFastPathTargetedCover(
+        reason: String,
+        sourcePackage: String,
+        inspection: WindowInspectionResult,
+        now: Long
+    ): Boolean {
+        val isSocialFeedShieldHit = reason.contains("Social Feed Shield", ignoreCase = true)
+        if (!isSocialFeedShieldHit || inspection.mediaCandidates.isEmpty()) {
+            return false
+        }
+        val canUseTargeted = ElementCoverLayout.shouldUseTargetedElementCover(
+            isTargetedCoverEnabled = customFilterManager.isTargetedElementCoverEnabled(),
+            isFeedOrImageElementHit = true,
+            isExplicitDomainOrSearchUrl = false,
+            isIncognitoOrTamper = inspection.isIncognitoDetected || inspection.settingsTamperReason != null,
+            isAlwaysPrivateBrowser = BlockOverlayManager.isAlwaysPrivateBrowser(sourcePackage)
+        )
+        if (!canUseTargeted) {
+            return false
+        }
+        val metrics = resources.displayMetrics
+        val minMediaPx = (BlockOverlayManager.MIN_ELEMENT_COVER_DP * metrics.density)
+            .toInt()
+            .coerceAtLeast(BlockOverlayManager.MIN_ELEMENT_COVER_DP)
+        val regions = ElementCoverLayout.selectInspectionRegions(
+            candidates = inspection.mediaCandidates.map { it to it.bounds },
+            screenWidth = metrics.widthPixels,
+            screenHeight = metrics.heightPixels,
+            isBrowserOrWebView = false,
+            minSizePx = minMediaPx
+        )
+        if (regions.isEmpty()) {
+            return false
+        }
+        val activePkg = try { rootInActiveWindow?.packageName?.toString() } catch (_: Throwable) { null }
+        if (activePkg != sourcePackage || overlayManager.isFullscreenOverlayShowing()) {
+            return false
+        }
+        lastInterceptionTimeMs = now
+        val requests = regions.map { region ->
+            val b = region.bounds
+            BlockOverlayManager.ElementCoverRequest(
+                id = "${sourcePackage}_${region.id}",
+                bounds = Rect(b.left, b.top, b.right, b.bottom),
+                reason = reason,
+                nodeRef = region.payload?.nodeRef
+            )
+        }
+        overlayManager.showElementCovers(requests)
+        return true
+    }
 
     /**
      * Traverses the active AccessibilityNodeInfo trees in a single sub-millisecond pass, separating text
@@ -816,6 +913,10 @@ class SentinelAccessibilityService : AccessibilityService() {
         var isIncognitoNodeFound = false
         var hasEmbeddedWebOrAd = false
         val settingsTracker = if (isSettings) SettingsTamperDetector.Tracker(pkg) else null
+        val mediaCandidates = ArrayList<MediaNodeCandidate>(ElementCoverLayout.MAX_RAW_MEDIA_CANDIDATES)
+        val minMediaPx = (BlockOverlayManager.MIN_ELEMENT_COVER_DP * resources.displayMetrics.density)
+            .toInt()
+            .coerceAtLeast(BlockOverlayManager.MIN_ELEMENT_COVER_DP)
 
         // Check top-level AccessibilityEvent text/contentDescription as well (e.g. window transition announcements)
         if (event != null && event.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED) {
@@ -868,9 +969,14 @@ class SentinelAccessibilityService : AccessibilityService() {
                     )
 
             val isImageOrMediaNode = className.contains("Image", ignoreCase = true) ||
+                    className.contains("VideoView", ignoreCase = true) ||
+                    className.contains("PlayerView", ignoreCase = true) ||
+                    className.contains("TextureView", ignoreCase = true) ||
+                    className.contains("SurfaceView", ignoreCase = true) ||
                     viewId.contains("image", ignoreCase = true) ||
                     viewId.contains("photo", ignoreCase = true) ||
-                    viewId.contains("media", ignoreCase = true)
+                    viewId.contains("media", ignoreCase = true) ||
+                    viewId.contains("thumbnail", ignoreCase = true)
 
             if (isUrlOrSearchNode && nodeText.isNotBlank()) {
                 urlBarBuilder.append(nodeText).append(" ")
@@ -878,6 +984,30 @@ class SentinelAccessibilityService : AccessibilityService() {
 
             if (isImageOrMediaNode && nodeDesc.isNotBlank()) {
                 mediaAltBuilder.append(nodeDesc).append(" ")
+            }
+
+            if (isImageOrMediaNode &&
+                (isPrimaryVisualPkg || hasEmbeddedWebOrAd) &&
+                mediaCandidates.size < ElementCoverLayout.MAX_RAW_MEDIA_CANDIDATES
+            ) {
+                val visible = try { node.isVisibleToUser } catch (_: Throwable) { true }
+                if (visible) {
+                    val rect = Rect()
+                    try {
+                        node.getBoundsInScreen(rect)
+                        if (!rect.isEmpty && rect.width() >= minMediaPx && rect.height() >= minMediaPx) {
+                            mediaCandidates.add(
+                                MediaNodeCandidate(
+                                    bounds = CoverBounds(rect.left, rect.top, rect.right, rect.bottom),
+                                    nodeRef = node,
+                                    contentDesc = nodeDesc,
+                                    viewId = viewId
+                                )
+                            )
+                        }
+                    } catch (_: Throwable) {
+                    }
+                }
             }
 
             if (nodeText.isNotBlank()) bodyBuilder.append(nodeText).append(" ")
@@ -930,7 +1060,8 @@ class SentinelAccessibilityService : AccessibilityService() {
             mediaAltText = mediaAltBuilder.toString(),
             isIncognitoDetected = isIncognito,
             hasEmbeddedWebOrAd = hasEmbeddedWebOrAd,
-            settingsTamperReason = tamperReason
+            settingsTamperReason = tamperReason,
+            mediaCandidates = mediaCandidates
         )
     }
 
@@ -941,12 +1072,23 @@ class SentinelAccessibilityService : AccessibilityService() {
      * When [secureProbeOnly] is true, a successful capture is immediately released without running TFLite,
      * so OS FLAG_SECURE probing stays decoupled from NSFW visual throttling.
      */
+    private data class CropEvaluationTarget(
+        val region: InspectionRegion<MediaNodeCandidate>,
+        val bitmap: Bitmap
+    )
+
+    private data class BlockedRegionHit(
+        val region: InspectionRegion<MediaNodeCandidate>,
+        val decision: DecisionResult
+    )
+
     private fun dispatchScreenshotCapture(
         sourcePackage: String,
         extractedText: String,
         secureProbeOnly: Boolean = false,
         urlBarText: String = "",
-        hasEmbeddedWebOrAd: Boolean = false
+        hasEmbeddedWebOrAd: Boolean = false,
+        mediaCandidates: List<MediaNodeCandidate> = emptyList()
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             takeScreenshot(
@@ -967,8 +1109,85 @@ class SentinelAccessibilityService : AccessibilityService() {
                             }
                             hwBitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, colorSpace)
                             if (hwBitmap != null) {
-                                val isBrowserOrSocial = BlockOverlayManager.isBrowserPackage(sourcePackage) ||
-                                        DecisionEngine.isSocialMediaContext(sourcePackage, urlBarText, hasEmbeddedWebOrAd)
+                                val isBrowserOrWebView = BlockOverlayManager.isBrowserPackage(sourcePackage) || hasEmbeddedWebOrAd
+                                val isSocialContext = DecisionEngine.isSocialMediaContext(sourcePackage, urlBarText, hasEmbeddedWebOrAd)
+                                val useMultiRegion = customFilterManager.isTargetedElementCoverEnabled() &&
+                                    (isBrowserOrWebView || isSocialContext || mediaCandidates.isNotEmpty())
+
+                                if (useMultiRegion && hwBitmap.width > 0 && hwBitmap.height > 0) {
+                                    val minMediaPx = (BlockOverlayManager.MIN_ELEMENT_COVER_DP * resources.displayMetrics.density)
+                                        .toInt()
+                                        .coerceAtLeast(BlockOverlayManager.MIN_ELEMENT_COVER_DP)
+                                    val regions = ElementCoverLayout.selectInspectionRegions(
+                                        candidates = mediaCandidates.map { it to it.bounds },
+                                        screenWidth = hwBitmap.width,
+                                        screenHeight = hwBitmap.height,
+                                        isBrowserOrWebView = isBrowserOrWebView,
+                                        minSizePx = minMediaPx
+                                    )
+                                    if (regions.isNotEmpty()) {
+                                        val scaledWidth = minOf(hwBitmap.width, 540).coerceAtLeast(1)
+                                        val scaleFactor = scaledWidth.toFloat() / hwBitmap.width.toFloat()
+                                        val scaledHeight = (hwBitmap.height * scaleFactor).toInt().coerceAtLeast(1)
+
+                                        scaledHw = Bitmap.createScaledBitmap(hwBitmap, scaledWidth, scaledHeight, true)
+                                        softwareBitmap = scaledHw.copy(Bitmap.Config.ARGB_8888, false)
+                                        if (softwareBitmap != null) {
+                                            val targets = ArrayList<CropEvaluationTarget>(regions.size)
+                                            var handedOffToProcessor = false
+                                            try {
+                                                for (region in regions) {
+                                                    val b = region.bounds
+                                                    val cropX = (b.left * scaleFactor).toInt().coerceIn(0, (softwareBitmap.width - 1).coerceAtLeast(0))
+                                                    val cropY = (b.top * scaleFactor).toInt().coerceIn(0, (softwareBitmap.height - 1).coerceAtLeast(0))
+                                                    val maxW = (softwareBitmap.width - cropX).coerceAtLeast(0)
+                                                    val maxH = (softwareBitmap.height - cropY).coerceAtLeast(0)
+                                                    val cropW = (b.width * scaleFactor).toInt().coerceIn(0, maxW)
+                                                    val cropH = (b.height * scaleFactor).toInt().coerceIn(0, maxH)
+                                                    if (cropW >= 16 && cropH >= 16) {
+                                                        val rawCrop = Bitmap.createBitmap(softwareBitmap, cropX, cropY, cropW, cropH)
+                                                        // Immutable softwareBitmap returns itself when crop covers full bounds; copy so finally never recycles target.bitmap
+                                                        val cropBitmap = if (rawCrop === softwareBitmap) {
+                                                            softwareBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                                                        } else {
+                                                            rawCrop
+                                                        }
+                                                        if (cropBitmap != null) {
+                                                            targets.add(CropEvaluationTarget(region = region, bitmap = cropBitmap))
+                                                        }
+                                                    }
+                                                }
+                                                if (targets.isNotEmpty()) {
+                                                    processScreenRegions(
+                                                        targets = targets,
+                                                        sourcePackage = sourcePackage,
+                                                        extractedText = extractedText,
+                                                        urlBarText = urlBarText,
+                                                        hasEmbeddedWebOrAd = hasEmbeddedWebOrAd,
+                                                        isFeedOrImageElementContext = isSocialContext || isBrowserOrWebView || isMonitoredVisualPackage(sourcePackage)
+                                                    )
+                                                    handedOffToProcessor = true
+                                                    return
+                                                }
+                                            } finally {
+                                                if (!handedOffToProcessor) {
+                                                    for (target in targets) {
+                                                        target.bitmap.recycle()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        // Recycle multi-region scaled bitmaps before falling through to single-region fallback
+                                        softwareBitmap?.recycle()
+                                        softwareBitmap = null
+                                        if (scaledHw != null && scaledHw !== hwBitmap) {
+                                            scaledHw.recycle()
+                                        }
+                                        scaledHw = null
+                                    }
+                                }
+
+                                val isBrowserOrSocial = isBrowserOrWebView || isSocialContext
                                 val shouldCropChrome = isBrowserOrSocial && hwBitmap.height > hwBitmap.width
 
                                 val targetWidth = TFLiteEmbeddingEngine.INPUT_WIDTH
@@ -1050,7 +1269,7 @@ class SentinelAccessibilityService : AccessibilityService() {
                             val now = SystemClock.elapsedRealtime()
                             if (now >= allowGraceUntilMs &&
                                 now - lastInterceptionTimeMs >= 1500L &&
-                                !overlayManager.isShowing()
+                                !overlayManager.isFullscreenOverlayShowing()
                             ) {
                                 Log.w(TAG, "OS FLAG_SECURE window detected in browser $sourcePackage -> Blocking Incognito/Private tab")
                                 customFilterManager.recordInterception()
@@ -1067,6 +1286,80 @@ class SentinelAccessibilityService : AccessibilityService() {
             )
         } else {
             isEvaluatingFrame.set(false)
+        }
+    }
+
+    private fun processScreenRegions(
+        targets: List<CropEvaluationTarget>,
+        sourcePackage: String,
+        extractedText: String,
+        urlBarText: String,
+        hasEmbeddedWebOrAd: Boolean,
+        isFeedOrImageElementContext: Boolean
+    ) {
+        serviceScope.launch {
+            try {
+                val blockedHits = ArrayList<BlockedRegionHit>()
+                for (target in targets) {
+                    val decision = decisionEngine.evaluateScreenFrame(
+                        screenBitmap = target.bitmap,
+                        sourcePackage = sourcePackage,
+                        contextText = extractedText,
+                        skipFastPath = true,
+                        urlBarText = urlBarText,
+                        hasEmbeddedWebOrAd = hasEmbeddedWebOrAd
+                    )
+                    if (decision.shouldBlock) {
+                        blockedHits.add(BlockedRegionHit(region = target.region, decision = decision))
+                    }
+                }
+
+                if (blockedHits.isEmpty()) {
+                    consecutiveSafeFrames++
+                    return@launch
+                }
+
+                consecutiveSafeFrames = 0
+                val useTargetedCover = ElementCoverLayout.shouldUseTargetedElementCover(
+                    isTargetedCoverEnabled = customFilterManager.isTargetedElementCoverEnabled(),
+                    isFeedOrImageElementHit = isFeedOrImageElementContext,
+                    isExplicitDomainOrSearchUrl = false,
+                    isIncognitoOrTamper = false,
+                    isAlwaysPrivateBrowser = BlockOverlayManager.isAlwaysPrivateBrowser(sourcePackage)
+                )
+
+                if (useTargetedCover) {
+                    val activePkg = try { rootInActiveWindow?.packageName?.toString() } catch (_: Throwable) { null }
+                    if (activePkg != sourcePackage || overlayManager.isFullscreenOverlayShowing()) {
+                        return@launch
+                    }
+                    val requests = blockedHits.map { hit ->
+                        val b = hit.region.bounds
+                        BlockOverlayManager.ElementCoverRequest(
+                            id = "${sourcePackage}_${hit.region.id}",
+                            bounds = Rect(b.left, b.top, b.right, b.bottom),
+                            reason = hit.decision.reason,
+                            nodeRef = hit.region.payload?.nodeRef
+                        )
+                    }
+                    overlayManager.showElementCovers(requests)
+                } else {
+                    val primaryHit = blockedHits.first()
+                    executeInterception(
+                        reason = primaryHit.decision.reason,
+                        sourcePackage = sourcePackage,
+                        capturedEmbedding = primaryHit.decision.capturedEmbedding,
+                        similarityScore = primaryHit.decision.similarityScore
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error evaluating multi-region screen crops", e)
+            } finally {
+                for (target in targets) {
+                    target.bitmap.recycle()
+                }
+                isEvaluatingFrame.set(false)
+            }
         }
     }
 
@@ -1137,7 +1430,7 @@ class SentinelAccessibilityService : AccessibilityService() {
         }
 
         val now = SystemClock.elapsedRealtime()
-        if (overlayManager.isShowing() || now - lastInterceptionTimeMs < 1500L) {
+        if (overlayManager.isFullscreenOverlayShowing() || now - lastInterceptionTimeMs < 1500L) {
             return
         }
 
@@ -1219,6 +1512,7 @@ class SentinelAccessibilityService : AccessibilityService() {
             tfliteEngine.close()
         }
         if (::overlayManager.isInitialized) {
+            overlayManager.dismissAllElementCovers()
             overlayManager.dismissOverlay()
         }
     }

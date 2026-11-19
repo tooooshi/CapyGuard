@@ -2,6 +2,7 @@ package com.sentinel.edge.decision
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -62,5 +63,35 @@ class CustomFilterPolicyUnitTest {
             val reparsed = CustomFilterManager.parsePolicyJson(reExported)
             assertEquals("Round-trip mismatch for $id", snapshot, reparsed)
         }
+    }
+
+    @Test
+    fun targetedElementCoverPolicyDefaultsTrueAndRoundTrips() {
+        val legacyJson = """
+            {
+              "schema": "capyguard-policy-v1",
+              "exportedAtMs": 1700000000000,
+              "customBlockedTerms": [],
+              "whitelistedDomains": ["wikipedia.org"],
+              "guards": {
+                "incognitoGuard": true,
+                "settingsSelfDefense": true,
+                "nightOwlMode": true,
+                "socialFeedShield": true,
+                "nightStartHour": 23,
+                "nightEndHour": 6
+              }
+            }
+        """.trimIndent()
+        val legacyParsed = CustomFilterManager.parsePolicyJson(legacyJson)
+        assertNotNull(legacyParsed)
+        assertTrue("Legacy policy without targetedElementCover must default to true", legacyParsed!!.targetedElementCover)
+
+        val disabledSnapshot = legacyParsed.copy(targetedElementCover = false)
+        val serialized = CustomFilterManager.serializePolicyJson(disabledSnapshot, disabledSnapshot.exportedAtMs)
+        val reparsed = CustomFilterManager.parsePolicyJson(serialized)
+        assertNotNull(reparsed)
+        assertFalse("Disabled targetedElementCover must round-trip as false", reparsed!!.targetedElementCover)
+        assertEquals(disabledSnapshot, reparsed)
     }
 }

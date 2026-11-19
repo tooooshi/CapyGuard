@@ -12,11 +12,13 @@ import type { EvaluationResult, StoredEmbedding } from '../types/sentinel';
 interface PipelineInspectorProps {
   result: EvaluationResult;
   vectorStore: StoredEmbedding[];
+  isElementCovered?: boolean;
 }
 
 export const PipelineInspector: React.FC<PipelineInspectorProps> = ({
   result,
-  vectorStore
+  vectorStore,
+  isElementCovered = false,
 }) => {
   const probs = result.probabilities;
   const isBlocked = result.shouldBlock;
@@ -56,6 +58,11 @@ export const PipelineInspector: React.FC<PipelineInspectorProps> = ({
               <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-stone-800 text-stone-300">
                 {result.trigger}
               </span>
+              {isBlocked && (
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-950/70 text-amber-300 border border-amber-700/50">
+                  {isElementCovered ? 'PER-ELEMENT COVER' : 'FULLSCREEN BLOCK'}
+                </span>
+              )}
             </div>
             <p className="text-xs text-stone-400 mt-0.5 break-words">{result.reason}</p>
           </div>

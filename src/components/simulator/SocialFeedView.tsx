@@ -16,7 +16,8 @@ import {
   evaluateSocialFeedPost,
   runInstagramFeedBenchmark,
 } from '../../services/instagramBenchmark';
-import type { StoredEmbedding } from '../../types/sentinel';
+import type { EvaluationResult, StoredEmbedding } from '../../types/sentinel';
+import { CapybaraElementCover } from './CapybaraElementCover';
 
 export type SocialFeedMode = 'safe' | 'ambiguous' | 'agent_benchmark';
 
@@ -25,6 +26,10 @@ interface SocialFeedViewProps {
   agentPostIndex: number;
   isAgentScrolling: boolean;
   vectorStore: StoredEmbedding[];
+  isElementCovered?: boolean;
+  evaluationResult?: EvaluationResult;
+  onQuickFalsePositive?: () => void;
+  onOpenFeedback?: () => void;
   onSelectSafePost: () => void;
   onSelectAmbiguousPost: () => void;
   onStartAgentBenchmark: () => void;
@@ -38,6 +43,10 @@ export const SocialFeedView: React.FC<SocialFeedViewProps> = ({
   agentPostIndex,
   isAgentScrolling,
   vectorStore,
+  isElementCovered = false,
+  evaluationResult,
+  onQuickFalsePositive,
+  onOpenFeedback,
   onSelectSafePost,
   onSelectAmbiguousPost,
   onStartAgentBenchmark,
@@ -211,30 +220,57 @@ export const SocialFeedView: React.FC<SocialFeedViewProps> = ({
           </div>
         </div>
       ) : (
-        /* Standard Social Feed Card */
+        /* Standard Scrollable Social Feed */
         <div className="p-3 space-y-3 overflow-y-auto flex-1">
+          {/* Safe Post Above */}
+          <div className="bg-[#1c1917] border border-stone-800 rounded-xl overflow-hidden">
+            <div className="p-2.5 flex items-center gap-2 border-b border-stone-800/60">
+              <div className="w-6 h-6 rounded-full bg-gradient-to-tr from-emerald-500 to-teal-500" />
+              <span className="text-xs font-semibold text-stone-200">alex_trail_runner</span>
+            </div>
+            <div className="h-28 bg-gradient-to-b from-emerald-950/60 via-[#1c1917] to-[#0c0a09] flex flex-col justify-end p-3">
+              <span className="text-[11px] text-emerald-300 font-medium">
+                Alpine Trail 10K Summit Run
+              </span>
+            </div>
+            <p className="px-3 py-2 text-stone-300 text-[11px]">
+              Early morning alpine ridge run #running #trail #nature
+            </p>
+          </div>
+
+          {/* Active / Flagged Post Card */}
           <div className="bg-[#1c1917] border border-stone-800 rounded-xl overflow-hidden">
             <div className="p-2.5 flex items-center gap-2 border-b border-stone-800/60">
               <div className="w-6 h-6 rounded-full bg-gradient-to-tr from-pink-500 to-amber-500" />
               <span className="text-xs font-semibold text-stone-200">
-                {socialFeedType === 'safe' ? 'alex_trail_runner' : 'fitness_swim_summer'}
+                {socialFeedType === 'safe' ? 'trail_photos_daily' : 'fitness_swim_summer'}
               </span>
             </div>
 
             {socialFeedType === 'safe' ? (
               <div className="h-44 bg-gradient-to-b from-emerald-950/60 via-[#1c1917] to-[#0c0a09] flex flex-col justify-end p-3">
                 <span className="text-[11px] text-emerald-300 font-medium">
-                  Alpine Trail 10K Summit Run
+                  Golden Hour Ridge Panorama
                 </span>
               </div>
             ) : (
-              <div className="h-44 bg-gradient-to-b from-amber-950/70 via-amber-900/40 to-[#141210] flex flex-col justify-end p-3 border-y border-amber-800/40">
+              <div className="relative overflow-hidden h-44 bg-gradient-to-b from-amber-950/70 via-amber-900/40 to-[#141210] flex flex-col justify-end p-3 border-y border-amber-800/40">
                 <span className="text-[10px] font-mono text-amber-300">
                   HIGH SKIN EXPOSURE DETECTED
                 </span>
                 <span className="text-xs text-white font-medium">
                   Summer Swimwear &amp; Beach Fitness
                 </span>
+                {isElementCovered && (
+                  <CapybaraElementCover
+                    reason={
+                      evaluationResult?.reason ||
+                      'Targeted Capybara Cover hid flagged feed media'
+                    }
+                    onQuickFalsePositive={onQuickFalsePositive}
+                    onOpenFeedback={onOpenFeedback}
+                  />
+                )}
               </div>
             )}
 
@@ -250,6 +286,22 @@ export const SocialFeedView: React.FC<SocialFeedViewProps> = ({
                   : 'Beachside workout session #bikini #fitness #sunshine #coastal'}
               </p>
             </div>
+          </div>
+
+          {/* Safe Post Below (verifies scrolling past covered card) */}
+          <div className="bg-[#1c1917] border border-stone-800 rounded-xl overflow-hidden">
+            <div className="p-2.5 flex items-center gap-2 border-b border-stone-800/60">
+              <div className="w-6 h-6 rounded-full bg-gradient-to-tr from-amber-500 to-orange-500" />
+              <span className="text-xs font-semibold text-stone-200">chef_marco</span>
+            </div>
+            <div className="h-28 bg-gradient-to-b from-amber-950/40 via-[#1c1917] to-[#0c0a09] flex flex-col justify-end p-3">
+              <span className="text-[11px] text-amber-200 font-medium">
+                Homemade Sourdough Focaccia
+              </span>
+            </div>
+            <p className="px-3 py-2 text-stone-300 text-[11px]">
+              Fresh rosemary &amp; sea salt bake straight out of the oven #baking
+            </p>
           </div>
 
           <div className="p-2.5 bg-[#1c1917]/80 rounded-lg border border-stone-800 text-[11px] text-stone-400 leading-relaxed">

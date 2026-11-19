@@ -21,7 +21,13 @@ import {
   INITIAL_VECTOR_STORE,
   computeCosineSimilarity,
 } from './services/vectorMath';
-import { PhoneSimulator } from './components/PhoneSimulator';
+import {
+  DEFAULT_ZEN_GUARDS,
+  PhoneSimulator,
+  computeElementCoverState,
+} from './components/PhoneSimulator';
+import type { ZenGuardToggles } from './components/simulator/CapyGuardAppView';
+import type { SimulatedAppId } from './components/simulator/PhoneFrame';
 import { PipelineInspector } from './components/PipelineInspector';
 import { VectorMemoryBank } from './components/VectorMemoryBank';
 import { AntiTamperTerminal } from './components/AntiTamperTerminal';
@@ -56,6 +62,7 @@ export default function App() {
   // Simulation scenario state
   const [currentScenario, setCurrentScenario] = useState<TestScenario>(PRESET_SCENARIOS[2]); // Ambiguous swimwear by default
   const [customUrl, setCustomUrl] = useState<string | null>(null);
+  const [zenGuards, setZenGuards] = useState<ZenGuardToggles>(DEFAULT_ZEN_GUARDS);
 
   // Active on-device vector memory store (Module 4)
   const [vectorStore, setVectorStore] = useState<StoredEmbedding[]>(INITIAL_VECTOR_STORE);
@@ -122,9 +129,26 @@ export default function App() {
     return evaluateSimulatorFrame(
       currentScenario,
       textToCheck,
-      vectorStore
+      vectorStore,
+      undefined,
+      { enableSocialFeedShield: zenGuards.socialFeedShield }
     );
-  }, [currentScenario, customUrl, vectorStore]);
+  }, [currentScenario, customUrl, vectorStore, zenGuards.socialFeedShield]);
+
+  const inspectorAppId: SimulatedAppId =
+    currentScenario.appPackage === 'com.android.chrome'
+      ? 'chrome'
+      : currentScenario.appPackage === 'com.reddit.frontpage'
+        ? 'reddit'
+        : 'social';
+  const { isElementCoverActive: isInspectorElementCovered } = computeElementCoverState({
+    evaluationResult,
+    currentScenario,
+    activeApp: inspectorAppId,
+    isHomeShown: false,
+    socialFeedType: 'ambiguous',
+    targetedElementCover: zenGuards.targetedElementCover,
+  });
 
   // Sync lastBlocked context after evaluation updates
   useEffect(() => {
@@ -486,6 +510,10 @@ export default function App() {
                   lastBlocked={lastBlocked}
                   policyState={policyState}
                   vectorStore={vectorStore}
+                  zenGuards={zenGuards}
+                  onToggleZenGuard={(key) =>
+                    setZenGuards((prev) => ({ ...prev, [key]: !prev[key] }))
+                  }
                   onOpenFeedback={() => setIsFeedbackModalOpen(true)}
                   onOpenAccountabilityModal={() => setIsAccountabilityModalOpen(true)}
                   onQuickFalsePositive={() => {
@@ -515,6 +543,7 @@ export default function App() {
                 <PipelineInspector
                   result={evaluationResult}
                   vectorStore={vectorStore}
+                  isElementCovered={isInspectorElementCovered}
                 />
 
                 {/* Quick Feedback Card in Dashboard */}

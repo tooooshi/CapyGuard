@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -17,6 +18,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
@@ -50,14 +52,34 @@ class BlockOverlayManager(
     private val vectorStore: VectorStoreRepository
 ) {
 
+    data class ElementCoverRequest(
+        val id: String,
+        val bounds: Rect,
+        val reason: String,
+        val nodeRef: AccessibilityNodeInfo? = null
+    )
+
+    private data class ActiveElementCover(
+        val id: String,
+        val view: View,
+        val params: WindowManager.LayoutParams,
+        val reason: String,
+        val nodeRef: AccessibilityNodeInfo?,
+        var lastBounds: CoverBounds
+    )
+
     private val windowManager = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var overlayView: View? = null
     private var isOverlayShowing = false
+    private val activeElementCovers = LinkedHashMap<String, ActiveElementCover>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val overlayScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     companion object {
         const val SAFE_REDIRECT_URL = "https://www.google.com"
+        const val MAX_ELEMENT_COVERS = ElementCoverLayout.MAX_ELEMENT_COVERS
+        const val MIN_ELEMENT_COVER_DP = ElementCoverLayout.MIN_ELEMENT_COVER_DP
+        const val ZEN_COVER_PILL_MIN_HEIGHT_DP = ElementCoverLayout.ZEN_COVER_PILL_MIN_HEIGHT_DP
 
         /**
          * High-confidence blocks (explicit adult domains, incognito tabs, custom block rules,
@@ -167,7 +189,11 @@ class BlockOverlayManager(
         }
     }
 
-    fun isShowing(): Boolean = isOverlayShowing
+    fun isFullscreenOverlayShowing(): Boolean = isOverlayShowing
+
+    fun isShowing(): Boolean = isFullscreenOverlayShowing()
+
+    fun hasActiveElementCovers(): Boolean = activeElementCovers.isNotEmpty()
 
     fun showBlockOverlay(
         reason: String,
@@ -192,6 +218,7 @@ class BlockOverlayManager(
         }
 
         mainHandler.post {
+            dismissAllElementCoversImmediate()
             if (isOverlayShowing) return@post
 
             val view = createCapybaraZenOverlayView(
@@ -235,6 +262,7 @@ class BlockOverlayManager(
         onPartnerUnlocked: () -> Unit
     ) {
         mainHandler.post {
+            dismissAllElementCoversImmediate()
             if (isOverlayShowing) return@post
 
             val view = createSettingsTamperView(
@@ -279,6 +307,254 @@ class BlockOverlayManager(
                 }
             }
         }
+    }
+
+    fun showElementCovers(covers: List<ElementCoverRequest>) {
+        mainHandler.post {
+            if (isOverlayShowing) return@post
+
+            val (screenW, screenH) = getScreenDimensions()
+            val minSizePx = dp(MIN_ELEMENT_COVER_DP)
+            val existingStates = activeElementCovers.values.map { cover ->
+                val hasNodeRef = cover.nodeRef != null
+                val refreshed = if (hasNodeRef) {
+                    try {
+                        cover.nodeRef!!.refresh()
+                    } catch (_: Throwable) {
+                        false
+                    }
+                } else {
+                    false
+                }
+                val newBounds = if (refreshed) {
+                    try {
+                        val rect = Rect()
+                        cover.nodeRef!!.getBoundsInScreen(rect)
+                        CoverBounds(rect.left, rect.top, rect.right, rect.bottom)
+                    } catch (_: Throwable) {
+                        null
+                    }
+                } else {
+                    null
+                }
+                ElementCoverLayout.ExistingCoverState(
+                    id = cover.id,
+                    hasNodeRef = hasNodeRef,
+                    refreshed = refreshed,
+                    newBounds = newBounds,
+                    lastBounds = cover.lastBounds
+                )
+            }
+
+            val plan = ElementCoverLayout.planElementCoverMerge(
+                existing = existingStates,
+                incoming = covers,
+                screenWidth = screenW,
+                screenHeight = screenH,
+                minSizePx = minSizePx,
+                maxCovers = MAX_ELEMENT_COVERS,
+                idOf = { it.id },
+                boundsOf = { req ->
+                    CoverBounds(req.bounds.left, req.bounds.top, req.bounds.right, req.bounds.bottom)
+                }
+            )
+
+            for (id in plan.removeIds) {
+                val removed = activeElementCovers.remove(id) ?: continue
+                try {
+                    windowManager.removeView(removed.view)
+                } catch (_: Exception) {
+                }
+            }
+
+            for ((id, updated) in plan.updateBounds) {
+                val cover = activeElementCovers[id] ?: continue
+                cover.params.x = updated.left
+                cover.params.y = updated.top
+                cover.params.width = updated.width
+                cover.params.height = updated.height
+                try {
+                    windowManager.updateViewLayout(cover.view, cover.params)
+                    cover.lastBounds = updated
+                } catch (_: Exception) {
+                    activeElementCovers.remove(id)
+                    try {
+                        windowManager.removeView(cover.view)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+
+            for ((request, clamped) in plan.incomingToAdd) {
+                val view = createElementCoverView(clamped.width, clamped.height)
+                val params = WindowManager.LayoutParams(
+                    clamped.width,
+                    clamped.height,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.TRANSLUCENT
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.START
+                    x = clamped.left
+                    y = clamped.top
+                }
+
+                try {
+                    windowManager.addView(view, params)
+                    activeElementCovers[request.id] = ActiveElementCover(
+                        id = request.id,
+                        view = view,
+                        params = params,
+                        reason = request.reason,
+                        nodeRef = request.nodeRef,
+                        lastBounds = clamped
+                    )
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+        }
+    }
+
+    fun syncElementCoversOnScroll() {
+        mainHandler.post {
+            if (activeElementCovers.isEmpty()) return@post
+            val (screenW, screenH) = getScreenDimensions()
+            val minSizePx = dp(MIN_ELEMENT_COVER_DP)
+            val iterator = activeElementCovers.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                val cover = entry.value
+                val refreshed = try {
+                    cover.nodeRef?.refresh() == true
+                } catch (_: Throwable) {
+                    false
+                }
+                val newBounds = if (refreshed) {
+                    try {
+                        val rect = Rect()
+                        cover.nodeRef!!.getBoundsInScreen(rect)
+                        CoverBounds(rect.left, rect.top, rect.right, rect.bottom)
+                    } catch (_: Throwable) {
+                        null
+                    }
+                } else {
+                    null
+                }
+                val syncResult = ElementCoverLayout.evaluateScrollSync(
+                    refreshed = refreshed,
+                    newBounds = newBounds,
+                    lastBounds = cover.lastBounds,
+                    screenWidth = screenW,
+                    screenHeight = screenH,
+                    minSizePx = minSizePx
+                )
+                when (syncResult.action) {
+                    ScrollSyncAction.REMOVE -> {
+                        try {
+                            windowManager.removeView(cover.view)
+                        } catch (_: Exception) {
+                        }
+                        iterator.remove()
+                    }
+                    ScrollSyncAction.UPDATE -> {
+                        val updated = syncResult.clampedBounds ?: continue
+                        cover.params.x = updated.left
+                        cover.params.y = updated.top
+                        cover.params.width = updated.width
+                        cover.params.height = updated.height
+                        try {
+                            windowManager.updateViewLayout(cover.view, cover.params)
+                            cover.lastBounds = updated
+                        } catch (_: Exception) {
+                        }
+                    }
+                    ScrollSyncAction.KEEP -> Unit
+                }
+            }
+        }
+    }
+
+    fun dismissAllElementCovers() {
+        mainHandler.post {
+            dismissAllElementCoversImmediate()
+        }
+    }
+
+    private fun dismissAllElementCoversImmediate() {
+        if (activeElementCovers.isEmpty()) return
+        for (cover in activeElementCovers.values) {
+            try {
+                windowManager.removeView(cover.view)
+            } catch (_: Exception) {
+            }
+        }
+        activeElementCovers.clear()
+    }
+
+    private fun getScreenDimensions(): Pair<Int, Int> {
+        return try {
+            val bounds = windowManager.currentWindowMetrics.bounds
+            bounds.width() to bounds.height()
+        } catch (_: Throwable) {
+            val metrics = service.resources.displayMetrics
+            metrics.widthPixels to metrics.heightPixels
+        }
+    }
+
+    private fun createElementCoverView(widthPx: Int, heightPx: Int): View {
+        val container = LinearLayout(service).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = roundedBg(
+                fillColor = Color.parseColor("#F51C1917"),
+                strokeColor = Color.parseColor("#D97706"),
+                strokeWidthDp = 2,
+                radiusDp = 16
+            )
+            clipToOutline = true
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+        }
+
+        val imgSize = (minOf(widthPx, heightPx) * 0.55f).toInt().coerceIn(dp(32), dp(110))
+        val capyImage = ImageView(service).apply {
+            setImageResource(R.drawable.capybara_zen_guardian)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+            background = roundedBg(fillColor = Color.parseColor("#FAF8F5"), radiusDp = 14)
+            layoutParams = LinearLayout.LayoutParams(imgSize, imgSize)
+        }
+        container.addView(capyImage)
+
+        if (ElementCoverLayout.shouldShowZenCoverPill(heightPx, dp(ZEN_COVER_PILL_MIN_HEIGHT_DP))) {
+            val pill = TextView(service).apply {
+                text = "ZEN COVER"
+                textSize = 10f
+                setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+                setTextColor(Color.parseColor("#FDE68A"))
+                background = roundedBg(
+                    fillColor = Color.parseColor("#451A03"),
+                    strokeColor = Color.parseColor("#D97706"),
+                    strokeWidthDp = 1,
+                    radiusDp = 12
+                )
+                setPadding(dp(8), dp(2), dp(8), dp(2))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = dp(6)
+                }
+            }
+            container.addView(pill)
+        }
+
+        return container
     }
 
     /**

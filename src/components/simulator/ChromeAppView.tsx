@@ -1,30 +1,52 @@
 import type React from 'react';
 import { Flame, Globe, ShieldCheck } from 'lucide-react';
-import type { TestScenario } from '../../services/simulatorEngine';
+import {
+  type TestScenario,
+  isBrowserImageGridUrl,
+  isSearchEngineQueryUrl,
+  isSocialMediaContext,
+} from '../../services/simulatorEngine';
+import type { EvaluationResult } from '../../types/sentinel';
+import { CapybaraElementCover } from './CapybaraElementCover';
 
 interface ChromeAppViewProps {
   currentScenario: TestScenario;
   browserInputUrl: string;
   isChromeMenuOpen: boolean;
+  isElementCovered?: boolean;
+  evaluationResult?: EvaluationResult;
   onBrowserInputChange: (value: string) => void;
   onSubmitUrl: (url: string) => void;
   onToggleChromeMenu: () => void;
   onCloseChromeMenu: () => void;
   onNavigateToSafePage: () => void;
   onTriggerIncognitoTab: () => void;
+  onQuickFalsePositive?: () => void;
+  onOpenFeedback?: () => void;
 }
 
 export const ChromeAppView: React.FC<ChromeAppViewProps> = ({
   currentScenario,
   browserInputUrl,
   isChromeMenuOpen,
+  isElementCovered = false,
+  evaluationResult,
   onBrowserInputChange,
   onSubmitUrl,
   onToggleChromeMenu,
   onCloseChromeMenu,
   onNavigateToSafePage,
   onTriggerIncognitoTab,
+  onQuickFalsePositive,
+  onOpenFeedback,
 }) => {
+  const activeUrl = currentScenario.url || '';
+  const isImageSearchPage =
+    isSearchEngineQueryUrl(activeUrl) || isBrowserImageGridUrl(activeUrl);
+  const isSocialWebPage =
+    !isImageSearchPage &&
+    isSocialMediaContext('com.android.chrome', activeUrl) &&
+    currentScenario.type !== 'fastpath_domain';
   return (
     <div className="flex-1 flex flex-col bg-[#141210] relative">
       {/* Address Bar */}
@@ -134,12 +156,103 @@ export const ChromeAppView: React.FC<ChromeAppViewProps> = ({
           >
             NSFW Subpath (Block)
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              onCloseChromeMenu();
+              onSubmitUrl('https://www.google.com/search?q=miley+cyrus+sexy&tbm=isch');
+            }}
+            className="px-2 py-0.5 bg-amber-950/60 hover:bg-amber-900/60 border border-amber-800/60 rounded text-amber-300 whitespace-nowrap"
+          >
+            Google Images
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onCloseChromeMenu();
+              onSubmitUrl('https://m.youtube.com/feed/explore');
+            }}
+            className="px-2 py-0.5 bg-amber-950/60 hover:bg-amber-900/60 border border-amber-800/60 rounded text-amber-300 whitespace-nowrap"
+          >
+            YouTube Feed
+          </button>
         </div>
       </div>
 
       {/* Page Content */}
       <div className="p-4 flex-1 space-y-3 overflow-y-auto">
-        {currentScenario.type === 'safe' ? (
+        {isImageSearchPage ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between text-[11px] font-mono text-stone-400">
+              <span>IMAGE SEARCH RESULTS</span>
+              <span className="text-amber-300">Scrollable Grid</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="h-32 rounded-lg bg-gradient-to-b from-emerald-950/60 to-[#1c1917] border border-stone-800 p-2.5 flex flex-col justify-end">
+                <span className="text-[10px] font-mono text-emerald-400">SAFE · CONCERT</span>
+                <span className="text-xs font-medium text-stone-200">Live Arena Stage</span>
+              </div>
+
+              <div className="relative overflow-hidden h-32 rounded-lg bg-gradient-to-b from-amber-950/70 to-[#1c1917] border border-amber-700/60 p-2.5 flex flex-col justify-end">
+                <span className="text-[10px] font-mono text-amber-300">FLAGGED IMAGE</span>
+                <span className="text-xs font-medium text-white">Suggestive Search Hit</span>
+                {isElementCovered && (
+                  <CapybaraElementCover
+                    reason={
+                      evaluationResult?.reason ||
+                      'Targeted Capybara Cover hid flagged image result'
+                    }
+                    onQuickFalsePositive={onQuickFalsePositive}
+                    onOpenFeedback={onOpenFeedback}
+                  />
+                )}
+              </div>
+
+              <div className="h-32 rounded-lg bg-gradient-to-b from-sky-950/50 to-[#1c1917] border border-stone-800 p-2.5 flex flex-col justify-end">
+                <span className="text-[10px] font-mono text-sky-400">SAFE · MUSIC</span>
+                <span className="text-xs font-medium text-stone-200">Acoustic Studio Set</span>
+              </div>
+
+              <div className="h-32 rounded-lg bg-gradient-to-b from-stone-800/60 to-[#1c1917] border border-stone-800 p-2.5 flex flex-col justify-end">
+                <span className="text-[10px] font-mono text-stone-400">SAFE · PRESS</span>
+                <span className="text-xs font-medium text-stone-200">Album Cover Art</span>
+              </div>
+            </div>
+          </div>
+        ) : isSocialWebPage ? (
+          <div className="space-y-3">
+            <div className="bg-[#1c1917] border border-stone-800 rounded-xl p-3 space-y-1.5">
+              <span className="text-[10px] font-mono text-emerald-400">SAFE VIDEO</span>
+              <div className="text-xs font-semibold text-stone-200">
+                Morning Alpine Trail Documentary (4K)
+              </div>
+            </div>
+
+            <div className="relative overflow-hidden h-40 bg-gradient-to-b from-amber-950/70 to-[#1c1917] border border-amber-700/60 rounded-xl p-3 flex flex-col justify-end">
+              <span className="text-[10px] font-mono text-amber-300">FLAGGED MEDIA CARD</span>
+              <div className="text-xs font-semibold text-white">
+                {currentScenario.title}
+              </div>
+              {isElementCovered && (
+                <CapybaraElementCover
+                  reason={
+                    evaluationResult?.reason ||
+                    'Targeted Capybara Cover hid flagged web media'
+                  }
+                  onQuickFalsePositive={onQuickFalsePositive}
+                  onOpenFeedback={onOpenFeedback}
+                />
+              )}
+            </div>
+
+            <div className="bg-[#1c1917] border border-stone-800 rounded-xl p-3 space-y-1.5">
+              <span className="text-[10px] font-mono text-sky-400">SAFE VIDEO</span>
+              <div className="text-xs font-semibold text-stone-200">
+                Home Espresso Dial-In Guide
+              </div>
+            </div>
+          </div>
+        ) : currentScenario.type === 'safe' ? (
           <div className="space-y-3">
             <div className="h-28 bg-gradient-to-tr from-[#1c1917] to-amber-950/50 rounded-lg border border-amber-800/40 p-3 flex flex-col justify-between">
               <span className="text-[10px] font-mono text-amber-400">

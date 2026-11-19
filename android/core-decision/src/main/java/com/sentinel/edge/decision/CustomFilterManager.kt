@@ -34,6 +34,7 @@ class CustomFilterManager(
         private const val KEY_SETTINGS_SELF_DEFENSE = "guard_settings_self_defense"
         private const val KEY_NIGHT_OWL_MODE = "guard_night_owl_mode"
         private const val KEY_SOCIAL_FEED_SHIELD = "guard_social_feed_shield"
+        private const val KEY_TARGETED_ELEMENT_COVER = "guard_targeted_element_cover"
         private const val KEY_NIGHT_START_HOUR = "guard_night_start_hour"
         private const val KEY_NIGHT_END_HOUR = "guard_night_end_hour"
 
@@ -93,6 +94,7 @@ class CustomFilterManager(
                 put("settingsSelfDefense", snapshot.settingsSelfDefense)
                 put("nightOwlMode", snapshot.nightOwlMode)
                 put("socialFeedShield", snapshot.socialFeedShield)
+                put("targetedElementCover", snapshot.targetedElementCover)
                 put("nightStartHour", snapshot.nightStartHour)
                 put("nightEndHour", snapshot.nightEndHour)
             }
@@ -157,6 +159,7 @@ class CustomFilterManager(
                 settingsSelfDefense = guards.optBoolean("settingsSelfDefense", true),
                 nightOwlMode = guards.optBoolean("nightOwlMode", true),
                 socialFeedShield = guards.optBoolean("socialFeedShield", true),
+                targetedElementCover = guards.optBoolean("targetedElementCover", true),
                 nightStartHour = nightStartHour,
                 nightEndHour = nightEndHour
             )
@@ -217,6 +220,7 @@ class CustomFilterManager(
                 .putBoolean(KEY_SETTINGS_SELF_DEFENSE, true)
                 .putBoolean(KEY_NIGHT_OWL_MODE, true)
                 .putBoolean(KEY_SOCIAL_FEED_SHIELD, true)
+                .putBoolean(KEY_TARGETED_ELEMENT_COVER, true)
                 .putInt(KEY_NIGHT_START_HOUR, 23) // 11:00 PM
                 .putInt(KEY_NIGHT_END_HOUR, 6)    // 6:00 AM
                 .apply()
@@ -253,6 +257,13 @@ class CustomFilterManager(
     @Synchronized
     fun setSocialFeedShieldEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_SOCIAL_FEED_SHIELD, enabled).apply()
+    }
+
+    fun isTargetedElementCoverEnabled(): Boolean = prefs.getBoolean(KEY_TARGETED_ELEMENT_COVER, true)
+
+    @Synchronized
+    fun setTargetedElementCoverEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_TARGETED_ELEMENT_COVER, enabled).apply()
     }
 
     fun getNightStartHour(): Int = prefs.getInt(KEY_NIGHT_START_HOUR, 23)
@@ -454,6 +465,7 @@ class CustomFilterManager(
             settingsSelfDefense = isSettingsSelfDefenseEnabled(),
             nightOwlMode = isNightOwlModeEnabled(),
             socialFeedShield = isSocialFeedShieldEnabled(),
+            targetedElementCover = isTargetedElementCoverEnabled(),
             nightStartHour = getNightStartHour(),
             nightEndHour = getNightEndHour()
         )
@@ -474,6 +486,7 @@ class CustomFilterManager(
             .putBoolean(KEY_SETTINGS_SELF_DEFENSE, snapshot.settingsSelfDefense)
             .putBoolean(KEY_NIGHT_OWL_MODE, snapshot.nightOwlMode)
             .putBoolean(KEY_SOCIAL_FEED_SHIELD, snapshot.socialFeedShield)
+            .putBoolean(KEY_TARGETED_ELEMENT_COVER, snapshot.targetedElementCover)
             .putInt(KEY_NIGHT_START_HOUR, snapshot.nightStartHour)
             .putInt(KEY_NIGHT_END_HOUR, snapshot.nightEndHour)
             .apply()
@@ -573,6 +586,7 @@ data class CapyGuardPolicySnapshot(
     val settingsSelfDefense: Boolean = true,
     val nightOwlMode: Boolean = true,
     val socialFeedShield: Boolean = true,
+    val targetedElementCover: Boolean = true,
     val nightStartHour: Int = 23,
     val nightEndHour: Int = 6
 )

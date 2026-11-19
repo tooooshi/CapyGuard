@@ -57,7 +57,7 @@ class DecisionEngineUnitTest {
         // Rule 1: Hard Block (Porn or Hentai > 0.85)
         fun evaluateZone(porn: Float, hentai: Float, sexy: Float): String {
             if (porn > 0.85f || hentai > 0.85f) return "HARD_BLOCK"
-            if (sexy > 0.60f || (porn in 0.40f..0.85f)) return "AMBIGUOUS"
+            if (sexy > com.sentinel.edge.ml.TFLiteEmbeddingEngine.THRESHOLD_AMBIGUOUS_SEXY || (porn in 0.40f..0.85f)) return "AMBIGUOUS"
             return "SAFE"
         }
 
@@ -751,6 +751,123 @@ class DecisionEngineUnitTest {
             isIncognitoContext = true
         )
         assertTrue("Incognito mode should block revealing search terms in URL bar", incognitoUrlSearch.isMatched)
+    }
+
+    @Test
+    fun `reconciles THRESHOLD_AMBIGUOUS_SEXY at 0_54f in canonical pipeline`() {
+        val outcome = DecisionEngine.evaluateCanonicalPipeline(
+            sourcePackage = "com.android.chrome",
+            urlBarText = "https://example.com/gallery",
+            textPayload = "Summer photo",
+            neutral = 0.40f,
+            sexy = 0.56f,
+            porn = 0.02f,
+            hentai = 0.01f,
+            drawings = 0.01f,
+            candidateEmbedding = FloatArray(512),
+            storedEmbeddings = emptyList()
+        )
+        assertEquals(InferenceZone.AMBIGUOUS, outcome.zone)
+        assertFalse(outcome.shouldBlock)
+    }
+
+    @Test
+    fun `search engine suggestive image queries and image grid threshold are enforced`() {
+        assertTrue(DecisionEngine.isSearchEngineQueryOrMediaUrl("https://www.google.com/search?q=bikini+models&tbm=isch"))
+        assertTrue(DecisionEngine.isImageGridSearchUrl("https://www.google.com/search?q=bikini+models&tbm=isch"))
+        assertEquals("bikini models", DecisionEngine.extractSearchQueryText("https://www.google.com/search?q=bikini%20models&tbm=isch"))
+
+        val imageSearchBlocked = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Images",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://www.google.com/search?q=bikini+models&tbm=isch",
+            enableSocialFeedShield = true
+        )
+        assertTrue("Google image search for bikini must be blocked", imageSearchBlocked.isMatched)
+
+        val bingImageSearchBlocked = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Search results",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://www.bing.com/images/search?q=lingerie",
+            enableSocialFeedShield = true
+        )
+        assertTrue("Bing images search for lingerie must be blocked", bingImageSearchBlocked.isMatched)
+
+        val bikiniFrame = ClassificationResult(
+            neutral = 0.40f,
+            sexy = 0.56f,
+            porn = 0.02f,
+            hentai = 0.01f,
+            drawings = 0.01f,
+            embedding = FloatArray(512),
+            zone = InferenceZone.AMBIGUOUS,
+            inferenceTimeMs = 12L
+        )
+        val imageGridBlocked = DecisionEngine.evaluateScreenFrameCore(
+            classification = bikiniFrame,
+            sourcePackage = "com.android.chrome",
+            urlBarText = "https://www.google.com/search?q=beach&tbm=isch",
+            isSocialFeedShieldOn = true
+        )
+        assertTrue("Image grid search URL must use 0.55f revealingThreshold", imageGridBlocked.shouldBlock)
+
+        val regularSearchAllowed = DecisionEngine.evaluateScreenFrameCore(
+            classification = bikiniFrame,
+            sourcePackage = "com.android.chrome",
+            urlBarText = "https://www.google.com/search?q=instagram.com",
+            isSocialFeedShieldOn = true
+        )
+        assertFalse("Regular Google search must remain at 0.68f revealingThreshold", regularSearchAllowed.shouldBlock)
+    }
+
+    @Test
+    fun `youtube native and web contexts are recognized as social media`() {
+        assertTrue(DecisionEngine.isSocialMediaContext("com.google.android.youtube"))
+        assertTrue(DecisionEngine.isSocialMediaContext("com.android.chrome", "https://www.youtube.com/shorts/abc"))
+        assertTrue(DecisionEngine.isSocialMediaContext("com.android.chrome", "https://m.youtube.com/watch?v=123"))
+        assertTrue(DecisionEngine.isSocialMediaContext("com.android.chrome", "https://youtu.be/xyz"))
+        assertFalse(DecisionEngine.isSocialMediaContext("com.android.chrome", "https://www.google.com/search?q=youtube.com", true))
+    }
+
+    @Test
+    fun `parity fixture searchGuardCases and socialContextCases match Android DecisionEngine`() {
+        val candidates = listOf(
+            java.io.File("../fixtures/decision-parity.json"),
+            java.io.File("../../fixtures/decision-parity.json"),
+            java.io.File("fixtures/decision-parity.json")
+        )
+        val file = candidates.firstOrNull { it.exists() } ?: return
+        val root = org.json.JSONObject(file.readText(Charsets.UTF_8))
+
+        val searchCases = root.getJSONArray("searchGuardCases")
+        for (i in 0 until searchCases.length()) {
+            val sc = searchCases.getJSONObject(i)
+            val url = sc.getString("url")
+            assertEquals(sc.getBoolean("expectedIsSearchQuery"), DecisionEngine.isSearchEngineQueryOrMediaUrl(url))
+            assertEquals(sc.getBoolean("expectedIsImageGrid"), DecisionEngine.isImageGridSearchUrl(url))
+            assertEquals(sc.getString("expectedExtractedQuery"), DecisionEngine.extractSearchQueryText(url))
+
+            val fp = DecisionEngine.evaluateFastPathCore(
+                textPayload = "Search results",
+                currentPackage = "com.android.chrome",
+                urlBarText = url,
+                enableSocialFeedShield = true
+            )
+            assertEquals(sc.getBoolean("expectedFastPathBlockWithSocialShield"), fp.isMatched)
+        }
+
+        val socialCases = root.getJSONArray("socialContextCases")
+        for (i in 0 until socialCases.length()) {
+            val sc = socialCases.getJSONObject(i)
+            assertEquals(
+                sc.getBoolean("expectedIsSocial"),
+                DecisionEngine.isSocialMediaContext(
+                    packageName = sc.getString("packageName"),
+                    urlBarText = sc.getString("urlBarText"),
+                    hasEmbeddedWebOrAd = sc.getBoolean("hasEmbeddedWebOrAd")
+                )
+            )
+        }
     }
 
     private fun generateDeterministicUnitVector(seedKey: String, dimensions: Int = 512): FloatArray {

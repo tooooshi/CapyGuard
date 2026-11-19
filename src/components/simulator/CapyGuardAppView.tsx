@@ -7,6 +7,7 @@ export interface ZenGuardToggles {
   incognitoGuard: boolean;
   nightOwlMode: boolean;
   socialFeedShield: boolean;
+  targetedElementCover: boolean;
   settingsSelfDefense: boolean;
   dnsSinkhole: boolean;
 }
@@ -25,6 +26,7 @@ const GUARD_ITEMS: { key: keyof ZenGuardToggles; label: string; detail: string }
   { key: 'incognitoGuard', label: 'Incognito Guard', detail: 'Block private tabs' },
   { key: 'nightOwlMode', label: 'Night Owl', detail: 'Stricter 23:00–06:00' },
   { key: 'socialFeedShield', label: 'Social Feed Shield', detail: 'Alt-text & visual scan' },
+  { key: 'targetedElementCover', label: 'Targeted Element Cover', detail: 'Cover flagged media, keep scrolling' },
   { key: 'settingsSelfDefense', label: 'Settings Self-Defense', detail: 'Guard app info' },
   { key: 'dnsSinkhole', label: 'DNS Sinkhole 1.1.1.3', detail: 'Local family VPN' },
 ];
@@ -96,7 +98,7 @@ export const CapyGuardAppView: React.FC<CapyGuardAppViewProps> = ({
       <div className="p-3 bg-[#1c1917] border border-stone-800 rounded-xl space-y-2">
         <div className="flex items-center justify-between">
           <span className="font-semibold text-amber-200 text-xs">Smart Zen Guards</span>
-          <span className="text-[10px] font-mono text-stone-400">5 Layers</span>
+          <span className="text-[10px] font-mono text-stone-400">{GUARD_ITEMS.length} Layers</span>
         </div>
         <div className="space-y-1.5">
           {GUARD_ITEMS.map((item) => {

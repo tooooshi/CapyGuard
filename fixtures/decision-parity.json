@@ -319,5 +319,103 @@
       },
       "expected": false
     }
+  ],
+  "searchGuardCases": [
+    {
+      "id": "google_image_search_bikini_detected",
+      "url": "https://www.google.com/search?q=bikini+models&tbm=isch",
+      "expectedIsSearchQuery": true,
+      "expectedIsImageGrid": true,
+      "expectedExtractedQuery": "bikini models",
+      "expectedRevealingThreshold": 0.55,
+      "expectedFastPathBlockWithSocialShield": true
+    },
+    {
+      "id": "google_udm2_image_search_swimwear_detected",
+      "url": "https://www.google.com/search?q=swimwear%20haul&udm=2",
+      "expectedIsSearchQuery": true,
+      "expectedIsImageGrid": true,
+      "expectedExtractedQuery": "swimwear haul",
+      "expectedRevealingThreshold": 0.55,
+      "expectedFastPathBlockWithSocialShield": true
+    },
+    {
+      "id": "bing_images_search_lingerie_detected",
+      "url": "https://www.bing.com/images/search?q=lingerie",
+      "expectedIsSearchQuery": true,
+      "expectedIsImageGrid": true,
+      "expectedExtractedQuery": "lingerie",
+      "expectedRevealingThreshold": 0.55,
+      "expectedFastPathBlockWithSocialShield": true
+    },
+    {
+      "id": "duckduckgo_iax_images_bikini_detected",
+      "url": "https://duckduckgo.com/?q=bikini&iax=images&ia=images",
+      "expectedIsSearchQuery": true,
+      "expectedIsImageGrid": true,
+      "expectedExtractedQuery": "bikini",
+      "expectedRevealingThreshold": 0.55,
+      "expectedFastPathBlockWithSocialShield": true
+    },
+    {
+      "id": "google_search_instagram_safe",
+      "url": "https://www.google.com/search?q=instagram.com",
+      "expectedIsSearchQuery": true,
+      "expectedIsImageGrid": false,
+      "expectedExtractedQuery": "instagram.com",
+      "expectedRevealingThreshold": 0.68,
+      "expectedFastPathBlockWithSocialShield": false
+    },
+    {
+      "id": "wikipedia_beach_safe",
+      "url": "https://en.wikipedia.org/wiki/Beach",
+      "expectedIsSearchQuery": false,
+      "expectedIsImageGrid": false,
+      "expectedExtractedQuery": "",
+      "expectedRevealingThreshold": 0.68,
+      "expectedFastPathBlockWithSocialShield": false
+    }
+  ],
+  "socialContextCases": [
+    {
+      "id": "youtube_native_app_is_social",
+      "packageName": "com.google.android.youtube",
+      "urlBarText": "",
+      "hasEmbeddedWebOrAd": false,
+      "expectedIsSocial": true,
+      "expectedRevealingThreshold": 0.55
+    },
+    {
+      "id": "chrome_youtube_web_is_social",
+      "packageName": "com.android.chrome",
+      "urlBarText": "https://www.youtube.com/shorts/abc123",
+      "hasEmbeddedWebOrAd": false,
+      "expectedIsSocial": true,
+      "expectedRevealingThreshold": 0.55
+    },
+    {
+      "id": "chrome_mobile_youtube_is_social",
+      "packageName": "com.android.chrome",
+      "urlBarText": "https://m.youtube.com/watch?v=xyz",
+      "hasEmbeddedWebOrAd": false,
+      "expectedIsSocial": true,
+      "expectedRevealingThreshold": 0.55
+    },
+    {
+      "id": "chrome_youtu_be_is_social",
+      "packageName": "com.android.chrome",
+      "urlBarText": "https://youtu.be/dQw4w9WgXcQ",
+      "hasEmbeddedWebOrAd": false,
+      "expectedIsSocial": true,
+      "expectedRevealingThreshold": 0.55
+    },
+    {
+      "id": "chrome_google_search_for_youtube_not_social",
+      "packageName": "com.android.chrome",
+      "urlBarText": "https://www.google.com/search?q=youtube.com",
+      "hasEmbeddedWebOrAd": true,
+      "expectedIsSocial": false,
+      "expectedRevealingThreshold": 0.68
+    }
   ]
 }

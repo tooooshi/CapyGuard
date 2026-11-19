@@ -14,6 +14,45 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
 
+internal const val SAFE_DHASH_RING_SIZE = 32
+
+internal class SafeDHashRingBuffer(
+    private val capacity: Int = SAFE_DHASH_RING_SIZE
+) {
+    init {
+        require(capacity > 0) { "SafeDHashRingBuffer capacity must be positive" }
+    }
+
+    private val entries = LongArray(capacity)
+    private var writeIndex = 0
+    private var count = 0
+
+    fun size(): Int = count
+
+    fun containsSimilar(dHash: Long, maxHammingDistance: Int = 3): Boolean {
+        for (i in 0 until count) {
+            if (java.lang.Long.bitCount(dHash xor entries[i]) <= maxHammingDistance) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun record(dHash: Long) {
+        entries[writeIndex] = dHash
+        writeIndex = (writeIndex + 1) % capacity
+        if (count < capacity) {
+            count++
+        }
+    }
+
+    fun clear() {
+        entries.fill(0L)
+        writeIndex = 0
+        count = 0
+    }
+}
+
 /**
  * TFLiteEmbeddingEngine
  * 
@@ -64,8 +103,16 @@ class TFLiteEmbeddingEngine(
 
     private val intValues = IntArray(INPUT_WIDTH * INPUT_HEIGHT)
     private var scaledBitmapBuffer: Bitmap? = null
-    private var lastSafeDHash: Long = 0L
-    private var hasLastSafeDHash: Boolean = false
+    private val safeDHashRing = SafeDHashRingBuffer(SAFE_DHASH_RING_SIZE)
+
+    @Synchronized
+    internal fun isSafeDHashCached(dHash: Long): Boolean = safeDHashRing.containsSimilar(dHash)
+
+    @Synchronized
+    internal fun recordSafeDHash(dHash: Long) = safeDHashRing.record(dHash)
+
+    @Synchronized
+    internal fun clearSafeDHashCache() = safeDHashRing.clear()
 
     init {
         initializeInterpreter()
@@ -134,9 +181,9 @@ class TFLiteEmbeddingEngine(
         val resized = prepareScaledBitmap(screenBitmap)
         resized.getPixels(intValues, 0, INPUT_WIDTH, 0, 0, INPUT_WIDTH, INPUT_HEIGHT)
 
-        // 2. Gate 3A: 64-bit Perceptual dHash Frame-Diff Check (< 0.05ms)
+        // 2. Gate 3A: 64-bit Perceptual dHash Frame-Diff Check (< 0.05ms) across 32-entry ring buffer
         val currentDHash = computeFastDHash64()
-        if (allowFastGate && hasLastSafeDHash && java.lang.Long.bitCount(currentDHash xor lastSafeDHash) <= 3) {
+        if (allowFastGate && isSafeDHashCached(currentDHash)) {
             return ClassificationResult(
                 neutral = 0.98f,
                 sexy = 0.01f,
@@ -154,8 +201,7 @@ class TFLiteEmbeddingEngine(
 
         // Gate 3B: Skip heavy CNN inference if screen is pure text / dark UI (< 1.5% skin or vibrant media pixels)
         if (allowFastGate && visualActivityRatio < 0.015f) {
-            lastSafeDHash = currentDHash
-            hasLastSafeDHash = true
+            recordSafeDHash(currentDHash)
             return ClassificationResult(
                 neutral = 0.99f,
                 sexy = 0.005f,
@@ -222,10 +268,7 @@ class TFLiteEmbeddingEngine(
         }
 
         if (zone == InferenceZone.SAFE) {
-            lastSafeDHash = currentDHash
-            hasLastSafeDHash = true
-        } else {
-            hasLastSafeDHash = false
+            recordSafeDHash(currentDHash)
         }
 
         val inferenceDuration = SystemClock.elapsedRealtime() - startTime

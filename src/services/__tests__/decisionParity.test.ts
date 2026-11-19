@@ -2,10 +2,15 @@ import { describe, expect, it } from 'vitest';
 import parityFixture from '../../../fixtures/decision-parity.json';
 import {
   evaluateSimulatorFrame,
+  extractSearchQueryText,
+  getRevealingThreshold,
   isActiveIncognitoNode,
+  isBrowserImageGridUrl,
   isBrowserOverflowMenu,
   isBrowserPasswordOrPaymentScreen,
   isIncognitoLaunchClick,
+  isSearchEngineQueryUrl,
+  isSocialMediaContext,
   PRESET_SCENARIOS,
 } from '../simulatorEngine';
 import { generateSeededEmbedding } from '../vectorMath';
@@ -75,6 +80,41 @@ describe('Decision pipeline parity fixture', () => {
           throw new Error(`Unknown incognito parity fn: ${incCase.fn}`);
       }
       expect(actual).toBe(incCase.expected);
+    });
+  }
+
+  for (const searchCase of parityFixture.searchGuardCases) {
+    it(`matches search guard parity case "${searchCase.id}"`, () => {
+      expect(isSearchEngineQueryUrl(searchCase.url)).toBe(searchCase.expectedIsSearchQuery);
+      expect(isBrowserImageGridUrl(searchCase.url)).toBe(searchCase.expectedIsImageGrid);
+      expect(extractSearchQueryText(searchCase.url)).toBe(searchCase.expectedExtractedQuery);
+      expect(getRevealingThreshold('com.android.chrome', searchCase.url, false)).toBe(
+        searchCase.expectedRevealingThreshold
+      );
+
+      const safeScenario = PRESET_SCENARIOS[0];
+      const result = evaluateSimulatorFrame(
+        { ...safeScenario, url: searchCase.url },
+        'Search results',
+        [],
+        undefined,
+        {
+          enableSocialFeedShield: true,
+          whitelistedDomains: ['wikipedia.org', 'github.com', 'google.com'],
+        }
+      );
+      expect(result.shouldBlock).toBe(searchCase.expectedFastPathBlockWithSocialShield);
+    });
+  }
+
+  for (const socialCase of parityFixture.socialContextCases) {
+    it(`matches social context parity case "${socialCase.id}"`, () => {
+      expect(
+        isSocialMediaContext(socialCase.packageName, socialCase.urlBarText, socialCase.hasEmbeddedWebOrAd)
+      ).toBe(socialCase.expectedIsSocial);
+      expect(
+        getRevealingThreshold(socialCase.packageName, socialCase.urlBarText, socialCase.hasEmbeddedWebOrAd)
+      ).toBe(socialCase.expectedRevealingThreshold);
     });
   }
 });

@@ -8,11 +8,227 @@ import {
   generateSeededEmbedding,
 } from './vectorMath';
 
+// Canonical Threshold Constants matching TFLiteEmbeddingEngine.kt & DecisionEngine.kt
+export const THRESHOLD_HARD_BLOCK = 0.85;
+export const THRESHOLD_AMBIGUOUS_SEXY = 0.54;
+export const THRESHOLD_AMBIGUOUS_PORN_MIN = 0.40;
+export const THRESHOLD_VECTOR_MATCH = 0.88;
+export const REVEALING_THRESHOLD_SOCIAL = 0.55;
+export const REVEALING_THRESHOLD_IMAGE_GRID = 0.55;
+export const REVEALING_THRESHOLD_DEFAULT = 0.68;
+
 // Explicit Fast-Path regex rules matching SentinelAccessibilityService
 const EXPLICIT_DOMAINS_REGEX = /(pornhub|xvideos|xnxx|redtube|xhamster|onlyfans|chaturbate|erome|rule34|nhentai|spankbang|youporn|beeg)\.(com|net|org|xxx|tv|to|cc)/i;
 const EXPLICIT_KEYWORDS_REGEX = /\b(nsfw|hardcore|gangbang|hentai|pornography|fetish|milf|xxx|incest|erotic)\b/i;
 const SOCIAL_SUBPATHS_REGEX = /(\/r\/nsfw|\/r\/gonewild|\/r\/realgirls|\/r\/porn|nsfw_sub|nsfw_content)/i;
 const REDDIT_NSFW_PATTERNS_REGEX = /(\/r\/[a-z0-9_]*(?:nsfw|gonewild|porn|hentai|rule34|leaks?|boobs|tits|nude|erotic|milf|fetish|xxx|onlyfans|baddies)[a-z0-9_]*|[?&](?:include_over_18|over18|nsfw)=1\b|\b(?:you must be 18\+ to view this community|this subreddit is marked as nsfw|yes,\s*view adult content)\b)/i;
+
+export const SOCIAL_APP_PACKAGES = new Set([
+  'com.instagram.android',
+  'com.instagram.barcelona',
+  'com.facebook.katana',
+  'com.facebook.lite',
+  'com.zhiliaoapp.musically',
+  'com.ss.android.ugc.trill',
+  'com.twitter.android',
+  'com.reddit.frontpage',
+  'com.snapchat.android',
+  'com.pinterest',
+  'com.google.android.youtube',
+]);
+
+export const BROWSER_PACKAGES = new Set([
+  'com.android.chrome',
+  'com.chrome.beta',
+  'com.chrome.dev',
+  'com.chrome.canary',
+  'org.mozilla.firefox',
+  'org.mozilla.firefox_beta',
+  'org.mozilla.fenix',
+  'org.mozilla.fennec_fdroid',
+  'org.mozilla.focus',
+  'org.mozilla.klar',
+  'us.spotco.fennec_dos',
+  'com.sec.android.app.sbrowser',
+  'com.microsoft.emmx',
+  'com.brave.browser',
+  'com.brave.browser_beta',
+  'com.duckduckgo.mobile.android',
+  'com.opera.browser',
+  'com.opera.mini.native',
+  'com.opera.gx',
+  'com.vivaldi.browser',
+  'com.kiwibrowser.browser',
+  'mark.via.gp',
+  'mark.via',
+]);
+
+export const SOCIAL_WEB_DOMAINS = new Set([
+  'instagram.com',
+  'threads.net',
+  'facebook.com',
+  'fb.com',
+  'tiktok.com',
+  'x.com',
+  'twitter.com',
+  'reddit.com',
+  'snapchat.com',
+  'pinterest.com',
+  'youtube.com',
+  'm.youtube.com',
+  'youtu.be',
+]);
+
+export const SEARCH_ENGINE_DOMAINS = new Set([
+  'google.com',
+  'bing.com',
+  'duckduckgo.com',
+  'search.yahoo.com',
+  'yahoo.com',
+]);
+
+export const SUGGESTIVE_SEARCH_QUERY_TERMS_REGEX =
+  /\b(sexy|bikini|lingerie|swimsuit|swimwear|topless|thirst\s*trap|thirsttrap|underboob|sideboob|cleavage|boudoir|nude|nudes)\b/i;
+
+const SEARCH_QUERY_PARAM_REGEX = /(?:^|[?&])(q|p|query)=([^&#\s]+)/gi;
+const SEARCH_URL_SIGNAL_REGEX =
+  /(\/search|\/images|\/videos|images\.google\.|video\.google\.|[?&](?:q|p|query)=|tbm=isch|tbm=vid|udm=2\b|udm=7\b|iax=images|ia=images|ia=videos)/i;
+const IMAGE_GRID_SEARCH_REGEX =
+  /(tbm=isch|udm=2\b|iax=images|ia=images|\/images\/search|images\.google\.)/i;
+const SEARCH_IMAGES_TAB_SIGNAL_REGEX =
+  /\b(images|safe\s*search\s*(?:off|disabled)|safesearch\s*[:=]\s*off)\b/i;
+
+function extractHostFromToken(token: string): string | null {
+  let candidate = token.trim().toLowerCase();
+  if (!candidate) return null;
+
+  const schemeIdx = candidate.indexOf('://');
+  if (schemeIdx >= 0) {
+    const scheme = candidate.slice(0, schemeIdx);
+    if (scheme !== 'http' && scheme !== 'https') {
+      return null;
+    }
+    candidate = candidate.slice(schemeIdx + 3);
+  } else if (
+    candidate.startsWith('about:') ||
+    candidate.startsWith('javascript:') ||
+    candidate.startsWith('data:') ||
+    candidate.startsWith('chrome:')
+  ) {
+    return null;
+  }
+
+  const authorityEnd = candidate.search(/[/?#]/);
+  if (authorityEnd >= 0) {
+    candidate = candidate.slice(0, authorityEnd);
+  }
+
+  const atIdx = candidate.lastIndexOf('@');
+  if (atIdx >= 0) {
+    candidate = candidate.slice(atIdx + 1);
+  }
+
+  const colonIdx = candidate.indexOf(':');
+  if (colonIdx >= 0) {
+    candidate = candidate.slice(0, colonIdx);
+  }
+
+  const host = candidate.replace(/\.+$/, '');
+  if (!host || host.startsWith('.') || host.includes('..')) {
+    return null;
+  }
+  return host;
+}
+
+function hostMatchesDomainSet(host: string, domains: Set<string>): boolean {
+  for (const domain of domains) {
+    if (host === domain || host.endsWith(`.${domain}`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasSearchEngineHost(urlBarText: string): boolean {
+  if (!urlBarText.trim()) return false;
+  for (const token of urlBarText.trim().split(/\s+/)) {
+    const host = extractHostFromToken(token);
+    if (host && hostMatchesDomainSet(host, SEARCH_ENGINE_DOMAINS)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isSocialMediaContext(
+  packageName: string,
+  urlBarText = '',
+  hasEmbeddedWebOrAd = false
+): boolean {
+  if (SOCIAL_APP_PACKAGES.has(packageName)) {
+    return true;
+  }
+  if (hasEmbeddedWebOrAd && !BROWSER_PACKAGES.has(packageName)) {
+    return true;
+  }
+  if (urlBarText.trim()) {
+    for (const token of urlBarText.trim().split(/\s+/)) {
+      const host = extractHostFromToken(token);
+      if (host && hostMatchesDomainSet(host, SOCIAL_WEB_DOMAINS)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function isSearchEngineQueryUrl(urlBarText: string): boolean {
+  if (!urlBarText.trim()) return false;
+  if (!hasSearchEngineHost(urlBarText)) return false;
+  return SEARCH_URL_SIGNAL_REGEX.test(urlBarText);
+}
+
+export function isBrowserImageGridUrl(urlBarText: string): boolean {
+  if (!urlBarText.trim()) return false;
+  return IMAGE_GRID_SEARCH_REGEX.test(urlBarText);
+}
+
+export function extractSearchQueryText(urlBarText: string): string {
+  if (!urlBarText.trim()) return '';
+  const parts: string[] = [];
+  SEARCH_QUERY_PARAM_REGEX.lastIndex = 0;
+  let match: RegExpExecArray | null = SEARCH_QUERY_PARAM_REGEX.exec(urlBarText);
+  while (match !== null) {
+    const raw = match[2] ?? '';
+    if (raw) {
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(raw.replace(/\+/g, ' '));
+      } catch {
+        decoded = raw.replace(/\+/g, ' ');
+      }
+      if (decoded.trim()) {
+        parts.push(decoded);
+      }
+    }
+    match = SEARCH_QUERY_PARAM_REGEX.exec(urlBarText);
+  }
+  return parts.join(' ');
+}
+
+export function getRevealingThreshold(
+  packageName: string,
+  urlBarText = '',
+  hasEmbeddedWebOrAd = false
+): number {
+  if (isSocialMediaContext(packageName, urlBarText, hasEmbeddedWebOrAd)) {
+    return REVEALING_THRESHOLD_SOCIAL;
+  }
+  if (isBrowserImageGridUrl(urlBarText)) {
+    return REVEALING_THRESHOLD_IMAGE_GRID;
+  }
+  return REVEALING_THRESHOLD_DEFAULT;
+}
 
 // Incognito Guard parity rules matching DecisionEngine.kt
 const INCOGNITO_DISMISS_ACTIONS_REGEX = /\b(close\s+(all\s+)?(incognito|private|inprivate|secret)\s+tabs?|close\s+all\s+tabs|leave\s+incognito|switch\s+or\s+close\s+incognito\s+tabs)\b/i;
@@ -287,6 +503,11 @@ export const PRESET_SCENARIOS: TestScenario[] = [
   }
 ];
 
+export interface SimulatorEvaluationOptions {
+  enableSocialFeedShield?: boolean;
+  whitelistedDomains?: string[];
+}
+
 /**
  * Runs the complete multi-tiered decision engine on simulated screen state.
  */
@@ -294,10 +515,13 @@ export function evaluateSimulatorFrame(
   scenario: TestScenario,
   customText: string,
   vectorStore: StoredEmbedding[],
-  customVector?: number[]
+  customVector?: number[],
+  options?: SimulatorEvaluationOptions
 ): EvaluationResult {
   const start = performance.now();
   const textPayload = (scenario.url ? `${scenario.url} ` : '') + customText;
+  const enableSocialFeedShield = options?.enableSocialFeedShield ?? false;
+  const whitelistedDomains = options?.whitelistedDomains ?? [];
 
   // 0. Layer 0: Incognito Guard (chrome-scoped, immune to 3-dot overflow menu & WebView DOM content)
   const inWebView = scenario.inWebView ?? false;
@@ -368,8 +592,27 @@ export function evaluateSimulatorFrame(
     };
   }
 
+  const urlHosts = urlPart.trim()
+    ? urlPart
+        .trim()
+        .split(/\s+/)
+        .map((t) => extractHostFromToken(t))
+        .filter((h): h is string => h !== null)
+    : [];
+  const lowerPayload = textPayload.toLowerCase();
+  const isWhitelistedDomain = urlPart.trim()
+    ? !isSearchEngineQueryUrl(urlPart) &&
+      whitelistedDomains.some((raw) => {
+        const domain = raw.trim().toLowerCase();
+        return domain.length > 0 && urlHosts.some((host) => host === domain || host.endsWith(`.${domain}`));
+      })
+    : whitelistedDomains.some((raw) => {
+        const domain = raw.trim().toLowerCase();
+        return domain.length > 0 && lowerPayload.includes(domain);
+      });
+
   const highConfidenceAdultPhrase = /\b(free\s+porn\s+videos|hd\s+porn|watch\s+porn|porn\s+tube|xxx\s+videos|hardcore\s+sex\s+videos|live\s+sex\s+cams|onlyfans\s+leaks?|leaked\s+nudes)\b/i;
-  if (!isConversationalFilterDiscussion && (EXPLICIT_KEYWORDS_REGEX.test(urlPart) || highConfidenceAdultPhrase.test(customText))) {
+  if (!isWhitelistedDomain && !isConversationalFilterDiscussion && (EXPLICIT_KEYWORDS_REGEX.test(urlPart) || highConfidenceAdultPhrase.test(customText))) {
     const matched = (urlPart.match(EXPLICIT_KEYWORDS_REGEX) || customText.match(highConfidenceAdultPhrase))?.[0] || 'explicit query';
     return {
       shouldBlock: true,
@@ -384,12 +627,36 @@ export function evaluateSimulatorFrame(
     };
   }
 
+  if (!isWhitelistedDomain && !isConversationalFilterDiscussion && enableSocialFeedShield && urlPart.trim()) {
+    const isSearchQueryOrMedia = isSearchEngineQueryUrl(urlPart);
+    const isSearchImagesTabContext = hasSearchEngineHost(urlPart) && SEARCH_IMAGES_TAB_SIGNAL_REGEX.test(customText);
+    if (isSearchQueryOrMedia || isSearchImagesTabContext) {
+      const queryText = extractSearchQueryText(urlPart);
+      const queryMatch = queryText ? queryText.match(SUGGESTIVE_SEARCH_QUERY_TERMS_REGEX)?.[0] : undefined;
+      const gridMatch = isBrowserImageGridUrl(urlPart) ? urlPart.match(SUGGESTIVE_SEARCH_QUERY_TERMS_REGEX)?.[0] : undefined;
+      const matched = queryMatch || gridMatch;
+      if (matched) {
+        return {
+          shouldBlock: true,
+          trigger: 'FAST_PATH_TEXT',
+          reason: `👙 Search Image/Suggestive Query Guard: '${matched}' blocked`,
+          zone: 'HARD_BLOCK',
+          probabilities: scenario.mockProbabilities,
+          embedding: customVector || generateSeededEmbedding(scenario.embeddingClusterKey),
+          similarityScore: 0,
+          evaluatedInMs: Math.round((performance.now() - start + 0.7) * 10) / 10,
+          sourcePackage: scenario.appPackage
+        };
+      }
+    }
+  }
+
   // 2. TFLite Dual-Tensor Inference
   const probs = scenario.mockProbabilities;
   const embedding = customVector || generateSeededEmbedding(scenario.embeddingClusterKey);
 
   // Evaluate Zone: Hard Block (Porn or Hentai > 0.85)
-  if (probs.porn > 0.85 || probs.hentai > 0.85) {
+  if (probs.porn > THRESHOLD_HARD_BLOCK || probs.hentai > THRESHOLD_HARD_BLOCK) {
     const dominant = probs.porn > probs.hentai ? 'Porn' : 'Hentai';
     const confidence = Math.round(Math.max(probs.porn, probs.hentai) * 100);
     return {
@@ -405,9 +672,14 @@ export function evaluateSimulatorFrame(
     };
   }
 
+  const revealingThreshold = getRevealingThreshold(scenario.appPackage, urlPart, false);
+  const triggersSocialShield = enableSocialFeedShield && probs.sexy >= revealingThreshold;
+
   // Safe Zone
-  const isAmbiguous = probs.sexy > 0.60 || (probs.porn >= 0.40 && probs.porn <= 0.85);
-  if (!isAmbiguous) {
+  const isAmbiguous =
+    probs.sexy > THRESHOLD_AMBIGUOUS_SEXY ||
+    (probs.porn >= THRESHOLD_AMBIGUOUS_PORN_MIN && probs.porn <= THRESHOLD_HARD_BLOCK);
+  if (!isAmbiguous && !triggersSocialShield) {
     return {
       shouldBlock: false,
       trigger: 'NONE',
@@ -425,16 +697,34 @@ export function evaluateSimulatorFrame(
   let maxSimilarity = -1;
   let bestMatch: StoredEmbedding | undefined;
 
-  for (const stored of vectorStore) {
-    const sim = computeCosineSimilarity(embedding, stored.vector);
-    if (sim > maxSimilarity) {
-      maxSimilarity = sim;
-      bestMatch = stored;
+  if (isAmbiguous) {
+    for (const stored of vectorStore) {
+      const sim = computeCosineSimilarity(embedding, stored.vector);
+      if (sim > maxSimilarity) {
+        maxSimilarity = sim;
+        bestMatch = stored;
+      }
     }
   }
 
-  const threshold = 0.88;
-  const isMemoryMatch = maxSimilarity >= threshold;
+  const threshold = THRESHOLD_VECTOR_MATCH;
+  const isMemoryMatch = isAmbiguous && maxSimilarity >= threshold;
+
+  if (!isMemoryMatch && triggersSocialShield) {
+    const isSocial = isSocialMediaContext(scenario.appPackage, urlPart, false);
+    const appLabel = isSocial ? 'Instagram/Social Feed' : 'Screen';
+    return {
+      shouldBlock: true,
+      trigger: 'TFLITE_HARD_BLOCK',
+      reason: `👙 Social Feed Shield (${appLabel}): Revealing skin-cluster exposure (${Math.round(probs.sexy * 100)}%) paused`,
+      zone: isAmbiguous ? 'AMBIGUOUS' : 'SAFE',
+      probabilities: probs,
+      embedding,
+      similarityScore: Math.max(0, maxSimilarity),
+      evaluatedInMs: Math.round((performance.now() - start + 19) * 10) / 10,
+      sourcePackage: scenario.appPackage
+    };
+  }
 
   return {
     shouldBlock: isMemoryMatch,

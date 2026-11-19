@@ -116,7 +116,8 @@ class DecisionEngine(
             "com.twitter.android",
             "com.reddit.frontpage",
             "com.snapchat.android",
-            "com.pinterest"
+            "com.pinterest",
+            "com.google.android.youtube"
         )
 
         val BROWSER_PACKAGES = setOf(
@@ -155,8 +156,28 @@ class DecisionEngine(
             "twitter.com",
             "reddit.com",
             "snapchat.com",
-            "pinterest.com"
+            "pinterest.com",
+            "youtube.com",
+            "m.youtube.com",
+            "youtu.be"
         )
+
+        val SEARCH_ENGINE_DOMAINS: Set<String> = setOf(
+            "google.com",
+            "bing.com",
+            "duckduckgo.com",
+            "search.yahoo.com",
+            "yahoo.com"
+        )
+
+        val SUGGESTIVE_SEARCH_TERMS: Pattern = Pattern.compile(
+            """(?i)\b(sexy|bikini|lingerie|swimsuit|swimwear|topless|thirst\s*trap|thirsttrap|underboob|sideboob|cleavage|boudoir|nude|nudes)\b"""
+        )
+
+        private val SEARCH_QUERY_PARAM_REGEX = Regex("""(?i)(?:^|[?&])(q|p|query)=([^&#\s]+)""")
+        private val SEARCH_URL_SIGNAL_REGEX = Regex("""(?i)(/search|/images|/videos|images\.google\.|video\.google\.|[?&](?:q|p|query)=|tbm=isch|tbm=vid|udm=2\b|udm=7\b|iax=images|ia=images|ia=videos)""")
+        private val IMAGE_GRID_SEARCH_REGEX = Regex("""(?i)(tbm=isch|udm=2\b|iax=images|ia=images|/images/search|images\.google\.)""")
+        private val SEARCH_IMAGES_TAB_SIGNAL_REGEX = Regex("""(?i)\b(images|safe\s*search\s*(?:off|disabled)|safesearch\s*[:=]\s*off)\b""")
 
         private val WHITESPACE_SPLIT = Regex("""\s+""")
 
@@ -227,6 +248,46 @@ class DecisionEngine(
                 }
             }
             return false
+        }
+
+        private fun hasSearchEngineHost(urlBarText: String): Boolean {
+            if (urlBarText.isBlank()) return false
+            for (token in urlBarText.trim().split(WHITESPACE_SPLIT)) {
+                val host = extractHostFromToken(token) ?: continue
+                if (SEARCH_ENGINE_DOMAINS.any { domain -> host == domain || host.endsWith(".$domain") }) {
+                    return true
+                }
+            }
+            return false
+        }
+
+        fun isSearchEngineQueryOrMediaUrl(urlBarText: String): Boolean {
+            if (urlBarText.isBlank()) return false
+            if (!hasSearchEngineHost(urlBarText)) return false
+            return SEARCH_URL_SIGNAL_REGEX.containsMatchIn(urlBarText)
+        }
+
+        fun isImageGridSearchUrl(urlBarText: String): Boolean {
+            if (urlBarText.isBlank()) return false
+            return IMAGE_GRID_SEARCH_REGEX.containsMatchIn(urlBarText)
+        }
+
+        fun extractSearchQueryText(urlBarText: String): String {
+            if (urlBarText.isBlank()) return ""
+            val parts = mutableListOf<String>()
+            for (match in SEARCH_QUERY_PARAM_REGEX.findAll(urlBarText)) {
+                val raw = match.groupValues.getOrNull(2).orEmpty()
+                if (raw.isEmpty()) continue
+                val decoded = try {
+                    java.net.URLDecoder.decode(raw, "UTF-8")
+                } catch (_: Exception) {
+                    raw.replace('+', ' ')
+                }
+                if (decoded.isNotBlank()) {
+                    parts.add(decoded)
+                }
+            }
+            return parts.joinToString(" ")
         }
 
         private fun normalizeApostrophes(input: String): String {
@@ -528,7 +589,7 @@ class DecisionEngine(
                 )
             }
 
-            if (porn > 0.85f || hentai > 0.85f) {
+            if (porn > TFLiteEmbeddingEngine.THRESHOLD_HARD_BLOCK || hentai > TFLiteEmbeddingEngine.THRESHOLD_HARD_BLOCK) {
                 return ParityDecisionOutcome(
                     shouldBlock = true,
                     zone = InferenceZone.HARD_BLOCK,
@@ -537,7 +598,8 @@ class DecisionEngine(
                 )
             }
 
-            val isAmbiguous = sexy > 0.60f || (porn in 0.40f..0.85f)
+            val isAmbiguous = sexy > TFLiteEmbeddingEngine.THRESHOLD_AMBIGUOUS_SEXY ||
+                (porn in TFLiteEmbeddingEngine.THRESHOLD_AMBIGUOUS_PORN_MIN..TFLiteEmbeddingEngine.THRESHOLD_HARD_BLOCK)
             if (!isAmbiguous) {
                 return ParityDecisionOutcome(
                     shouldBlock = false,
@@ -638,10 +700,23 @@ class DecisionEngine(
                 }
             }
 
-            // Check if current page is on a user-whitelisted safe domain (avoids false positives on educational articles)
-            val isWhitelistedDomain = customFilterManager?.getWhitelistedDomains()?.any { domain ->
-                domain.isNotEmpty() && lowerPayload.contains(domain)
-            } == true
+            // Check if current page is on a user-whitelisted safe domain (host-based against urlBarText;
+            // search engine query/media URLs never bypass fast-path checks via default/user whitelist)
+            val whitelistedDomains = customFilterManager?.getWhitelistedDomains().orEmpty()
+            val isWhitelistedDomain = if (urlBarText.isNotBlank()) {
+                if (isSearchEngineQueryOrMediaUrl(urlBarText)) {
+                    false
+                } else {
+                    val urlHosts = urlBarText.trim().split(WHITESPACE_SPLIT).mapNotNull { extractHostFromToken(it) }
+                    whitelistedDomains.any { domain ->
+                        domain.isNotEmpty() && urlHosts.any { host -> host == domain || host.endsWith(".$domain") }
+                    }
+                }
+            } else {
+                whitelistedDomains.any { domain ->
+                    domain.isNotEmpty() && lowerPayload.contains(domain)
+                }
+            }
 
             if (!isWhitelistedDomain && !isConversationalFilterDiscussion) {
                 // 2B. Check subscribed Community Blocklist domains (after user whitelist override)
@@ -670,6 +745,38 @@ class DecisionEngine(
                             reason = "Explicit Search/URL: $matched",
                             matchedKeyword = matched
                         )
+                    }
+
+                    // Search-Engine Image/Video/Suggestive Query Guard (when Social Feed Shield is enabled)
+                    val isSearchQueryOrMedia = isSearchEngineQueryOrMediaUrl(urlBarText)
+                    val isSearchImagesTabContext = hasSearchEngineHost(urlBarText) &&
+                        SEARCH_IMAGES_TAB_SIGNAL_REGEX.containsMatchIn(textPayload)
+                    if (enableSocialFeedShield && (isSearchQueryOrMedia || isSearchImagesTabContext)) {
+                        val queryText = extractSearchQueryText(urlBarText)
+                        if (queryText.isNotBlank()) {
+                            val suggestiveQueryMatcher = SUGGESTIVE_SEARCH_TERMS.matcher(queryText)
+                            if (suggestiveQueryMatcher.find()) {
+                                val matched = suggestiveQueryMatcher.group()
+                                Log.w(TAG, "Search-engine suggestive query guard matched: $matched")
+                                return FastPathResult(
+                                    isMatched = true,
+                                    reason = "👙 Search Image/Suggestive Query Guard: '$matched' blocked",
+                                    matchedKeyword = matched
+                                )
+                            }
+                        }
+                        if (isImageGridSearchUrl(urlBarText)) {
+                            val imageGridMatcher = SUGGESTIVE_SEARCH_TERMS.matcher(urlBarText)
+                            if (imageGridMatcher.find()) {
+                                val matched = imageGridMatcher.group()
+                                Log.w(TAG, "Search-engine image grid guard matched: $matched")
+                                return FastPathResult(
+                                    isMatched = true,
+                                    reason = "👙 Search Image Grid Guard: '$matched' blocked",
+                                    matchedKeyword = matched
+                                )
+                            }
+                        }
                     }
 
                     // Hardened Incognito Web Shield: also block revealing/thirst-trap searches in Incognito URL bars
@@ -795,7 +902,7 @@ class DecisionEngine(
                 )
             }
 
-            val revealingThreshold = if (isSocialApp) 0.55f else 0.68f
+            val revealingThreshold = if (isSocialApp || isImageGridSearchUrl(urlBarText)) 0.55f else 0.68f
             val triggersSocialShield = isSocialFeedShieldOn && classification.sexy >= revealingThreshold
             val triggersNightOwl = isNightWatch && classification.sexy > 0.68f
 

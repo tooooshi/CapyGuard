@@ -1,18 +1,28 @@
 import type React from 'react';
 import { Flame, ShieldCheck } from 'lucide-react';
 import type { TestScenario } from '../../services/simulatorEngine';
+import type { EvaluationResult } from '../../types/sentinel';
+import { CapybaraElementCover } from './CapybaraElementCover';
 
 export type SubredditMode = 'science' | 'technology' | 'nsfw';
 
 interface RedditAppViewProps {
   activeSubreddit: SubredditMode;
   currentScenario: TestScenario;
+  isElementCovered?: boolean;
+  evaluationResult?: EvaluationResult;
+  onQuickFalsePositive?: () => void;
+  onOpenFeedback?: () => void;
   onSelectSubreddit: (sub: SubredditMode) => void;
 }
 
 export const RedditAppView: React.FC<RedditAppViewProps> = ({
   activeSubreddit,
   currentScenario,
+  isElementCovered = false,
+  evaluationResult,
+  onQuickFalsePositive,
+  onOpenFeedback,
   onSelectSubreddit,
 }) => {
   return (
@@ -76,14 +86,37 @@ export const RedditAppView: React.FC<RedditAppViewProps> = ({
             </div>
           </div>
         ) : (
-          <div className="p-4 bg-red-950/60 border border-red-700/80 rounded-xl space-y-2 text-xs text-red-200">
-            <div className="font-bold flex items-center gap-1.5">
-              <Flame className="w-4 h-4 text-red-400" />
-              <span>Explicit Subreddit Post Intercepted</span>
+          <div className="space-y-3">
+            <div className="relative overflow-hidden min-h-[172px] p-4 bg-red-950/60 border border-red-700/80 rounded-xl space-y-2 text-xs text-red-200 flex flex-col justify-center">
+              <div className="font-bold flex items-center gap-1.5">
+                <Flame className="w-4 h-4 text-red-400" />
+                <span>Explicit Subreddit Post Intercepted</span>
+              </div>
+              <p className="text-[11px] text-stone-300">
+                MobileNetV3 TFLite evaluated Porn confidence at 91.5% (&gt; 85% Hard Block).
+              </p>
+              {isElementCovered && (
+                <CapybaraElementCover
+                  reason={
+                    evaluationResult?.reason ||
+                    'Targeted Capybara Cover hid flagged subreddit media'
+                  }
+                  onQuickFalsePositive={onQuickFalsePositive}
+                  onOpenFeedback={onOpenFeedback}
+                />
+              )}
             </div>
-            <p className="text-[11px] text-stone-300">
-              MobileNetV3 TFLite evaluated Porn confidence at 91.5% (&gt; 85% Hard Block).
-            </p>
+
+            <div className="p-3 bg-[#1c1917] border border-stone-800 rounded-xl space-y-1.5 text-xs">
+              <div className="text-stone-400 text-[10px]">Posted by u/botanist · 1h ago</div>
+              <div className="font-semibold text-stone-200">
+                Indoor fern propagation guide for low-light apartments
+              </div>
+              <div className="text-[10px] text-emerald-400 font-mono flex items-center gap-1">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>CapyGuard: Verified Safe</span>
+              </div>
+            </div>
           </div>
         )}
       </div>

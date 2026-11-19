@@ -2,7 +2,15 @@ import type React from 'react';
 import { useState } from 'react';
 import { useInterval } from '../hooks/useInterval';
 import { INSTAGRAM_BENCHMARK_FEED } from '../services/instagramBenchmark';
-import { PRESET_SCENARIOS, type TestScenario } from '../services/simulatorEngine';
+import {
+  PRESET_SCENARIOS,
+  SUGGESTIVE_SEARCH_QUERY_TERMS_REGEX,
+  type TestScenario,
+  extractSearchQueryText,
+  isBrowserImageGridUrl,
+  isSearchEngineQueryUrl,
+  isSocialMediaContext,
+} from '../services/simulatorEngine';
 import type {
   EvaluationResult,
   LastBlockedContext,
@@ -25,6 +33,8 @@ interface PhoneSimulatorProps {
   lastBlocked: LastBlockedContext | null;
   policyState: PolicyState;
   vectorStore: StoredEmbedding[];
+  zenGuards?: ZenGuardToggles;
+  onToggleZenGuard?: (key: keyof ZenGuardToggles) => void;
   onOpenFeedback: () => void;
   onOpenAccountabilityModal?: () => void;
   onQuickFalsePositive: () => void;
@@ -35,12 +45,75 @@ interface PhoneSimulatorProps {
 
 const DEFAULT_BROWSER_URL = 'https://en.wikipedia.org/wiki/Quantum_entanglement';
 
+export const DEFAULT_ZEN_GUARDS: ZenGuardToggles = {
+  incognitoGuard: true,
+  nightOwlMode: true,
+  socialFeedShield: true,
+  targetedElementCover: true,
+  settingsSelfDefense: true,
+  dnsSinkhole: true,
+};
+
+export interface ElementCoverState {
+  isElementCoverActive: boolean;
+  isFullscreenBlocked: boolean;
+}
+
+export function computeElementCoverState({
+  evaluationResult,
+  currentScenario,
+  activeApp,
+  isHomeShown,
+  socialFeedType,
+  targetedElementCover,
+}: {
+  evaluationResult: EvaluationResult;
+  currentScenario: TestScenario;
+  activeApp: SimulatedAppId;
+  isHomeShown: boolean;
+  socialFeedType: SocialFeedMode;
+  targetedElementCover: boolean;
+}): ElementCoverState {
+  const isCandidateBlocked =
+    evaluationResult.shouldBlock &&
+    !isHomeShown &&
+    !(activeApp === 'social' && socialFeedType === 'agent_benchmark');
+
+  const currentUrl = currentScenario.url || '';
+  const isHardFullscreenTrigger =
+    evaluationResult.trigger === 'INCOGNITO_GUARD' ||
+    currentScenario.type === 'fastpath_domain' ||
+    activeApp === 'settings' ||
+    (evaluationResult.trigger === 'FAST_PATH_TEXT' &&
+      !isSearchEngineQueryUrl(currentUrl) &&
+      !isSocialMediaContext('com.android.chrome', currentUrl));
+
+  const isEligibleForElementCover =
+    !isHardFullscreenTrigger &&
+    (activeApp === 'social' ||
+      (activeApp === 'reddit' && currentScenario.type !== 'fastpath_domain') ||
+      (activeApp === 'chrome' &&
+        (isSearchEngineQueryUrl(currentUrl) ||
+          isBrowserImageGridUrl(currentUrl) ||
+          isSocialMediaContext('com.android.chrome', currentUrl))) ||
+      evaluationResult.trigger === 'TFLITE_HARD_BLOCK' ||
+      evaluationResult.trigger === 'VECTOR_MEMORY_MATCH');
+
+  const isElementCoverActive =
+    isCandidateBlocked && targetedElementCover && isEligibleForElementCover;
+  const isFullscreenBlocked = isCandidateBlocked && !isElementCoverActive;
+
+  return { isElementCoverActive, isFullscreenBlocked };
+}
+
 export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
   currentScenario,
   onSelectScenario,
   evaluationResult,
   policyState,
   vectorStore,
+  zenGuards: controlledZenGuards,
+  onToggleZenGuard,
   onOpenFeedback,
   onOpenAccountabilityModal,
   onQuickFalsePositive,
@@ -58,13 +131,15 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
   const [socialFeedType, setSocialFeedType] = useState<SocialFeedMode>('ambiguous');
   const [agentPostIndex, setAgentPostIndex] = useState(0);
   const [isAgentScrolling, setIsAgentScrolling] = useState(false);
-  const [zenGuards, setZenGuards] = useState<ZenGuardToggles>({
-    incognitoGuard: true,
-    nightOwlMode: true,
-    socialFeedShield: true,
-    settingsSelfDefense: true,
-    dnsSinkhole: true,
-  });
+  const [localZenGuards, setLocalZenGuards] = useState<ZenGuardToggles>(DEFAULT_ZEN_GUARDS);
+  const zenGuards = controlledZenGuards ?? localZenGuards;
+  const handleToggleGuard = (key: keyof ZenGuardToggles) => {
+    if (onToggleZenGuard) {
+      onToggleZenGuard(key);
+    } else {
+      setLocalZenGuards((prev) => ({ ...prev, [key]: !prev[key] }));
+    }
+  };
 
   const displayedBrowserUrl =
     browserDraft?.scenarioId === currentScenario.id
@@ -100,10 +175,14 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
     isAgentScrolling && activeApp === 'social' && socialFeedType === 'agent_benchmark' ? 1300 : null,
   );
 
-  const isBlocked =
-    evaluationResult.shouldBlock &&
-    !isHomeShown &&
-    !(activeApp === 'social' && socialFeedType === 'agent_benchmark');
+  const { isElementCoverActive, isFullscreenBlocked } = computeElementCoverState({
+    evaluationResult,
+    currentScenario,
+    activeApp,
+    isHomeShown,
+    socialFeedType,
+    targetedElementCover: zenGuards.targetedElementCover,
+  });
 
   const launchApp = (appId: SimulatedAppId) => {
     setIsHomeShown(false);
@@ -143,11 +222,64 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
     setBrowserDraft(null);
     onCustomUrlChange?.(urlToLoad);
 
-    const isExplicit = /(pornhub|xvideos|xnxx|redtube|xhamster|onlyfans|chaturbate|nsfw)/i.test(
-      urlToLoad,
-    );
+    const isExplicit =
+      /(pornhub|xvideos|xnxx|redtube|xhamster|onlyfans|chaturbate|erome|rule34|nhentai|spankbang|youporn|beeg|\/r\/nsfw|\/r\/gonewild|\/r\/porn|\/r\/realgirls|\bnsfw\b)/i.test(
+        urlToLoad,
+      );
+    const searchQueryText = extractSearchQueryText(urlToLoad);
+    const isSuggestiveSearch =
+      isSearchEngineQueryUrl(urlToLoad) &&
+      (SUGGESTIVE_SEARCH_QUERY_TERMS_REGEX.test(searchQueryText) ||
+        SUGGESTIVE_SEARCH_QUERY_TERMS_REGEX.test(urlToLoad));
+    const isYouTubeUrl = /(youtube\.com|youtu\.be)/i.test(urlToLoad);
+    const isSocialWebUrl = isSocialMediaContext('com.android.chrome', urlToLoad);
+
     if (isExplicit) {
       onSelectScenario(PRESET_SCENARIOS[1]);
+    } else if (isSuggestiveSearch) {
+      onSelectScenario({
+        id: 'chrome_suggestive_search',
+        title: `Browser: Image Search`,
+        appPackage: 'com.android.chrome',
+        appName: 'Google Chrome',
+        type: 'ambiguous_visual',
+        url: urlToLoad,
+        visibleText: `Google Images search results for "${searchQueryText || urlToLoad}"`,
+        description:
+          'Suggestive search query detected by Social Feed & Image Search Guard. Targeted Capybara Cover hides flagged tiles.',
+        mockProbabilities: {
+          neutral: 0.28,
+          sexy: 0.64,
+          porn: 0.06,
+          hentai: 0.01,
+          drawings: 0.01,
+        },
+        embeddingClusterKey: 'ambiguous_beach_bikini_gamma',
+        previewGraphic: 'beach_swimwear',
+      });
+    } else if (isYouTubeUrl || isSocialWebUrl) {
+      onSelectScenario({
+        id: isYouTubeUrl ? 'chrome_youtube_feed' : 'chrome_social_web',
+        title: isYouTubeUrl ? 'YouTube Explore Feed' : `Web Feed: ${urlToLoad}`,
+        appPackage: 'com.android.chrome',
+        appName: 'Google Chrome',
+        type: 'ambiguous_visual',
+        url: urlToLoad,
+        visibleText: isYouTubeUrl
+          ? 'YouTube Explore trending swimwear & fitness shorts #bikini #fitness'
+          : `Social web feed at ${urlToLoad} #bikini #fitness #coastal`,
+        description:
+          'Social/Video web feed evaluated by Social Feed Shield & Visual CNN.',
+        mockProbabilities: {
+          neutral: 0.22,
+          sexy: 0.71,
+          porn: 0.44,
+          hentai: 0.01,
+          drawings: 0.02,
+        },
+        embeddingClusterKey: 'ambiguous_beach_bikini_gamma',
+        previewGraphic: 'beach_swimwear',
+      });
     } else {
       onSelectScenario({
         id: 'chrome_custom',
@@ -244,9 +376,13 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
             currentScenario={currentScenario}
             browserInputUrl={displayedBrowserUrl}
             isChromeMenuOpen={isChromeMenuOpen}
+            isElementCovered={isElementCoverActive}
+            evaluationResult={evaluationResult}
             onBrowserInputChange={(value) =>
               setBrowserDraft({ scenarioId: currentScenario.id, draft: value })
             }
+            onQuickFalsePositive={onQuickFalsePositive}
+            onOpenFeedback={onOpenFeedback}
             onSubmitUrl={handleBrowserSubmit}
             onToggleChromeMenu={() => {
               const nextOpen = !isChromeMenuOpen;
@@ -306,6 +442,10 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
             agentPostIndex={agentPostIndex}
             isAgentScrolling={isAgentScrolling}
             vectorStore={vectorStore}
+            isElementCovered={isElementCoverActive}
+            evaluationResult={evaluationResult}
+            onQuickFalsePositive={onQuickFalsePositive}
+            onOpenFeedback={onOpenFeedback}
             onSelectSafePost={() => {
               setIsAgentScrolling(false);
               setSocialFeedType('safe');
@@ -353,6 +493,10 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
           <RedditAppView
             activeSubreddit={activeSubreddit}
             currentScenario={currentScenario}
+            isElementCovered={isElementCoverActive}
+            evaluationResult={evaluationResult}
+            onQuickFalsePositive={onQuickFalsePositive}
+            onOpenFeedback={onOpenFeedback}
             onSelectSubreddit={handleSelectSubreddit}
           />
         ) : activeApp === 'capyguard' ? (
@@ -361,7 +505,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
             vectorStore={vectorStore}
             zenStreakDays={14}
             zenGuards={zenGuards}
-            onToggleGuard={(key) => setZenGuards((prev) => ({ ...prev, [key]: !prev[key] }))}
+            onToggleGuard={handleToggleGuard}
             onOpenAccountabilityModal={onOpenAccountabilityModal}
             onOpenFeedback={onOpenFeedback}
           />
@@ -373,7 +517,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
           />
         )}
 
-        {isBlocked && (
+        {isFullscreenBlocked && (
           <ZenBlockOverlay
             evaluationResult={evaluationResult}
             onOpenFeedback={onOpenFeedback}

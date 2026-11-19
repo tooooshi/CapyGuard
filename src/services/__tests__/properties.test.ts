@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { StoredEmbedding } from '../../types/sentinel';
-import { evaluateSimulatorFrame, type TestScenario } from '../simulatorEngine';
+import { evaluateSimulatorFrame, THRESHOLD_AMBIGUOUS_SEXY, type TestScenario } from '../simulatorEngine';
 import { computeCosineSimilarity, normalizeVector } from '../vectorMath';
 
 const nonZeroVectorArb = (minLen = 1, maxLen = 32) =>
@@ -94,7 +94,7 @@ describe('Property-based invariants (fast-check)', () => {
     fc.assert(
       fc.property(
         fc.double({ min: 0, max: 0.39, noNaN: true }),
-        fc.double({ min: 0, max: 0.59, noNaN: true }),
+        fc.double({ min: 0, max: THRESHOLD_AMBIGUOUS_SEXY, noNaN: true }),
         fc.double({ min: 0, max: 0.84, noNaN: true }),
         nonZeroVectorArb(8, 8),
         (porn, sexy, hentai, vec) => {

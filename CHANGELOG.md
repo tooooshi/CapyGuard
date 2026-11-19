@@ -6,6 +6,19 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.15.0] - 2026-11-19 (`versionCode = 35`)
+### Added
+- **Targeted Per-Image/Element Capybara Overlay (`BlockOverlayManager.kt`, `SentinelAccessibilityService.kt`, `ElementCoverLayout.kt`)**:
+  - Added multi-region screenshot cropping + `AccessibilityNodeInfo.getBoundsInScreen` extraction (with 2×2 / 2×3 browser grid fallback) so offending thumbnails in social feeds and image searches are classified individually rather than diluted by whole-screen downscaling.
+  - Added non-touchable `TYPE_ACCESSIBILITY_OVERLAY` (`FLAG_NOT_TOUCHABLE | FLAG_NOT_FOCUSABLE`) Capybara guardian covers (`showElementCovers`, `syncElementCoversOnScroll`, `dismissAllElementCovers`) rendered directly over flagged `Rect`s so users can keep scrolling without leaving the feed, while preserving fullscreen blocks for explicit domains, Incognito Guard, and Settings Self-Defense.
+- **Multi-Region `dHash` Ring Buffer (`TFLiteEmbeddingEngine.kt`)**:
+  - Added a 32-entry `SafeDHashRingBuffer` for multi-region crop caching without thrashing a single-slot frame cache.
+- **YouTube & Search-Engine Scroll-Time Guard (`DecisionEngine.kt`, `simulatorEngine.ts`)**:
+  - Added YouTube (`com.google.android.youtube`, `youtube.com`, `m.youtube.com`, `youtu.be`) to social media scroll-time monitoring.
+  - Fixed the `/search` whitelist bypass on whitelisted search engines (`google.com`, `bing.com`, etc.) and added suggestive image-search query detection (`sexy`, `bikini`, etc. with Images/SafeSearch Off signals).
+- **Targeted Capybara Cover Toggle & Web Simulator Parity (`SentinelDashboardScreen.kt`, `ShieldTab.kt`, `CapybaraElementCover.tsx`)**:
+  - Added the Partner PIN-protected **Targeted Capybara Cover** toggle (default `true`) to the Android Shield tab and Web Simulator, plus `<CapybaraElementCover />` (`touch-pan-y`), Google Images, and YouTube Feed scenarios.
+
 ## [0.14.1] - 2026-11-18 (`versionCode = 34`)
 ### Fixed
 - **Android Compose Build Fix (`FiltersTab.kt`)**:
