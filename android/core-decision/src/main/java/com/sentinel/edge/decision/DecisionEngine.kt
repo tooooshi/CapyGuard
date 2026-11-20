@@ -45,9 +45,20 @@ class DecisionEngine(
         private val NIGHT_OWL_RISK_TERMS: Pattern get() = DecisionPatterns.NIGHT_OWL_RISK_TERMS
         private val CONVERSATIONAL_FILTER_CONTEXT: Pattern get() = DecisionPatterns.CONVERSATIONAL_FILTER_CONTEXT
         private val SEARCH_IMAGES_TAB_SIGNAL_REGEX: Regex get() = DecisionPatterns.SEARCH_IMAGES_TAB_SIGNAL_REGEX
+        private val WHITESPACE_SPLIT: Regex get() = DecisionPatterns.WHITESPACE_SPLIT
 
-        fun isSocialMediaContext(sourcePackage: String, urlBarText: String = ""): Boolean =
-            DecisionPatterns.isSocialMediaContext(sourcePackage, urlBarText)
+        private fun extractHostFromToken(token: String): String? =
+            DecisionPatterns.extractHostFromToken(token)
+
+        private fun hasSearchEngineHost(urlBarText: String): Boolean =
+            DecisionPatterns.hasSearchEngineHost(urlBarText)
+
+        fun isSocialMediaContext(
+            sourcePackage: String,
+            urlBarText: String = "",
+            hasEmbeddedWebOrAd: Boolean = false
+        ): Boolean =
+            DecisionPatterns.isSocialMediaContext(sourcePackage, urlBarText, hasEmbeddedWebOrAd)
 
         fun isSearchEngineQueryOrMediaUrl(urlBarText: String): Boolean =
             DecisionPatterns.isSearchEngineQueryOrMediaUrl(urlBarText)

@@ -153,9 +153,9 @@ internal object DecisionPatterns {
     private val IMAGE_GRID_SEARCH_REGEX = Regex("""(?i)(tbm=isch|udm=2\b|iax=images|ia=images|/images/search|images\.google\.)""")
     val SEARCH_IMAGES_TAB_SIGNAL_REGEX = Regex("""(?i)\b(images|safe\s*search\s*(?:off|disabled)|safesearch\s*[:=]\s*off)\b""")
 
-    private val WHITESPACE_SPLIT = Regex("""\s+""")
+    val WHITESPACE_SPLIT = Regex("""\s+""")
 
-    private fun extractHostFromToken(token: String): String? {
+    fun extractHostFromToken(token: String): String? {
         var candidate = token.trim().lowercase()
         if (candidate.isEmpty()) return null
 
@@ -224,7 +224,7 @@ internal object DecisionPatterns {
         return false
     }
 
-    private fun hasSearchEngineHost(urlBarText: String): Boolean {
+    fun hasSearchEngineHost(urlBarText: String): Boolean {
         if (urlBarText.isBlank()) return false
         for (token in urlBarText.trim().split(WHITESPACE_SPLIT)) {
             val host = extractHostFromToken(token) ?: continue
@@ -527,8 +527,4 @@ internal object DecisionPatterns {
         if (denom <= 1e-6) return 0f
         return (dot / denom).toFloat().coerceIn(-1f, 1f)
     }
-
-    /**
-     * Canonical 3-stage decision pipeline evaluation shared between Android core-decision
-     * and the Web Simulator cross-surface parity fixture (`fixtures/decision-parity.json`).
 }
