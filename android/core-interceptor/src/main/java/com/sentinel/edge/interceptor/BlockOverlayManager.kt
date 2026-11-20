@@ -510,7 +510,7 @@ class BlockOverlayManager(
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             background = roundedBg(
-                fillColor = Color.parseColor("#F51C1917"),
+                fillColor = Color.parseColor("#FF1C1917"),
                 strokeColor = Color.parseColor("#D97706"),
                 strokeWidthDp = 2,
                 radiusDp = 16
@@ -610,7 +610,7 @@ class BlockOverlayManager(
     ): View {
         val partnerName = accountabilityManager.getPartnerName()
         val scrollRoot = ScrollView(service).apply {
-            setBackgroundColor(Color.parseColor("#FA12100E"))
+            setBackgroundColor(Color.parseColor("#FF12100E"))
             isFillViewport = true
         }
 
@@ -792,7 +792,7 @@ class BlockOverlayManager(
         onAllowTemporarily: (() -> Unit)?
     ): View {
         val scrollRoot = ScrollView(service).apply {
-            setBackgroundColor(Color.parseColor("#FA12100E")) // Warm Capybara Zen Stone Dark
+            setBackgroundColor(Color.parseColor("#FF12100E")) // Warm Capybara Zen Stone Dark
             isFillViewport = true
         }
 

@@ -267,10 +267,7 @@ class SentinelAccessibilityService : AccessibilityService() {
                 return
             }
 
-            if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-                sourcePackage != lastMonitoredPackage &&
-                lastMonitoredPackage.isNotEmpty()
-            ) {
+            if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 overlayManager.dismissAllElementCovers()
             }
 
