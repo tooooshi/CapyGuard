@@ -21,6 +21,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "SentinelEdge"
 include(":app")
+include(":core-common")
 include(":core-policy")
 include(":core-interceptor")
 include(":core-ml")

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { generateUnlockToken } from '../../../src/services/partnerToken.ts';
+import { generateUnlockToken } from '../core/partnerToken.ts';
 import { handleMessage, isValidDnrDomain, syncDeclarativeNetRequestRules } from '../background.ts';
 import { DEFAULT_POLICY } from '../engine.ts';
 

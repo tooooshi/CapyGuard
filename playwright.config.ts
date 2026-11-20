@@ -13,15 +13,8 @@ export default defineConfig({
   reporter: [['list'], ['html', { outputFolder: 'playwright-report', open: 'never' }]],
   outputDir: 'playwright-artifacts',
   use: {
-    baseURL: 'http://127.0.0.1:3000',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     launchOptions: systemChromium ? { executablePath: systemChromium } : undefined,
-  },
-  webServer: {
-    command: 'npm run dev -- --port 3000 --host 127.0.0.1',
-    url: 'http://127.0.0.1:3000',
-    reuseExistingServer: !process.env.CI,
-    timeout: 30_000,
   },
 });

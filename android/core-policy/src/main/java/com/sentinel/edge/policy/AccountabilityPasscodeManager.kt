@@ -3,6 +3,7 @@ package com.sentinel.edge.policy
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import com.sentinel.edge.common.EncryptedPrefsStore
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.Mac

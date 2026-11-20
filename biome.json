@@ -1,12 +1,7 @@
 {
 	"$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
 	"files": {
-		"includes": ["src/**", "extension/src/**", "scripts/*.mjs", "e2e/**", "playwright.config.ts"]
-	},
-	"css": {
-		"parser": {
-			"tailwindDirectives": true
-		}
+		"includes": ["extension/src/**", "scripts/*.mjs", "e2e/**", "playwright.config.ts"]
 	},
 	"linter": {
 		"enabled": true,
@@ -33,53 +28,5 @@
 				"useImportType": "error"
 			}
 		}
-	},
-	"overrides": [
-		{
-			"includes": ["src/types/**"],
-			"linter": {
-				"rules": {
-					"style": {
-						"noRestrictedImports": {
-							"level": "error",
-							"options": {
-								"patterns": [
-									{
-										"group": [
-											"../services/*",
-											"../data/*",
-											"../components/*",
-											"../hooks/*",
-											"../App*"
-										],
-										"message": "src/types/ must remain pure domain types with zero upward dependencies."
-									}
-								]
-							}
-						}
-					}
-				}
-			}
-		},
-		{
-			"includes": ["src/services/**", "src/data/**"],
-			"linter": {
-				"rules": {
-					"style": {
-						"noRestrictedImports": {
-							"level": "error",
-							"options": {
-								"patterns": [
-									{
-										"group": ["../components/*", "../hooks/*", "../App*"],
-										"message": "Core logic and data modules must not depend on React components or App.tsx."
-									}
-								]
-							}
-						}
-					}
-				}
-			}
-		}
-	]
+	}
 }

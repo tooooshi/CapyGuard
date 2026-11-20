@@ -1,4 +1,4 @@
-import type { ClassificationProbabilities } from '../../src/types/sentinel.ts';
+import type { ClassificationProbabilities } from './core/sentinel.ts';
 import { DEFAULT_PROBABILITIES, generateSeededEmbedding } from './engine.ts';
 import type { EvaluatePageResponse, PageEvaluationPayload } from './types.ts';
 
