@@ -194,17 +194,16 @@ internal object AccessibilityTreeInspector {
             if (nodeDesc.isNotBlank()) bodyBuilder.append(nodeDesc).append(" ")
 
             // Detect Active Incognito / Private Browsing ONLY in native browser chrome (never inside WebView DOM)
-            if (isBrowser && !isIncognitoNodeFound) {
-                if (DecisionEngine.isActiveIncognitoNode(
-                        nodeText = nodeText,
-                        nodeDesc = nodeDesc,
-                        viewId = viewId,
-                        isSelected = isNodeSelected,
-                        inWebView = nodeInWebView
-                    )
-                ) {
-                    isIncognitoNodeFound = true
-                }
+            if (isBrowser && !isIncognitoNodeFound &&
+                DecisionEngine.isActiveIncognitoNode(
+                    nodeText = nodeText,
+                    nodeDesc = nodeDesc,
+                    viewId = viewId,
+                    isSelected = isNodeSelected,
+                    inWebView = nodeInWebView
+                )
+            ) {
+                isIncognitoNodeFound = true
             }
 
             // Detect Tamper Attempts on CapyGuard inside Android Settings / Package Installer

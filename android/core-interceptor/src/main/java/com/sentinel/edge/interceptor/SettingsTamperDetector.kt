@@ -138,16 +138,16 @@ object SettingsTamperDetector {
 
         fun inspectNode(text: String, contentDesc: String, viewId: String) {
             val normalizedCombined = normalizeForMatching("$text $contentDesc")
-            if (!mentionsCapyGuard && normalizedCombined.isNotEmpty()) {
-                if (CAPYGUARD_ANCHORS.any { normalizedCombined.contains(it) }) {
-                    mentionsCapyGuard = true
-                }
+            if (!mentionsCapyGuard && normalizedCombined.isNotEmpty() &&
+                CAPYGUARD_ANCHORS.any { normalizedCombined.contains(it) }
+            ) {
+                mentionsCapyGuard = true
             }
 
-            if (isInstaller && normalizedCombined.isNotEmpty()) {
-                if (MULTI_LOCALE_UPDATE_VERBS.any { normalizedCombined.contains(it) }) {
-                    isUpdateDetected = true
-                }
+            if (isInstaller && normalizedCombined.isNotEmpty() &&
+                MULTI_LOCALE_UPDATE_VERBS.any { normalizedCombined.contains(it) }
+            ) {
+                isUpdateDetected = true
             }
 
             val entry = extractResourceEntry(viewId)
