@@ -2,6 +2,7 @@ package com.sentinel.edge.policy
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.sentinel.edge.common.EncryptedPrefsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 

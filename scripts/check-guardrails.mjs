@@ -18,25 +18,8 @@ function walk(dir, predicate) {
   return results;
 }
 
-// 1. Disallow raw useEffect in src/components/ (encapsulate external subscriptions in src/hooks/ or derive state during render).
-const componentFiles = walk(path.join(root, 'src/components'), (f) =>
-  /\.(ts|tsx)$/.test(f),
-);
-for (const file of componentFiles) {
-  const content = fs.readFileSync(file, 'utf8');
-  const lines = content.split('\n');
-  lines.forEach((line, idx) => {
-    if (/\buseEffect\b/.test(line) && !line.includes('guardrail-allow:useEffect')) {
-      const rel = path.relative(root, file);
-      errors.push(
-        `${rel}:${idx + 1}: Raw useEffect is banned in src/components/. Derive state during render, handle in event handlers, or extract an explicit hook in src/hooks/.`,
-      );
-    }
-  });
-}
-
-// 2. Flag workaround-justifying comments that teach future agents to copy bad patterns.
-const tsFiles = walk(path.join(root, 'src'), (f) => /\.(ts|tsx)$/.test(f));
+// 1. Flag workaround-justifying comments that teach future agents to copy bad patterns.
+const tsFiles = walk(path.join(root, 'extension/src'), (f) => /\.(ts|tsx)$/.test(f));
 for (const file of tsFiles) {
   const content = fs.readFileSync(file, 'utf8');
   const lines = content.split('\n');
@@ -50,7 +33,7 @@ for (const file of tsFiles) {
   });
 }
 
-// 3. Disallow TypeScript escape hatches (@ts-ignore, @ts-nocheck, as any) in src/.
+// 2. Disallow TypeScript escape hatches (@ts-ignore, @ts-nocheck, as any) in extension/src/.
 for (const file of tsFiles) {
   const content = fs.readFileSync(file, 'utf8');
   const lines = content.split('\n');
@@ -117,5 +100,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `Guardrails OK: checked ${componentFiles.length} components, ${tsFiles.length} TS/TSX files, ${coreModules.length} Android core modules, and ${allKtFiles.length} Kotlin files.`,
+  `Guardrails OK: checked ${tsFiles.length} TS/TSX files, ${coreModules.length} Android core modules, and ${allKtFiles.length} Kotlin files.`,
 );

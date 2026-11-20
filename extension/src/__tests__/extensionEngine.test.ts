@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import decisionParity from '../../../fixtures/decision-parity.json';
 import partnerTokenParity from '../../../fixtures/partner-token-parity.json';
-import type { CapyGuardPolicySnapshot } from '../../../src/services/partnerToken.ts';
-import { generateUnlockToken } from '../../../src/services/partnerToken.ts';
+import type { CapyGuardPolicySnapshot } from '../core/partnerToken.ts';
+import { generateUnlockToken } from '../core/partnerToken.ts';
 import {
   DEFAULT_POLICY,
   evaluateWithPolicy,

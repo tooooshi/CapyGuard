@@ -5,7 +5,7 @@ import {
   parsePolicyJson,
   verifyUnlockToken,
   type CapyGuardPolicySnapshot,
-} from '../../src/services/partnerToken.ts';
+} from './core/partnerToken.ts';
 import {
   evaluateSimulatorFrame,
   isActiveIncognitoNode,
@@ -14,17 +14,17 @@ import {
   isIncognitoLaunchClick,
   PRESET_SCENARIOS,
   type TestScenario,
-} from '../../src/services/simulatorEngine.ts';
+} from './core/simulatorEngine.ts';
 import {
   computeCosineSimilarity,
   generateSeededEmbedding,
   INITIAL_VECTOR_STORE,
-} from '../../src/services/vectorMath.ts';
+} from './core/vectorMath.ts';
 import type {
   ClassificationProbabilities,
   EvaluationResult,
   StoredEmbedding,
-} from '../../src/types/sentinel.ts';
+} from './core/sentinel.ts';
 
 export {
   computeCosineSimilarity,

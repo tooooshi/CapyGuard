@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { chromium, expect, test } from '@playwright/test';
-import { generateUnlockToken } from '../src/services/partnerToken.ts';
+import { generateUnlockToken } from '../extension/src/core/partnerToken.ts';
 
 const EXTENSION_DIST_DIR = path.resolve(process.cwd(), 'extension/dist');
 const SYSTEM_CHROMIUM = ['/usr/bin/chromium', '/usr/bin/google-chrome'].find((p) =>

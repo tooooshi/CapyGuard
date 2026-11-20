@@ -1,5 +1,5 @@
-import { computeCosineSimilarity, INITIAL_VECTOR_STORE } from '../../src/services/vectorMath.ts';
-import type { StoredEmbedding } from '../../src/types/sentinel.ts';
+import { computeCosineSimilarity, INITIAL_VECTOR_STORE } from './core/vectorMath.ts';
+import type { StoredEmbedding } from './core/sentinel.ts';
 
 const DB_NAME = 'capyguard_vector_db';
 const DB_VERSION = 1;

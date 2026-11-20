@@ -1,10 +1,10 @@
-import type { CapyGuardPolicySnapshot } from '../../src/services/partnerToken.ts';
+import type { CapyGuardPolicySnapshot } from './core/partnerToken.ts';
 import type {
   ClassificationProbabilities,
   DecisionTrigger,
   InferenceZone,
   StoredEmbedding,
-} from '../../src/types/sentinel.ts';
+} from './core/sentinel.ts';
 
 export interface PageEvaluationPayload {
   url: string;

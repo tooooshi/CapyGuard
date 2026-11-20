@@ -2,6 +2,7 @@ package com.sentinel.edge.decision
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.sentinel.edge.common.EncryptedPrefsStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar

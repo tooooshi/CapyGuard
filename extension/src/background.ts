@@ -1,4 +1,4 @@
-import type { CapyGuardPolicySnapshot } from '../../src/services/partnerToken.ts';
+import type { CapyGuardPolicySnapshot } from './core/partnerToken.ts';
 import {
   DEFAULT_POLICY,
   evaluateWithPolicy,

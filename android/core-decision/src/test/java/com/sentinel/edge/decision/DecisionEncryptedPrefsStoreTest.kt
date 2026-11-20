@@ -1,6 +1,9 @@
 package com.sentinel.edge.decision
 
 import android.content.SharedPreferences
+import com.sentinel.edge.common.AesGcmValueCipher
+import com.sentinel.edge.common.EncryptedPrefsStore
+import com.sentinel.edge.common.EncryptedSharedPreferencesWrapper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull

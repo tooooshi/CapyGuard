@@ -13,6 +13,7 @@ detekt {
     source.setFrom(
         files(
             "app/src/main/java",
+            "core-common/src/main/java",
             "core-policy/src/main/java",
             "core-interceptor/src/main/java",
             "core-ml/src/main/java",

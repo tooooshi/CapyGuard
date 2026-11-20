@@ -27,6 +27,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core-common"))
     implementation(project(":core-ml"))
     implementation(project(":core-learning"))
     implementation("androidx.core:core-ktx:1.12.0")

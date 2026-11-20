@@ -6,6 +6,15 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.15.2] - 2026-11-19 (`versionCode = 37`)
+### Changed
+- **Repository & Architecture Simplification**:
+  - Removed the React/Vite Web Simulator UI (`src/components/`, `src/data/sourceCodeFiles.ts`, `androidZipExport.ts`, `instagramBenchmark.ts`, `e2e/simulator.spec.ts`) and GitHub Pages deployment job from `.github/workflows/build-apk.yml`.
+  - Consolidated the shared TypeScript core modules (`simulatorEngine.ts`, `vectorMath.ts`, `partnerToken.ts`, `sentinel.ts`) and parity tests into `extension/src/core/` and removed the top-level `src/` directory.
+  - Pruned 17 unused React/Vite/Tailwind/JSZip/Motion/Testing-Library packages from `package.json` (81 packages removed from `node_modules`).
+  - Extracted `:core-common` (`android/core-common/`) to deduplicate `EncryptedPrefsStore.kt` across `:core-policy` and `:core-decision`.
+  - Split `DecisionEngine.kt` by extracting `DecisionPatterns.kt` and `DecisionModels.kt`, and extracted `AccessibilityTreeInspector.kt` from `SentinelAccessibilityService.kt`.
+
 ## [0.15.1] - 2026-11-19 (`versionCode = 36`)
 ### Fixed
 - **Android Unit Test Bounds (`ElementCoverLayoutTest.kt`)**:
