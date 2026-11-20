@@ -38,7 +38,7 @@ jobs:
         (
           github.event_name == 'issue_comment' &&
           !github.event.issue.pull_request &&
-          contains(tolower(github.event.comment.body), '@agent fix')
+          contains(github.event.comment.body, '@agent fix')
         )
       )
 
@@ -81,6 +81,7 @@ jobs:
         uses: google-github-actions/run-gemini-cli@v0
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GEMINI_CLI_TRUST_WORKSPACE: "true"
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           ISSUE_TITLE: ${{ github.event.issue.title }}
           ISSUE_BODY: ${{ github.event.issue.body }}
