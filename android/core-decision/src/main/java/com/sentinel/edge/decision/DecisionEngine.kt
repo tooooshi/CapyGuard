@@ -69,11 +69,22 @@ class DecisionEngine(
         fun extractSearchQueryText(urlBarText: String): String =
             DecisionPatterns.extractSearchQueryText(urlBarText)
 
-        fun isIncognitoLaunchClick(eventText: String, eventDesc: String, className: String = "", viewId: String = ""): Boolean =
-            DecisionPatterns.isIncognitoLaunchClick(eventText, eventDesc, className, viewId)
+        fun isIncognitoLaunchClick(
+            nodeText: String,
+            nodeDesc: String,
+            viewId: String,
+            inWebView: Boolean = false
+        ): Boolean =
+            DecisionPatterns.isIncognitoLaunchClick(nodeText, nodeDesc, viewId, inWebView)
 
-        fun isActiveIncognitoNode(nodeText: String, nodeDesc: String, viewId: String, className: String = "", isInWebView: Boolean = false): Boolean =
-            DecisionPatterns.isActiveIncognitoNode(nodeText, nodeDesc, viewId, className, isInWebView)
+        fun isActiveIncognitoNode(
+            nodeText: String,
+            nodeDesc: String,
+            viewId: String,
+            isSelected: Boolean = false,
+            inWebView: Boolean = false
+        ): Boolean =
+            DecisionPatterns.isActiveIncognitoNode(nodeText, nodeDesc, viewId, isSelected, inWebView)
 
         fun isBrowserOverflowMenu(windowText: String): Boolean =
             DecisionPatterns.isBrowserOverflowMenu(windowText)
