@@ -1,5 +1,6 @@
 package com.sentinel.edge.interceptor
 
+import android.graphics.Rect
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.sentinel.edge.decision.DecisionEngine
@@ -66,7 +67,8 @@ internal object AccessibilityTreeInspector {
         roots: List<AccessibilityNodeInfo>,
         pkg: String,
         isPrimaryVisualPkg: Boolean,
-        event: AccessibilityEvent? = null
+        event: AccessibilityEvent? = null,
+        density: Float = 1f
     ): WindowInspectionResult {
         val bodyBuilder = StringBuilder()
         val urlBarBuilder = StringBuilder()
@@ -92,7 +94,7 @@ internal object AccessibilityTreeInspector {
         var hasEmbeddedWebOrAd = false
         val settingsTracker = if (isSettings) SettingsTamperDetector.Tracker(pkg) else null
         val mediaCandidates = ArrayList<MediaNodeCandidate>(ElementCoverLayout.MAX_RAW_MEDIA_CANDIDATES)
-        val minMediaPx = (BlockOverlayManager.MIN_ELEMENT_COVER_DP * resources.displayMetrics.density)
+        val minMediaPx = (BlockOverlayManager.MIN_ELEMENT_COVER_DP * density)
             .toInt()
             .coerceAtLeast(BlockOverlayManager.MIN_ELEMENT_COVER_DP)
 

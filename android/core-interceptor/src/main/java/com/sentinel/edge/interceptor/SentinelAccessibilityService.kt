@@ -773,7 +773,13 @@ class SentinelAccessibilityService : AccessibilityService() {
         if (roots.isEmpty()) {
             return WindowInspectionResult("", "", "", false, false, null, emptyList())
         }
-        return AccessibilityTreeInspector.inspectWindowTree(roots, sourcePackage, isPrimaryVisualPkg, event)
+        return AccessibilityTreeInspector.inspectWindowTree(
+            roots,
+            sourcePackage,
+            isPrimaryVisualPkg,
+            event,
+            resources.displayMetrics.density
+        )
     }
 
 

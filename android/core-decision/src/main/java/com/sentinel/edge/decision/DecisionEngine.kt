@@ -54,11 +54,11 @@ class DecisionEngine(
             DecisionPatterns.hasSearchEngineHost(urlBarText)
 
         fun isSocialMediaContext(
-            sourcePackage: String,
+            packageName: String,
             urlBarText: String = "",
             hasEmbeddedWebOrAd: Boolean = false
         ): Boolean =
-            DecisionPatterns.isSocialMediaContext(sourcePackage, urlBarText, hasEmbeddedWebOrAd)
+            DecisionPatterns.isSocialMediaContext(packageName, urlBarText, hasEmbeddedWebOrAd)
 
         fun isSearchEngineQueryOrMediaUrl(urlBarText: String): Boolean =
             DecisionPatterns.isSearchEngineQueryOrMediaUrl(urlBarText)
