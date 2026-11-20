@@ -139,4 +139,87 @@ class SettingsTamperDetectorTest {
         )
         assertNull(chromePage)
     }
+
+    @Test
+    fun packageInstaller_allowsLegitimateAppUpdates() {
+        // Standard Obtainium / AOSP update dialog for CapyGuard
+        val aospUpdatePrompt = SettingsTamperDetector.evaluateSettingsTamper(
+            pkg = "com.google.android.packageinstaller",
+            nodes = listOf(
+                SettingsTamperDetector.NodeSnapshot("CapyGuard", "", "android:id/alertTitle"),
+                SettingsTamperDetector.NodeSnapshot("Do you want to install an update to this existing application? Your existing data will not be lost.", "", "android:id/message"),
+                SettingsTamperDetector.NodeSnapshot("Update", "", "android:id/button1"),
+                SettingsTamperDetector.NodeSnapshot("Cancel", "", "android:id/button2")
+            )
+        )
+        assertNull("PackageInstaller update prompt must never trigger Settings Self-Defense", aospUpdatePrompt)
+
+        // Simple Pixel / One UI update prompt
+        val simpleUpdatePrompt = SettingsTamperDetector.evaluateSettingsTamper(
+            pkg = "com.android.packageinstaller",
+            nodes = listOf(
+                SettingsTamperDetector.NodeSnapshot("CapyGuard", "", "android:id/alertTitle"),
+                SettingsTamperDetector.NodeSnapshot("Do you want to update this app?", "", "android:id/message"),
+                SettingsTamperDetector.NodeSnapshot("Update", "", "android:id/button1")
+            )
+        )
+        assertNull("Update prompt with standard button1 must be permitted", simpleUpdatePrompt)
+
+        // Localized German update prompt
+        val germanUpdatePrompt = SettingsTamperDetector.evaluateSettingsTamper(
+            pkg = "com.google.android.packageinstaller",
+            nodes = listOf(
+                SettingsTamperDetector.NodeSnapshot("CapyGuard", "", "android:id/alertTitle"),
+                SettingsTamperDetector.NodeSnapshot("Möchten Sie diese App aktualisieren?", "", "android:id/message"),
+                SettingsTamperDetector.NodeSnapshot("Aktualisieren", "", "android:id/button1")
+            )
+        )
+        assertNull("German localized update prompt must be permitted", germanUpdatePrompt)
+
+        // Localized Japanese update prompt
+        val japaneseUpdatePrompt = SettingsTamperDetector.evaluateSettingsTamper(
+            pkg = "com.google.android.packageinstaller",
+            nodes = listOf(
+                SettingsTamperDetector.NodeSnapshot("CapyGuard", "", "android:id/alertTitle"),
+                SettingsTamperDetector.NodeSnapshot("このアプリを更新しますか？", "", "android:id/message"),
+                SettingsTamperDetector.NodeSnapshot("更新", "", "android:id/button1")
+            )
+        )
+        assertNull("Japanese localized update prompt must be permitted", japaneseUpdatePrompt)
+    }
+
+    @Test
+    fun packageInstaller_blocksUninstallationAttempts() {
+        // English PackageInstaller uninstall dialog
+        val englishUninstallReason = SettingsTamperDetector.evaluateSettingsTamper(
+            pkg = "com.google.android.packageinstaller",
+            nodes = listOf(
+                SettingsTamperDetector.NodeSnapshot("CapyGuard", "", "android:id/alertTitle"),
+                SettingsTamperDetector.NodeSnapshot("Do you want to uninstall this app?", "", "android:id/message"),
+                SettingsTamperDetector.NodeSnapshot("OK", "", "android:id/button1")
+            )
+        )
+        assertNotNull("PackageInstaller uninstall dialog must be blocked", englishUninstallReason)
+
+        // Korean PackageInstaller uninstall dialog with '삭제'
+        val koreanUninstallReason = SettingsTamperDetector.evaluateSettingsTamper(
+            pkg = "com.android.packageinstaller",
+            nodes = listOf(
+                SettingsTamperDetector.NodeSnapshot("CapyGuard", "", "android:id/alertTitle"),
+                SettingsTamperDetector.NodeSnapshot("이 앱을 삭제하시겠습니까?", "", "android:id/message"),
+                SettingsTamperDetector.NodeSnapshot("확인", "", "android:id/button1")
+            )
+        )
+        assertNotNull("Korean PackageInstaller uninstall dialog must be blocked", koreanUninstallReason)
+
+        // Specific uninstall confirmation resource ID
+        val resourceUninstallReason = SettingsTamperDetector.evaluateSettingsTamper(
+            pkg = "com.samsung.android.packageinstaller",
+            nodes = listOf(
+                SettingsTamperDetector.NodeSnapshot("CapyGuard", "", "android:id/title"),
+                SettingsTamperDetector.NodeSnapshot("OK", "", "com.samsung.android.packageinstaller:id/uninstall_confirm")
+            )
+        )
+        assertNotNull("PackageInstaller with uninstall_confirm resource must be blocked", resourceUninstallReason)
+    }
 }
