@@ -23,7 +23,7 @@ object WebhookHttpDispatcher {
             val uri = URI(trimmed)
             val scheme = uri.scheme?.lowercase()
             val host = uri.host
-            (scheme == "https" || scheme == "http") && !host.isNullOrBlank()
+            scheme == "https" && !host.isNullOrBlank()
         } catch (_: Exception) {
             false
         }
@@ -37,15 +37,25 @@ object WebhookHttpDispatcher {
         }
     }
 
-    fun post(url: String, request: FormattedWebhookRequest): WebhookDispatchResult {
+    fun post(url: String, request: FormattedWebhookRequest): WebhookDispatchResult =
+        post(url, request) { it.openConnection() as HttpURLConnection }
+
+    internal fun post(
+        url: String,
+        request: FormattedWebhookRequest,
+        connectionFactory: (URL) -> HttpURLConnection
+    ): WebhookDispatchResult {
         if (!isValidWebhookUrl(url)) {
-            return WebhookDispatchResult(success = false, error = "Invalid webhook URL")
+            return WebhookDispatchResult(
+                success = false,
+                error = "Invalid webhook URL (HTTPS required)"
+            )
         }
 
         val host = extractHostOnly(url)
         var connection: HttpURLConnection? = null
         return try {
-            connection = (URL(url.trim()).openConnection() as HttpURLConnection).apply {
+            connection = connectionFactory(URL(url.trim())).apply {
                 requestMethod = "POST"
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS

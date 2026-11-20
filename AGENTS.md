@@ -13,15 +13,15 @@ Whenever a release is ready to be committed and pushed to GitHub (either immedia
    - **Patch bump (`0.X.Y`)** for bug fixes or performance updates (`fix`, `perf`).
 2. **Android `versionCode` & `versionName`:**
    - Update [`android/app/build.gradle.kts`](android/app/build.gradle.kts): increment `versionCode` by at least `1` (strictly monotonic so Android allows in-place APK upgrades) and set `versionName = "X.Y.Z"`.
-3. **Web Simulator `package.json`:**
-   - Update `"version": "X.Y.Z"` in [`package.json`](package.json) to match `versionName`.
+3. **Package & MV3 Extension Manifest (`package.json` & `extension/manifest.json`):**
+   - Update `"version": "X.Y.Z"` in [`package.json`](package.json) and [`extension/manifest.json`](extension/manifest.json) to match `versionName`.
 4. **Changelog:**
    - Prepend a dated entry for `[X.Y.Z]` (`versionCode = N`) in [`CHANGELOG.md`](CHANGELOG.md).
 5. **Annotated Git Tags & Push:**
    - Create an annotated git tag `git tag -a vX.Y.Z -m "vX.Y.Z: <summary>"` on the release commit and push with `git push origin main --follow-tags`.
 
 ## Verification & Feature Map
-- Consult [`FEATURE_MAP.md`](FEATURE_MAP.md) to locate Web Simulator and Android source files before editing.
+- Consult [`FEATURE_MAP.md`](FEATURE_MAP.md) to locate MV3 Browser Extension (`extension/`) and Android source files before editing.
 - Before committing or releasing, run `npm run lint && npm test && npm run test:e2e && npm run build` (enforces strict TypeScript, Biome, architectural guardrails, version sync, unit/parity/property tests, and Playwright E2E).
 - **Pre-Release Android CI Gate:** Whenever `android/` files are modified:
   - Run `./gradlew detekt testDebugUnitTest :app:assembleDebug` locally from `android/` if the Android SDK & Gradle are available.

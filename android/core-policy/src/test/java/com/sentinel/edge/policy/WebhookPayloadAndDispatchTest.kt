@@ -6,8 +6,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.BufferedInputStream
+import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.URL
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -60,6 +62,19 @@ class WebhookPayloadAndDispatchTest {
         assertEquals("default", ntfy.headers["Priority"])
         assertTrue(ntfy.body.contains(WebhookAlertEvent.HEARTBEAT_OK.message))
         assertTrue(ntfy.body.contains(ts))
+    }
+
+    @Test
+    fun isValidWebhookUrl_requiresHttpsAndHost() {
+        assertTrue(WebhookHttpDispatcher.isValidWebhookUrl("https://ntfy.sh/capyguard-demo"))
+        assertTrue(WebhookHttpDispatcher.isValidWebhookUrl("HTTPS://hooks.slack.com/services/T00/B00/XXX"))
+        assertFalse(WebhookHttpDispatcher.isValidWebhookUrl("http://example.org/hook"))
+        assertFalse(WebhookHttpDispatcher.isValidWebhookUrl("http://127.0.0.1:8080/webhook"))
+        assertFalse(WebhookHttpDispatcher.isValidWebhookUrl("ftp://invalid.local/hook"))
+        assertFalse(WebhookHttpDispatcher.isValidWebhookUrl(""))
+        assertFalse(WebhookHttpDispatcher.isValidWebhookUrl("   "))
+        assertFalse(WebhookHttpDispatcher.isValidWebhookUrl("https://"))
+        assertFalse(WebhookHttpDispatcher.isValidWebhookUrl("https:///missing-host"))
     }
 
     @Test
@@ -121,13 +136,15 @@ class WebhookPayloadAndDispatchTest {
         }
 
         try {
-            val url = "http://127.0.0.1:${server.localPort}/webhook"
+            val url = "https://127.0.0.1:${server.localPort}/webhook"
             val req = WebhookPayloadFormatter.format(
                 event = WebhookAlertEvent.SETTINGS_TAMPER_ATTEMPT,
                 url = url,
                 timestampIso = "2026-11-17T16:30:00Z"
             )
-            val result = WebhookHttpDispatcher.post(url, req)
+            val result = WebhookHttpDispatcher.post(url, req) { target ->
+                URL("http", target.host, target.port, target.file).openConnection() as HttpURLConnection
+            }
             assertTrue(doneLatch.await(5, TimeUnit.SECONDS))
             assertTrue(result.success)
             assertEquals(204, result.statusCode)
@@ -135,6 +152,10 @@ class WebhookPayloadAndDispatchTest {
             assertTrue(capturedContentType.get().startsWith("application/json"))
             val bodyJson = JSONObject(capturedBody.get())
             assertEquals("SETTINGS_TAMPER_ATTEMPT", bodyJson.getString("event"))
+
+            val cleartextResult = WebhookHttpDispatcher.post("http://example.org/hook", req)
+            assertFalse(cleartextResult.success)
+            assertEquals("Invalid webhook URL (HTTPS required)", cleartextResult.error)
 
             val invalidResult = WebhookHttpDispatcher.post("ftp://invalid.local", req)
             assertFalse(invalidResult.success)

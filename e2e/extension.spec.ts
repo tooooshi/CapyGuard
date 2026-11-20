@@ -49,7 +49,15 @@ function startFixtureServer(): Promise<{ server: http.Server; baseUrl: string }>
 
 test.describe('CapyGuard MV3 Browser Extension E2E', () => {
   test('renders popup/options, imports policy, blocks explicit & custom pages, unlearns FP, and verifies partner unlock', async () => {
-    expect(fs.existsSync(path.join(EXTENSION_DIST_DIR, 'manifest.json'))).toBe(true);
+    const distManifestPath = path.join(EXTENSION_DIST_DIR, 'manifest.json');
+    expect(fs.existsSync(distManifestPath)).toBe(true);
+    const pkgJson = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8'),
+    ) as { version?: string };
+    const distManifest = JSON.parse(fs.readFileSync(distManifestPath, 'utf8')) as {
+      version?: string;
+    };
+    expect(distManifest.version).toBe(pkgJson.version);
 
     const { server, baseUrl } = await startFixtureServer();
     const userDataDir = fs.mkdtempSync(path.join(process.cwd(), '.pw-ext-'));

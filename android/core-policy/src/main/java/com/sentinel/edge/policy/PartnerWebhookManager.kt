@@ -74,7 +74,7 @@ class PartnerWebhookManager(
             return WebhookDispatchResult(success = false, error = "Webhook alerts disabled")
         }
         if (!WebhookHttpDispatcher.isValidWebhookUrl(url)) {
-            return WebhookDispatchResult(success = false, error = "Invalid webhook URL")
+            return WebhookDispatchResult(success = false, error = "Invalid webhook URL (HTTPS required)")
         }
 
         if (event == WebhookAlertEvent.SETTINGS_TAMPER_ATTEMPT && !force) {

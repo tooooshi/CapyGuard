@@ -1,7 +1,8 @@
 {
-  "name": "capyguard-simulator",
+  "name": "capyguard",
   "private": true,
   "version": "0.15.3",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "build": "node scripts/build-extension.mjs",

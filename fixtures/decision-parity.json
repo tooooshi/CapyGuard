@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "description": "Canonical decision-pipeline parity cases shared across Web Simulator and Android core-decision.",
+  "description": "Canonical decision-pipeline parity cases shared across the MV3 Browser Extension TS core and Android core-decision.",
   "scenarios": {
     "wiki_science": {
       "appPackage": "com.android.chrome",

@@ -31,7 +31,18 @@ await build({
   logLevel: 'info',
 });
 
-fs.copyFileSync(path.join(extDir, 'manifest.json'), path.join(distDir, 'manifest.json'));
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
+if (manifest.version !== pkg.version) {
+  console.error(
+    `Extension manifest version mismatch: extension/manifest.json has "${manifest.version}" but package.json has "${pkg.version}".`,
+  );
+  process.exit(1);
+}
+fs.writeFileSync(
+  path.join(distDir, 'manifest.json'),
+  `${JSON.stringify(manifest, null, 2)}\n`,
+);
 
 for (const entry of fs.readdirSync(staticDir, { withFileTypes: true })) {
   if (entry.isFile()) {
