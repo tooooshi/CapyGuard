@@ -90,7 +90,7 @@ jobs:
           APK_ARTIFACT_NAME: CapyGuard-Issue-${{ github.event.issue.number }}-Debug-APK
         with:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
-          gemini_model: "gemini-3.8-flash"
+          gemini_model: "${{ vars.GEMINI_MODEL || 'auto' }}"
           settings: |
             {
               "maxSessionTurns": 12,
@@ -188,3 +188,12 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: ignore
           retention-days: 14
+
+      - name: Notify Issue on Agent Failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue comment "${ISSUE_NUMBER}" --body "⚠️ **CapyGuard Automated Bug-Fixer failed** on this run. Check the [GitHub Actions log](${RUN_URL}) for details."
