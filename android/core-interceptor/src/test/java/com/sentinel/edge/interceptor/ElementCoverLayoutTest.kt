@@ -367,4 +367,57 @@ class ElementCoverLayoutTest {
             plan.retainedIds.size + plan.incomingToAdd.size
         )
     }
+
+    @Test
+    fun isVerticalPagerCover_identifiesTallVideoPagersAndRejectsStandardFeedCards() {
+        val screenW = 1080
+        val screenH = 2400
+
+        // Fullscreen YouTube Short (0, 0, 1080, 2400) -> height 2400 >= 1320 (55%)
+        val fullShort = CoverBounds(0, 0, screenW, screenH)
+        assertTrue(ElementCoverLayout.isVerticalPagerCover(fullShort, screenW, screenH))
+
+        // Short with system bars / letterboxing (height 1800) -> true
+        val tallReel = CoverBounds(0, 120, screenW, 1920)
+        assertTrue(ElementCoverLayout.isVerticalPagerCover(tallReel, screenW, screenH))
+
+        // Standard 16:9 feed video or post thumbnail (height 607) -> false
+        val standardFeedPost = CoverBounds(0, 200, screenW, 807)
+        assertFalse(ElementCoverLayout.isVerticalPagerCover(standardFeedPost, screenW, screenH))
+
+        // Zero / negative screen dimensions -> false
+        assertFalse(ElementCoverLayout.isVerticalPagerCover(fullShort, 0, 0))
+    }
+
+    @Test
+    fun evaluateScrollSync_evictsVerticalPagerCoverWhenBoundsUnchangedOnScroll() {
+        val screenW = 1080
+        val screenH = 2400
+        val shortBounds = CoverBounds(0, 0, screenW, screenH)
+
+        // When scrolling to next short, container bounds remain identical -> evict so next short is clean & re-evaluated
+        val result = ElementCoverLayout.evaluateScrollSync(
+            refreshed = true,
+            newBounds = shortBounds,
+            lastBounds = shortBounds,
+            screenWidth = screenW,
+            screenHeight = screenH,
+            minSizePx = 144
+        )
+        assertEquals(ScrollSyncAction.REMOVE, result.action)
+        assertNull(result.clampedBounds)
+
+        // Contrast with a smaller standard feed card with unchanged bounds -> keep
+        val standardBounds = CoverBounds(40, 200, 1040, 800)
+        val standardResult = ElementCoverLayout.evaluateScrollSync(
+            refreshed = true,
+            newBounds = standardBounds,
+            lastBounds = standardBounds,
+            screenWidth = screenW,
+            screenHeight = screenH,
+            minSizePx = 144
+        )
+        assertEquals(ScrollSyncAction.KEEP, standardResult.action)
+        assertEquals(standardBounds, standardResult.clampedBounds)
+    }
 }

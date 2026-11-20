@@ -97,6 +97,16 @@ object ElementCoverLayout {
         return heightPx >= minPillHeightPx
     }
 
+    fun isVerticalPagerCover(
+        bounds: CoverBounds,
+        screenWidth: Int,
+        screenHeight: Int
+    ): Boolean {
+        if (screenWidth <= 0 || screenHeight <= 0) return false
+        val minPagerHeight = (screenHeight * 0.55f).toInt()
+        return bounds.height >= minPagerHeight
+    }
+
     fun evaluateScrollSync(
         refreshed: Boolean,
         newBounds: CoverBounds?,
@@ -115,6 +125,8 @@ object ElementCoverLayout {
         }
         return if (clamped != lastBounds) {
             ScrollSyncResult(ScrollSyncAction.UPDATE, clamped)
+        } else if (isVerticalPagerCover(clamped, screenWidth, screenHeight)) {
+            ScrollSyncResult(ScrollSyncAction.REMOVE)
         } else {
             ScrollSyncResult(ScrollSyncAction.KEEP, clamped)
         }

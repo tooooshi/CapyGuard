@@ -16,8 +16,8 @@ import android.widget.TextView
  */
 internal object OverlayStyleHelper {
 
-    val COLOR_BG_DARK: Int = Color.parseColor("#FA12100E")
-    val COLOR_COVER_BG: Int = Color.parseColor("#F51C1917")
+    val COLOR_BG_DARK: Int = Color.parseColor("#FF12100E")
+    val COLOR_COVER_BG: Int = Color.parseColor("#FF1C1917")
     val COLOR_CARD_DARK: Int = Color.parseColor("#1C1917")
     val COLOR_SURFACE_DARK: Int = Color.parseColor("#292524")
     val COLOR_AMBER_PRIMARY: Int = Color.parseColor("#D97706")

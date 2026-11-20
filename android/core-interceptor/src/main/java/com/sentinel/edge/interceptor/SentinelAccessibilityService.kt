@@ -207,7 +207,7 @@ class SentinelAccessibilityService : AccessibilityService() {
             if (handleIgnoredOrSystemPackage(sourcePackage, eventType)) return
             if (!isSupportedEventType(eventType)) return
 
-            syncElementCoversForEvent(sourcePackage, eventType)
+            syncElementCoversForEvent(eventType)
 
             val isSettingsPkg = SettingsTamperDetector.isSettingsOrInstallerPackage(sourcePackage)
             val isBrowserPkg = !isSettingsPkg && BlockOverlayManager.isBrowserPackage(sourcePackage)
@@ -251,12 +251,8 @@ class SentinelAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun syncElementCoversForEvent(sourcePackage: String, eventType: Int) {
-        val previousPkg = throttle.currentMonitoredPackage()
-        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            sourcePackage != previousPkg &&
-            previousPkg.isNotEmpty()
-        ) {
+    private fun syncElementCoversForEvent(eventType: Int) {
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             overlayManager.dismissAllElementCovers()
         }
         if (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
