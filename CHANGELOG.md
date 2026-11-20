@@ -6,6 +6,10 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.15.3] - 2026-11-20 (`versionCode = 38`)
+### Fixed
+- fix: permit PackageInstaller app updates while blocking uninstallation (Fixes #2) (#3)
+
 ## [0.15.2] - 2026-11-19 (`versionCode = 37`)
 ### Changed
 - **Repository & Architecture Simplification**:
