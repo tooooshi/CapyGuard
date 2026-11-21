@@ -6,6 +6,10 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.16.3] - 2026-11-21 (`versionCode = 43`)
+### Fixed
+- fix: allow local network bypass and exclude Android Auto from DNS VPN (Fixes #9) (#10)
+
 ## [0.16.2] - 2026-11-21 (`versionCode = 42`)
 ### Fixed
 - fix(ci): trigger Issue Voice-to-Fix Agent on open issue follow-up comments (v0.16.1) (#8)
