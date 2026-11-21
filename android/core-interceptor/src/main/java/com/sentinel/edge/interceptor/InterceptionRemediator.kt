@@ -163,7 +163,14 @@ internal class InterceptionRemediator(
         if (handleSocialFeedFastPathTargetedCover(fastPathReason, sourcePackage, inspection, now)) {
             return true
         }
-        executeInterception(fastPathReason, sourcePackage, null, 0f)
+        executeInterception(
+            reason = fastPathReason,
+            sourcePackage = sourcePackage,
+            capturedEmbedding = null,
+            similarityScore = 0f,
+            urlOrDomain = DecisionEngine.extractUrlOrDomain(inspection.urlBarText),
+            matchedSnippet = fastPathResult.matchedKeyword?.take(120)
+        )
         return true
     }
 
@@ -180,11 +187,21 @@ internal class InterceptionRemediator(
         sourcePackage: String,
         capturedEmbedding: FloatArray?,
         similarityScore: Float,
-        isLaunchClick: Boolean = false
+        isLaunchClick: Boolean = false,
+        urlOrDomain: String? = null,
+        matchedSnippet: String? = null
     ) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             mainHandler.post {
-                executeInterception(reason, sourcePackage, capturedEmbedding, similarityScore, isLaunchClick)
+                executeInterception(
+                    reason = reason,
+                    sourcePackage = sourcePackage,
+                    capturedEmbedding = capturedEmbedding,
+                    similarityScore = similarityScore,
+                    isLaunchClick = isLaunchClick,
+                    urlOrDomain = urlOrDomain,
+                    matchedSnippet = matchedSnippet
+                )
             }
             return
         }
@@ -219,6 +236,8 @@ internal class InterceptionRemediator(
             sourcePackage = sourcePackage,
             capturedEmbedding = capturedEmbedding,
             similarityScore = similarityScore,
+            urlOrDomain = urlOrDomain,
+            matchedSnippet = matchedSnippet,
             onAllowTemporarily = { throttle.grantAllowGrace() }
         )
     }

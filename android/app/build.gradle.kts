@@ -12,8 +12,8 @@ android {
         applicationId = "com.sentinel.edge"
         minSdk = 31 // Android 12+ required for modern hardwareBuffer takeScreenshot and DPM controls
         targetSdk = 34
-        versionCode = 45
-        versionName = "0.17.0"
+        versionCode = 46
+        versionName = "0.18.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

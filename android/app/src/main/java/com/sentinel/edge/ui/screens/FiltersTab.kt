@@ -24,16 +24,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,14 +41,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sentinel.edge.decision.CommunityBlocklistPreset
 import com.sentinel.edge.decision.UpstreamDnsProvider
 import com.sentinel.edge.decision.UpstreamDnsResolver
 import com.sentinel.edge.decision.UpstreamDnsTransport
 import com.sentinel.edge.ui.theme.CapyGuardColors
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun FiltersTab(
@@ -60,12 +52,6 @@ fun FiltersTab(
     clipboardManager: ClipboardManager,
     customBlockedTerms: List<String>,
     whitelistedDomains: List<String>,
-    selectedCommunityPreset: CommunityBlocklistPreset,
-    communityCustomUrl: String,
-    communityAutoRefresh: Boolean,
-    communityDomainCount: Int,
-    communityLastUpdatedMs: Long,
-    isRefreshingCommunity: Boolean,
     vpnCoexistenceMode: Boolean,
     isDnsVpnActive: Boolean,
     dnsBlockedCount: Int,
@@ -76,10 +62,6 @@ fun FiltersTab(
     onRemoveBlockedTerm: (String) -> Unit,
     onAddWhitelistedDomain: (String) -> Unit,
     onRemoveWhitelistedDomain: (String) -> Unit,
-    onSelectCommunityPreset: (CommunityBlocklistPreset) -> Unit,
-    onUpdateCommunityCustomUrl: (String) -> Unit,
-    onToggleCommunityAutoRefresh: (Boolean) -> Unit,
-    onRefreshCommunityNow: () -> Unit,
     onToggleVpnCoexistence: (Boolean) -> Unit,
     onToggleDnsVpn: (Boolean) -> Unit,
     onSelectDnsTransport: (UpstreamDnsTransport) -> Unit,
@@ -90,14 +72,6 @@ fun FiltersTab(
     var activeFilterTab by rememberSaveable { mutableStateOf(0) } // 0 = Blocked, 1 = Whitelisted
     var newBlockedInput by rememberSaveable { mutableStateOf("") }
     var newWhitelistInput by rememberSaveable { mutableStateOf("") }
-
-    val formattedLastUpdated = remember(communityLastUpdatedMs) {
-        if (communityLastUpdatedMs <= 0L) {
-            "Never"
-        } else {
-            SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(communityLastUpdatedMs))
-        }
-    }
 
     LazyColumn(
         modifier = Modifier
@@ -337,148 +311,7 @@ fun FiltersTab(
             }
         }
 
-        // 2. Community Blocklists
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        SectionHeader(title = "Community Blocklists")
-                        Text(
-                            text = "$communityDomainCount DOMAINS",
-                            color = if (communityDomainCount > 0) CapyGuardColors.SuccessLight else CapyGuardColors.OnSurfaceSubtle,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Text(
-                        text = "Optional open-source adult and ad blocklists (HaGeZi, StevenBlack, or custom HTTPS URL).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CommunityBlocklistPreset.entries.forEach { preset ->
-                            val isSelected = selectedCommunityPreset == preset
-                            Surface(
-                                color = if (isSelected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.background,
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .selectable(
-                                        selected = isSelected,
-                                        role = Role.RadioButton,
-                                        onClick = { onSelectCommunityPreset(preset) }
-                                    )
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                ) {
-                                    RadioButton(
-                                        selected = isSelected,
-                                        onClick = null,
-                                        colors = RadioButtonDefaults.colors(
-                                            selectedColor = MaterialTheme.colorScheme.primary,
-                                            unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    )
-                                    Text(
-                                        text = preset.label,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else CapyGuardColors.OnSurfaceMuted,
-                                        modifier = Modifier.padding(start = 8.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (selectedCommunityPreset == CommunityBlocklistPreset.CUSTOM) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = communityCustomUrl,
-                            onValueChange = onUpdateCommunityCustomUrl,
-                            label = { Text("Custom HTTPS Blocklist URL", style = MaterialTheme.typography.bodySmall) },
-                            singleLine = true,
-                            colors = capyOutlinedTextFieldColors(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                    ) {
-                        Text(
-                            text = "Weekly Auto-Refresh (Wi-Fi)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = CapyGuardColors.OnSurfaceSecondary
-                        )
-                        Switch(
-                            checked = communityAutoRefresh,
-                            onCheckedChange = onToggleCommunityAutoRefresh,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant
-                            )
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Button(
-                        onClick = onRefreshCommunityNow,
-                        enabled = !isRefreshingCommunity && selectedCommunityPreset != CommunityBlocklistPreset.NONE,
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                    ) {
-                        Text(
-                            text = if (isRefreshingCommunity) "Downloading & Parsing..." else "Refresh Now",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "$communityDomainCount domains loaded · Updated: $formattedLastUpdated",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Normal,
-                        color = CapyGuardColors.OnSurfaceSubtle
-                    )
-                }
-            }
-        }
-
-        // 3. Network & DNS Protection
+        // 2. Network & DNS Protection
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

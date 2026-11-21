@@ -262,17 +262,6 @@ class DecisionEngine(
             }
 
             if (!isWhitelistedDomain && !isConversationalFilterDiscussion) {
-                // 2B. Check subscribed Community Blocklist domains (after user whitelist override)
-                if (customFilterManager != null) {
-                    val candidateHosts = CommunityBlocklistParser.extractCandidateHosts(lowerPayload)
-                    for (host in candidateHosts) {
-                        if (customFilterManager.isDomainInCommunityBlocklist(host)) {
-                            Log.w(TAG, "Community blocklist domain matched: $host ($currentPackage)")
-                            return FastPathResult(isMatched = true, reason = "Community Blocklist: $host", matchedKeyword = host)
-                        }
-                    }
-                }
-
                 // 3A. Strict check on Browser URL / Search Bar: if the user explicitly typed/navigated to an explicit keyword in the address bar
                 if (hasUrlBar) {
                     val urlKeywordMatcher = EXPLICIT_KEYWORDS.matcher(lowerUrlBar)
@@ -411,6 +400,7 @@ class DecisionEngine(
         ): DecisionResult {
             val isSocialApp = isSocialMediaContext(sourcePackage, urlBarText, hasEmbeddedWebOrAd)
             val isVideoStreaming = isVideoStreamingContext(sourcePackage, urlBarText)
+            val resolvedUrlOrDomain = extractUrlOrDomain(urlBarText)
 
             // Case A: Hard Block (Porn or Hentai > 0.85, or > 0.72 during Night Owl hours)
             val hardBlockThreshold = if (isNightWatch) 0.72f else 0.85f
@@ -428,7 +418,8 @@ class DecisionEngine(
                     similarityScore = 0f,
                     evaluatedInMs = System.currentTimeMillis() - startTime,
                     sourcePackage = sourcePackage,
-                    capturedEmbedding = classification.embedding
+                    capturedEmbedding = classification.embedding,
+                    urlOrDomain = resolvedUrlOrDomain
                 )
             }
 
@@ -450,7 +441,8 @@ class DecisionEngine(
                     similarityScore = 0f,
                     evaluatedInMs = System.currentTimeMillis() - startTime,
                     sourcePackage = sourcePackage,
-                    capturedEmbedding = classification.embedding
+                    capturedEmbedding = classification.embedding,
+                    urlOrDomain = resolvedUrlOrDomain
                 )
             }
 
@@ -472,7 +464,8 @@ class DecisionEngine(
                         evaluatedInMs = System.currentTimeMillis() - startTime,
                         sourcePackage = sourcePackage,
                         capturedEmbedding = classification.embedding,
-                        matchedVectorId = memoryMatch.matchedEntityId
+                        matchedVectorId = memoryMatch.matchedEntityId,
+                        urlOrDomain = resolvedUrlOrDomain
                     )
                 }
             }
@@ -488,7 +481,8 @@ class DecisionEngine(
                     similarityScore = bestSimilarity,
                     evaluatedInMs = System.currentTimeMillis() - startTime,
                     sourcePackage = sourcePackage,
-                    capturedEmbedding = classification.embedding
+                    capturedEmbedding = classification.embedding,
+                    urlOrDomain = resolvedUrlOrDomain
                 )
             }
 
@@ -502,7 +496,8 @@ class DecisionEngine(
                     similarityScore = bestSimilarity,
                     evaluatedInMs = System.currentTimeMillis() - startTime,
                     sourcePackage = sourcePackage,
-                    capturedEmbedding = classification.embedding
+                    capturedEmbedding = classification.embedding,
+                    urlOrDomain = resolvedUrlOrDomain
                 )
             }
 
@@ -515,8 +510,15 @@ class DecisionEngine(
                 similarityScore = bestSimilarity,
                 evaluatedInMs = System.currentTimeMillis() - startTime,
                 sourcePackage = sourcePackage,
-                capturedEmbedding = classification.embedding
+                capturedEmbedding = classification.embedding,
+                urlOrDomain = resolvedUrlOrDomain
             )
+        }
+
+        fun extractUrlOrDomain(urlBarText: String): String? {
+            if (urlBarText.isBlank()) return null
+            val host = DecisionPatterns.extractHostsFromText(urlBarText).firstOrNull()?.takeIf { it.isNotBlank() }
+            return host ?: urlBarText.trim().take(120)
         }
     }
 
@@ -582,7 +584,9 @@ class DecisionEngine(
                     similarityScore = 0f,
                     evaluatedInMs = System.currentTimeMillis() - startTime,
                     sourcePackage = sourcePackage,
-                    capturedEmbedding = null
+                    capturedEmbedding = null,
+                    urlOrDomain = extractUrlOrDomain(urlBarText),
+                    matchedSnippet = fastPath.matchedKeyword?.take(120)
                 )
                 updateLastBlockedContext(result)
                 return@withContext result
@@ -624,7 +628,9 @@ class DecisionEngine(
                     classification = result.classificationResult,
                     embedding = result.capturedEmbedding,
                     matchedVectorId = result.matchedVectorId,
-                    similarityScore = result.similarityScore
+                    similarityScore = result.similarityScore,
+                    urlOrDomain = result.urlOrDomain,
+                    matchedSnippet = result.matchedSnippet
                 )
             )
         }

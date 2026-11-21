@@ -32,7 +32,10 @@ import com.sentinel.edge.ui.screens.DashboardTopBar
 import com.sentinel.edge.ui.screens.FiltersTab
 import com.sentinel.edge.ui.screens.ImportPolicyDialog
 import com.sentinel.edge.ui.screens.PartnerTab
+import com.sentinel.edge.ui.screens.ScriptureLibraryActions
+import com.sentinel.edge.ui.screens.ScriptureLibraryState
 import com.sentinel.edge.ui.screens.ShieldTab
+import com.sentinel.edge.ui.scripture.ScriptureReaderDialog
 
 /**
  * SentinelDashboardScreen (CapyGuard Zen Shield Dashboard)
@@ -46,6 +49,8 @@ fun SentinelDashboardScreen(
     vectorStore: VectorStoreRepository,
     customFilterManager: CustomFilterManager,
     initialShowFeedback: Boolean = false,
+    initialScripturePackage: String? = null,
+    scriptureGateTriggerNonce: Int = 0,
     resumeKey: Int = 0
 ) {
     val context = LocalContext.current
@@ -73,6 +78,12 @@ fun SentinelDashboardScreen(
         }
     }
 
+    LaunchedEffect(scriptureGateTriggerNonce) {
+        if (scriptureGateTriggerNonce > 0) {
+            state.scriptureGate.openReader(initialScripturePackage)
+        }
+    }
+
     LaunchedEffect(resumeKey) {
         state.refreshFromStores()
     }
@@ -82,7 +93,8 @@ fun SentinelDashboardScreen(
             lastBlocked = state.lastBlocked,
             vectorStore = vectorStore,
             onDismiss = { state.showFeedbackDialog = false },
-            onFeedbackProcessed = state::onFeedbackProcessed
+            onFeedbackProcessed = state::onFeedbackProcessed,
+            onWhitelistDomain = state::addWhitelistedDomain
         )
     }
 
@@ -101,6 +113,17 @@ fun SentinelDashboardScreen(
             onTextChange = { state.importPolicyText = it },
             onConfirm = state::onConfirmImportPolicy,
             onDismiss = { state.showImportPolicyDialog = false }
+        )
+    }
+
+    if (state.scriptureGate.showReaderDialog) {
+        ScriptureReaderDialog(
+            targetPackage = state.scriptureGate.readerTargetPackage,
+            bibleRepository = state.bibleRepository,
+            scriptureGateManager = state.scriptureGateManager,
+            devotionalRepository = state.devotionalRepository,
+            onDismiss = state.scriptureGate::dismissReader,
+            onCompleted = state.scriptureGate::onReaderCompleted
         )
     }
 
@@ -144,13 +167,47 @@ fun SentinelDashboardScreen(
                         nightOwlModeEnabled = state.nightOwlModeEnabled,
                         isNightWatchActiveNow = state.isNightWatchActiveNow,
                         lastBlocked = state.lastBlocked,
+                        scriptureGateEnabled = state.scriptureGate.enabled,
+                        scriptureGatedPackages = state.scriptureGate.gatedPackages,
+                        scripturePassDurationMinutes = state.scriptureGate.passDurationMinutes,
+                        scriptureMinReadSeconds = state.scriptureGate.minReadSeconds,
+                        scriptureTodayPassages = state.scriptureGate.todayPassages,
+                        scriptureTotalPassages = state.scriptureGate.totalPassages,
                         onToggleSocialFeedShield = state::toggleSocialFeedShield,
                         onToggleTargetedElementCover = state::toggleTargetedElementCover,
                         onToggleIncognitoGuard = state::toggleIncognitoGuard,
                         onToggleSettingsSelfDefense = state::toggleSettingsSelfDefense,
                         onToggleNightOwlMode = state::toggleNightOwlMode,
+                        onToggleScriptureGate = state.scriptureGate::toggleEnabled,
+                        onToggleScriptureGatedPackage = state.scriptureGate::toggleGatedPackage,
+                        onSelectScripturePassDuration = state.scriptureGate::selectPassDuration,
+                        onSelectScriptureMinReadSeconds = state.scriptureGate::selectMinReadSeconds,
+                        onOpenScriptureReader = { state.scriptureGate.openReader(null) },
+                        onRevokeAllScripturePasses = state.scriptureGate::revokeAllPasses,
                         onOpenFeedbackDialog = { state.showFeedbackDialog = true },
-                        onShowMessage = state::showStatus
+                        onShowMessage = state::showStatus,
+                        scriptureLibraryState = ScriptureLibraryState(
+                            selectedTranslationId = state.scriptureGate.selectedTranslationId,
+                            downloadedTranslations = state.scriptureGate.downloadedTranslations,
+                            esvApiKey = state.scriptureGate.esvApiKey,
+                            esvCachedVerses = state.scriptureGate.esvCachedVerses,
+                            selectedDevotionalId = state.scriptureGate.selectedDevotionalId,
+                            installedDevotionals = state.scriptureGate.installedDevotionals,
+                            isLibraryBusy = state.scriptureGate.isLibraryBusy,
+                            downloadProgressText = state.scriptureGate.downloadProgressText
+                        ),
+                        scriptureLibraryActions = ScriptureLibraryActions(
+                            onSelectTranslation = state.scriptureGate::selectTranslation,
+                            onDownloadTranslation = state.scriptureGate::downloadTranslation,
+                            onRemoveTranslation = state.scriptureGate::removeTranslation,
+                            onSaveEsvApiKey = state.scriptureGate::saveEsvApiKey,
+                            onClearEsvCache = state.scriptureGate::clearEsvCache,
+                            onSelectDevotional = state.scriptureGate::selectDevotional,
+                            onDownloadCuratedDevotional = state.scriptureGate::downloadCuratedDevotional,
+                            onImportDevotionalUrl = state.scriptureGate::importDevotionalUrl,
+                            onImportDevotionalJson = state.scriptureGate::importDevotionalJson,
+                            onRemoveDevotional = state.scriptureGate::removeDevotional
+                        )
                     )
 
                     DashboardTab.FILTERS -> FiltersTab(
@@ -158,12 +215,6 @@ fun SentinelDashboardScreen(
                         clipboardManager = clipboardManager,
                         customBlockedTerms = state.customBlockedTerms,
                         whitelistedDomains = state.whitelistedDomains,
-                        selectedCommunityPreset = state.selectedCommunityPreset,
-                        communityCustomUrl = state.communityCustomUrl,
-                        communityAutoRefresh = state.communityAutoRefresh,
-                        communityDomainCount = state.communityDomainCount,
-                        communityLastUpdatedMs = state.communityLastUpdatedMs,
-                        isRefreshingCommunity = state.isRefreshingCommunity,
                         vpnCoexistenceMode = state.vpnCoexistenceMode,
                         isDnsVpnActive = state.isDnsVpnActive,
                         dnsBlockedCount = state.dnsBlockedCount,
@@ -174,10 +225,6 @@ fun SentinelDashboardScreen(
                         onRemoveBlockedTerm = state::removeBlockedTerm,
                         onAddWhitelistedDomain = state::addWhitelistedDomain,
                         onRemoveWhitelistedDomain = state::removeWhitelistedDomain,
-                        onSelectCommunityPreset = state::selectCommunityPreset,
-                        onUpdateCommunityCustomUrl = state::updateCommunityCustomUrl,
-                        onToggleCommunityAutoRefresh = state::toggleCommunityAutoRefresh,
-                        onRefreshCommunityNow = state::refreshCommunityNow,
                         onToggleVpnCoexistence = state::toggleVpnCoexistence,
                         onToggleDnsVpn = { wantEnabled ->
                             state.toggleDnsVpn(wantEnabled) { prepareIntent ->
@@ -204,14 +251,10 @@ fun SentinelDashboardScreen(
                     )
 
                     DashboardTab.ADVANCED -> AdvancedTab(
-                        clipboardManager = clipboardManager,
                         vectorCount = state.vectorCount,
                         selfTestChecks = state.selfTestChecks,
-                        policyStatus = state.policyStatus,
                         onRunSevenPointSelfTest = state::runSevenPointSelfTest,
-                        onSimulateIgBikiniBlock = state::simulateIgBikiniBlock,
-                        onOpenFeedbackDialog = { state.showFeedbackDialog = true },
-                        onShowMessage = state::showStatus
+                        onSimulateIgBikiniBlock = state::simulateIgBikiniBlock
                     )
                 }
             }

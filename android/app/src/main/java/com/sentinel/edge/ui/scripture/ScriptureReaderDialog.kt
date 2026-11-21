@@ -1,0 +1,572 @@
+package com.sentinel.edge.ui.scripture
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.sentinel.edge.decision.BibleBook
+import com.sentinel.edge.decision.BibleRepository
+import com.sentinel.edge.decision.ComprehensionChallenge
+import com.sentinel.edge.decision.DevotionalEntry
+import com.sentinel.edge.decision.DevotionalPack
+import com.sentinel.edge.decision.DevotionalRepository
+import com.sentinel.edge.decision.ScriptureGateManager
+import com.sentinel.edge.decision.ScripturePassage
+import com.sentinel.edge.decision.ScriptureTranslationCatalog
+import com.sentinel.edge.ui.theme.CapyGuardColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ScriptureReaderDialog(
+    targetPackage: String?,
+    bibleRepository: BibleRepository,
+    scriptureGateManager: ScriptureGateManager,
+    devotionalRepository: DevotionalRepository? = null,
+    onDismiss: () -> Unit,
+    onCompleted: (unlockedPackage: String?) -> Unit
+) {
+    val context = LocalContext.current
+    val minReadSeconds = remember { scriptureGateManager.getMinReadSeconds() }
+    val passDurationMin = remember { scriptureGateManager.getPassDurationMinutes() }
+    val activeTranslationId = remember { scriptureGateManager.getSelectedTranslationId() }
+    val activeTranslationInfo = remember(activeTranslationId) {
+        ScriptureTranslationCatalog.findById(activeTranslationId)
+    }
+
+    val targetAppLabel = remember(targetPackage) {
+        if (targetPackage.isNullOrBlank()) {
+            null
+        } else {
+            try {
+                val pm = context.packageManager
+                pm.getApplicationLabel(pm.getApplicationInfo(targetPackage, 0)).toString()
+            } catch (_: Exception) {
+                targetPackage
+            }
+        }
+    }
+
+    var readingMode by remember { mutableStateOf(scriptureGateManager.getReadingMode()) }
+    var books by remember { mutableStateOf<List<BibleBook>>(emptyList()) }
+    var passage by remember { mutableStateOf<ScripturePassage?>(null) }
+    var installedPacks by remember { mutableStateOf<List<DevotionalPack>>(emptyList()) }
+    var activePack by remember { mutableStateOf<DevotionalPack?>(null) }
+    var activeDevotionalEntry by remember { mutableStateOf<DevotionalEntry?>(null) }
+    var challenge by remember { mutableStateOf<ComprehensionChallenge?>(null) }
+    var secondsRemaining by remember { mutableIntStateOf(minReadSeconds) }
+    var selectedAnswer by remember { mutableStateOf<String?>(null) }
+    var answerError by remember { mutableStateOf(false) }
+    var showBookPicker by remember { mutableStateOf(false) }
+    var reloadNonce by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(reloadNonce, readingMode) {
+        val packs = withContext(Dispatchers.IO) {
+            devotionalRepository?.getInstalledPacks().orEmpty()
+        }
+        installedPacks = packs
+
+        if (readingMode == ScriptureGateManager.MODE_DEVOTIONAL && packs.isNotEmpty()) {
+            val savedId = scriptureGateManager.getSelectedDevotionalId()
+            val chosen = packs.firstOrNull { it.id == savedId } ?: packs.first()
+            activePack = chosen
+            val entryIdx = scriptureGateManager.getDevotionalEntryIndex()
+            val entry = if (chosen.entries.isNotEmpty()) {
+                chosen.entries[entryIdx % chosen.entries.size]
+            } else {
+                null
+            }
+            activeDevotionalEntry = entry
+            passage = null
+            challenge = entry?.let { DevotionalRepository.buildComprehensionChallenge(it) }
+        } else {
+            activePack = null
+            activeDevotionalEntry = null
+            val loadedBooks = withContext(Dispatchers.IO) {
+                bibleRepository.getBooks(activeTranslationId)
+            }
+            books = loadedBooks
+            val loadedPassage = bibleRepository.getPassageAsync(
+                bookIndex = scriptureGateManager.getCurrentBookIndex(),
+                chapterIndex = scriptureGateManager.getCurrentChapterIndex(),
+                startVerseIndex = scriptureGateManager.getCurrentVerseOffset(),
+                translationId = activeTranslationId,
+                esvApiKey = scriptureGateManager.getEsvApiKey()
+            )
+            passage = loadedPassage
+            challenge = loadedPassage?.let { BibleRepository.buildComprehensionChallenge(it) }
+        }
+        selectedAnswer = null
+        answerError = false
+    }
+
+    val hasContent = if (readingMode == ScriptureGateManager.MODE_DEVOTIONAL && installedPacks.isNotEmpty()) {
+        activeDevotionalEntry != null
+    } else {
+        passage != null
+    }
+
+    LaunchedEffect(passage, activeDevotionalEntry, readingMode, minReadSeconds) {
+        if (!hasContent) return@LaunchedEffect
+        secondsRemaining = minReadSeconds
+        while (secondsRemaining > 0) {
+            delay(1000L)
+            secondsRemaining--
+        }
+    }
+
+    val timerDone = secondsRemaining <= 0
+    val challengePassed = challenge == null || selectedAnswer == challenge?.correctWord
+    val canUnlock = hasContent && timerDone && challengePassed
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
+            ) {
+                ReaderHeaderRow(
+                    targetAppLabel = targetAppLabel,
+                    passDurationMin = passDurationMin,
+                    translationCode = passage?.translationCode ?: activeTranslationInfo.code,
+                    isDevotional = readingMode == ScriptureGateManager.MODE_DEVOTIONAL && activePack != null,
+                    onDismiss = onDismiss
+                )
+
+                if (installedPacks.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = readingMode == ScriptureGateManager.MODE_BIBLE,
+                            onClick = {
+                                scriptureGateManager.setReadingMode(ScriptureGateManager.MODE_BIBLE)
+                                readingMode = ScriptureGateManager.MODE_BIBLE
+                            },
+                            label = { Text("📖 Bible (${activeTranslationInfo.code})") }
+                        )
+                        FilterChip(
+                            selected = readingMode == ScriptureGateManager.MODE_DEVOTIONAL,
+                            onClick = {
+                                scriptureGateManager.setReadingMode(ScriptureGateManager.MODE_DEVOTIONAL)
+                                readingMode = ScriptureGateManager.MODE_DEVOTIONAL
+                            },
+                            label = { Text("🕊️ Devotionals") }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val timerProgress = if (minReadSeconds > 0) {
+                    1f - (secondsRemaining.toFloat() / minReadSeconds.toFloat())
+                } else {
+                    1f
+                }
+                LinearProgressIndicator(
+                    progress = { timerProgress.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = if (timerDone) CapyGuardColors.SuccessGreen else CapyGuardColors.AmberPrimary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (timerDone) {
+                            "✓ Read timer complete"
+                        } else {
+                            "Read carefully • ${secondsRemaining}s remaining"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = FontFamily.Monospace,
+                        color = if (timerDone) CapyGuardColors.SuccessGreen else CapyGuardColors.AmberSoft
+                    )
+                    if (readingMode == ScriptureGateManager.MODE_BIBLE) {
+                        TextButton(onClick = { showBookPicker = !showBookPicker }) {
+                            Text(if (showBookPicker) "Hide Books" else "Switch Book")
+                        }
+                    }
+                }
+
+                if (readingMode == ScriptureGateManager.MODE_BIBLE && showBookPicker && books.isNotEmpty()) {
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val quickBooks = listOf(18, 19, 39, 42, 44, 48, 58)
+                        quickBooks.filter { it < books.size }.forEach { idx ->
+                            val b = books[idx]
+                            FilterChip(
+                                selected = passage?.bookIndex == idx,
+                                onClick = {
+                                    scriptureGateManager.setReadingPosition(idx, 0, 0)
+                                    showBookPicker = false
+                                    reloadNonce++
+                                },
+                                label = { Text(b.name, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                }
+
+                if (readingMode == ScriptureGateManager.MODE_DEVOTIONAL && installedPacks.size > 1) {
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        installedPacks.forEach { pack ->
+                            FilterChip(
+                                selected = activePack?.id == pack.id,
+                                onClick = {
+                                    scriptureGateManager.setSelectedDevotionalId(pack.id)
+                                    reloadNonce++
+                                },
+                                label = { Text(pack.title, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                }
+
+                if (!hasContent) {
+                    Text(
+                        text = "Loading Scripture...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 24.dp)
+                    )
+                } else {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            val currentPassage = passage
+                            val currentEntry = activeDevotionalEntry
+                            val currentPack = activePack
+
+                            if (readingMode == ScriptureGateManager.MODE_DEVOTIONAL &&
+                                currentEntry != null &&
+                                currentPack != null
+                            ) {
+                                DevotionalContentView(pack = currentPack, entry = currentEntry)
+                            } else if (currentPassage != null) {
+                                BiblePassageContentView(passage = currentPassage)
+                            }
+
+                            val activeChallenge = challenge
+                            if (timerDone && activeChallenge != null) {
+                                ComprehensionCheckCard(
+                                    challenge = activeChallenge,
+                                    selectedAnswer = selectedAnswer,
+                                    answerError = answerError,
+                                    challengePassed = challengePassed,
+                                    onSelectOption = { option ->
+                                        selectedAnswer = option
+                                        answerError = option != activeChallenge.correctWord
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Button(
+                        onClick = {
+                            if (readingMode == ScriptureGateManager.MODE_DEVOTIONAL && activePack != null) {
+                                scriptureGateManager.advanceDevotionalEntry(activePack!!.entries.size)
+                            } else {
+                                val currentPassage = passage
+                                if (currentPassage != null) {
+                                    val currentBookChapters =
+                                        books.getOrNull(currentPassage.bookIndex)?.chapters?.size ?: 1
+                                    scriptureGateManager.advancePassage(
+                                        versesRead = currentPassage.verses.size,
+                                        totalVersesInChapter = currentPassage.totalVersesInChapter,
+                                        currentBookChaptersCount = currentBookChapters,
+                                        totalBooksCount = books.size.coerceAtLeast(1)
+                                    )
+                                }
+                            }
+                            if (!targetPackage.isNullOrBlank()) {
+                                scriptureGateManager.grantUnlockPass(targetPackage)
+                                val launchIntent = context.packageManager.getLaunchIntentForPackage(targetPackage)
+                                if (launchIntent != null) {
+                                    context.startActivity(launchIntent)
+                                }
+                            }
+                            onCompleted(targetPackage)
+                        },
+                        enabled = canUnlock,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CapyGuardColors.AmberPrimary,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                    ) {
+                        val btnLabel = when {
+                            !timerDone -> "Read for ${secondsRemaining}s..."
+                            !challengePassed -> "Complete Quick Check Above"
+                            targetAppLabel != null -> "✓ Unlock $targetAppLabel for $passDurationMin min"
+                            else -> "✓ Mark Reading Complete"
+                        }
+                        Text(btnLabel, fontWeight = FontWeight.Bold)
+                    }
+
+                    if (!targetPackage.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Stay Off $targetAppLabel")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderHeaderRow(
+    targetAppLabel: String?,
+    passDurationMin: Int,
+    translationCode: String,
+    isDevotional: Boolean,
+    onDismiss: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "📖 Scripture Gate",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = CapyGuardColors.AmberSoft
+            )
+            Text(
+                text = when {
+                    targetAppLabel != null -> "Read to unlock $targetAppLabel ($passDurationMin min pass)"
+                    isDevotional -> "Daily Devotional reading"
+                    else -> "Daily Bible reading ($translationCode)"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        TextButton(onClick = onDismiss) {
+            Text("Close")
+        }
+    }
+}
+
+@Composable
+private fun BiblePassageContentView(passage: ScripturePassage) {
+    if (passage.isFallback && !passage.fallbackNote.isNullOrBlank()) {
+        Surface(
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = passage.fallbackNote.orEmpty(),
+                style = MaterialTheme.typography.labelSmall,
+                color = CapyGuardColors.WarningText,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+        }
+    }
+    Text(
+        text = "${passage.bookName} ${passage.chapterNumber}:${passage.startVerse}-${passage.endVerse} (${passage.translationCode})",
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        color = CapyGuardColors.AmberSoft
+    )
+    passage.verses.forEach { verse ->
+        Text(
+            text = "${verse.number}. ${verse.text}",
+            fontSize = 16.sp,
+            lineHeight = 24.sp,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+    if (!passage.attribution.isNullOrBlank()) {
+        Text(
+            text = passage.attribution.orEmpty(),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun DevotionalContentView(pack: DevotionalPack, entry: DevotionalEntry) {
+    Text(
+        text = "${pack.title} • Day ${entry.day}",
+        style = MaterialTheme.typography.labelMedium,
+        color = CapyGuardColors.AmberSoft
+    )
+    Text(
+        text = entry.title,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface
+    )
+    if (entry.scriptureRef.isNotBlank()) {
+        Text(
+            text = entry.scriptureRef,
+            style = MaterialTheme.typography.bodySmall,
+            fontStyle = FontStyle.Italic,
+            color = CapyGuardColors.AmberSoft
+        )
+    }
+    Text(
+        text = entry.body,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        color = MaterialTheme.colorScheme.onSurface
+    )
+    val meta = listOfNotNull(
+        pack.author.takeIf { it.isNotBlank() },
+        pack.editionNote.takeIf { it.isNotBlank() }
+    ).joinToString(" • ")
+    if (meta.isNotBlank()) {
+        Text(
+            text = meta,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ComprehensionCheckCard(
+    challenge: ComprehensionChallenge,
+    selectedAnswer: String?,
+    answerError: Boolean,
+    challengePassed: Boolean,
+    onSelectOption: (String) -> Unit
+) {
+    Spacer(modifier = Modifier.height(6.dp))
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, CapyGuardColors.OutlineAmber),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Quick Check (${challenge.verseNumber})",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = CapyGuardColors.AmberSoft
+            )
+            Text(
+                text = challenge.promptWithBlank,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                challenge.options.forEach { option ->
+                    FilterChip(
+                        selected = selectedAnswer == option,
+                        onClick = { onSelectOption(option) },
+                        label = { Text(option) }
+                    )
+                }
+            }
+            if (answerError) {
+                Text(
+                    text = "Not quite — check the reading above.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            } else if (challengePassed) {
+                Text(
+                    text = "✓ Verified!",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CapyGuardColors.SuccessGreen
+                )
+            }
+        }
+    }
+}

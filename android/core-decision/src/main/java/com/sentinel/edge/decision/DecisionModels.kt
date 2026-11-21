@@ -32,7 +32,9 @@ data class DecisionResult(
     val evaluatedInMs: Long,
     val sourcePackage: String,
     val capturedEmbedding: FloatArray?,
-    val matchedVectorId: Long? = null
+    val matchedVectorId: Long? = null,
+    val urlOrDomain: String? = null,
+    val matchedSnippet: String? = null
 )
 
 data class LastBlockedItem(
@@ -43,7 +45,10 @@ data class LastBlockedItem(
     val classification: ClassificationResult?,
     val embedding: FloatArray?,
     val matchedVectorId: Long?,
-    val similarityScore: Float
+    val similarityScore: Float,
+    val urlOrDomain: String? = null,
+    val matchedSnippet: String? = null,
+    val appLabel: String? = null
 )
 
 /**

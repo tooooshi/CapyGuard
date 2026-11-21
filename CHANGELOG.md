@@ -6,6 +6,23 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.18.0] - 2026-11-21 (`versionCode = 46`)
+### Added
+- **Scripture-Gated App Blocker (`:core-decision`, `:core-interceptor`, `:app`)**:
+  - Added `ScriptureGateManager` and `SentinelAccessibilityService` + `BlockOverlayManager.showScriptureGateOverlay` interception for user-selected distraction apps, granting time-boxed passes (5–60 min) after completing an offline Bible reading timer and 1-tap comprehension check (`ScriptureReaderDialog`, `ScriptureGateCard`, `ScriptureGateUiController`).
+  - Bundled the 66-book Bible in Basic English (`bible_bbe.json.gz`) and added downloadable public-domain offline translations (**BSB, WEB, KJV, ASV**) plus optional **ESV (Bring-Your-Own-Key)** in `BibleRepository` and `ScriptureTranslations`.
+  - Added downloadable public-domain devotional packs (*Morning and Evening*, *Faith's Checkbook*, *Daily Light on the Daily Path*, 1925 *Streams in the Desert*) and a custom HTTPS JSON/URL devotional importer (`DevotionalRepository`, `ScriptureLibrarySection`).
+  - Added JUnit unit tests in `ScriptureGateUnitTest.kt` and `DevotionalRepositoryUnitTest.kt`.
+
+### Changed
+- **Recent Block Calibration & UI Cleanup**:
+  - Enriched `LastBlockedItem` and `BlockedContentFeedbackDialog` with blocked URL/domain, matched keyword/snippet, app label, ML scores, and a **Whitelist Domain** button for fast-path blocks.
+  - Deduplicated **Review & Calibrate** (kept on `ShieldTab`, removed from `AdvancedTab`), consolidated duplicate Accessibility & Battery setup buttons on `ShieldTab`, and removed the Device Owner USB ADB setup UI from `AdvancedTab` while keeping Partner Lock intact.
+
+### Removed
+- **Redundant Community Blocklists**:
+  - Removed `CommunityBlocklist.kt`, `CommunityBlocklistWorker.kt`, `CommunityBlocklistTest.kt`, and Community Blocklist UI/sync hooks in favor of Network & DNS Protection (`SentinelDnsVpnService`).
+
 ## [0.17.0] - 2026-11-21 (`versionCode = 45`)
 ### Added
 - **MV3 Extension 512-dim YCbCr Perceptual Embeddings & Offscreen Visual Inference**:

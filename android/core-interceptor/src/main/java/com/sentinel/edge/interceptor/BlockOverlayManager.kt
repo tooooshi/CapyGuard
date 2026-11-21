@@ -105,9 +105,13 @@ class BlockOverlayManager(
         sourcePackage: String,
         capturedEmbedding: FloatArray? = null,
         similarityScore: Float = 0f,
+        urlOrDomain: String? = null,
+        matchedSnippet: String? = null,
         onAllowTemporarily: (() -> Unit)? = null
     ) {
-        if (LastInspectionContext.get() == null || LastInspectionContext.get()?.reason != reason) {
+        val resolvedAppLabel = resolveAppLabel(service, sourcePackage)
+        val existing = LastInspectionContext.get()
+        if (existing == null || existing.reason != reason) {
             LastInspectionContext.set(
                 LastBlockedItem(
                     timestamp = System.currentTimeMillis(),
@@ -117,7 +121,22 @@ class BlockOverlayManager(
                     classification = null,
                     embedding = capturedEmbedding,
                     matchedVectorId = null,
-                    similarityScore = similarityScore
+                    similarityScore = similarityScore,
+                    urlOrDomain = urlOrDomain,
+                    matchedSnippet = matchedSnippet,
+                    appLabel = resolvedAppLabel
+                )
+            )
+        } else if (
+            existing.appLabel == null ||
+            (urlOrDomain != null && existing.urlOrDomain == null) ||
+            (matchedSnippet != null && existing.matchedSnippet == null)
+        ) {
+            LastInspectionContext.set(
+                existing.copy(
+                    appLabel = existing.appLabel ?: resolvedAppLabel,
+                    urlOrDomain = existing.urlOrDomain ?: urlOrDomain,
+                    matchedSnippet = existing.matchedSnippet ?: matchedSnippet
                 )
             )
         }
@@ -222,6 +241,68 @@ class BlockOverlayManager(
         }
     }
 
+    /**
+     * Displays the fullscreen Scripture-Gated App Blocker overlay when a user opens a gated
+     * distraction app before earning a time-boxed pass via offline Bible reading.
+     */
+    fun showScriptureGateOverlay(
+        sourcePackage: String,
+        passDurationMinutes: Int,
+        minReadSeconds: Int,
+        onBeforeTransition: () -> Unit
+    ) {
+        mainHandler.post {
+            elementCoverController.dismissAllElementCoversImmediate()
+            if (isOverlayShowing) return@post
+
+            val appLabel = resolveAppLabel(service, sourcePackage)
+
+            val view = ScriptureGateOverlayViewFactory.createScriptureGateView(
+                context = service,
+                appLabel = appLabel,
+                passDurationMinutes = passDurationMinutes,
+                minReadSeconds = minReadSeconds,
+                onReadScripture = {
+                    onBeforeTransition()
+                    dismissOverlay()
+                    val intent = Intent("com.sentinel.edge.ACTION_SCRIPTURE_GATE").apply {
+                        setPackage(service.packageName)
+                        putExtra("extra_gated_package", sourcePackage)
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    }
+                    service.startActivity(intent)
+                },
+                onReturnHome = {
+                    onBeforeTransition()
+                    dismissOverlay()
+                    service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+                }
+            )
+            overlayView = view
+
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_FULLSCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.CENTER
+            }
+
+            try {
+                windowManager.addView(view, params)
+                isOverlayShowing = true
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to display Scripture Gate overlay", e)
+            }
+        }
+    }
+
     fun dismissOverlay() {
         mainHandler.post {
             if (isOverlayShowing && overlayView != null) {
@@ -313,5 +394,15 @@ class BlockOverlayManager(
                 service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
             }
         )
+    }
+
+    private fun resolveAppLabel(context: Context, sourcePackage: String): String {
+        return try {
+            val pm = context.packageManager
+            val appInfo = pm.getApplicationInfo(sourcePackage, 0)
+            pm.getApplicationLabel(appInfo).toString().ifBlank { sourcePackage }
+        } catch (_: Exception) {
+            sourcePackage
+        }
     }
 }

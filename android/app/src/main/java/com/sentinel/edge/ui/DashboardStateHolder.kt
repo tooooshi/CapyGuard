@@ -12,10 +12,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.text.AnnotatedString
-import com.sentinel.edge.decision.CommunityBlocklistPreset
+import com.sentinel.edge.decision.BibleRepository
 import com.sentinel.edge.decision.CustomFilterManager
+import com.sentinel.edge.decision.DevotionalRepository
 import com.sentinel.edge.decision.LastBlockedItem
 import com.sentinel.edge.decision.LastInspectionContext
+import com.sentinel.edge.decision.ScriptureGateManager
 import com.sentinel.edge.decision.UpstreamDnsProvider
 import com.sentinel.edge.decision.UpstreamDnsTransport
 import com.sentinel.edge.interceptor.SentinelDnsVpnService
@@ -23,7 +25,6 @@ import com.sentinel.edge.learning.VectorStoreRepository
 import com.sentinel.edge.policy.PartnerWebhookManager
 import com.sentinel.edge.policy.PolicyEnforcementManager
 import com.sentinel.edge.policy.WebhookAlertEvent
-import com.sentinel.edge.worker.CommunityBlocklistWorker
 import com.sentinel.edge.worker.PartnerHeartbeatWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -38,6 +39,9 @@ internal class DashboardStateHolder(
     private val vectorStore: VectorStoreRepository,
     private val customFilterManager: CustomFilterManager,
     private val webhookManager: PartnerWebhookManager,
+    val scriptureGateManager: ScriptureGateManager,
+    val bibleRepository: BibleRepository,
+    val devotionalRepository: DevotionalRepository,
     private val coroutineScope: CoroutineScope,
     val snackbarHostState: SnackbarHostState,
     initialShowFeedback: Boolean
@@ -72,17 +76,26 @@ internal class DashboardStateHolder(
     var webhookUrlInput by mutableStateOf(webhookManager.getWebhookUrl())
     var webhookLastStatus by mutableStateOf(webhookManager.getLastDispatchStatus())
 
-    var selectedCommunityPreset by mutableStateOf(customFilterManager.getCommunityPreset())
-    var communityCustomUrl by mutableStateOf(customFilterManager.getCommunityCustomUrl())
-    var communityAutoRefresh by mutableStateOf(customFilterManager.isCommunityAutoRefreshEnabled())
-    var communityDomainCount by mutableStateOf(customFilterManager.getCommunityDomainCount())
-    var communityLastUpdatedMs by mutableStateOf(customFilterManager.getCommunityLastUpdatedMs())
-    var isRefreshingCommunity by mutableStateOf(false)
-
     var vpnCoexistenceMode by mutableStateOf(customFilterManager.isVpnCoexistenceModeEnabled())
     var selectedDnsProvider by mutableStateOf(customFilterManager.getUpstreamDnsProvider())
     var selectedDnsTransport by mutableStateOf(customFilterManager.getUpstreamDnsTransport())
     var nextDnsProfileId by mutableStateOf(customFilterManager.getNextDnsProfileId())
+
+    val scriptureGate = ScriptureGateUiController(
+        scriptureGateManager = scriptureGateManager,
+        bibleRepository = bibleRepository,
+        devotionalRepository = devotionalRepository,
+        coroutineScope = coroutineScope,
+        getPartnerName = { policyStatus.partnerName },
+        requirePartnerUnlockOrRun = { condition, lockedMessage, action ->
+            requirePartnerUnlockOrRun(
+                condition = condition,
+                lockedMessage = lockedMessage,
+                action = action
+            )
+        },
+        showStatus = ::showStatus
+    )
 
     fun showStatus(message: String) {
         coroutineScope.launch {
@@ -111,15 +124,11 @@ internal class DashboardStateHolder(
         webhookEnabled = webhookManager.isEnabled()
         webhookUrlInput = webhookManager.getWebhookUrl()
         webhookLastStatus = webhookManager.getLastDispatchStatus()
-        selectedCommunityPreset = customFilterManager.getCommunityPreset()
-        communityCustomUrl = customFilterManager.getCommunityCustomUrl()
-        communityAutoRefresh = customFilterManager.isCommunityAutoRefreshEnabled()
-        communityDomainCount = customFilterManager.getCommunityDomainCount()
-        communityLastUpdatedMs = customFilterManager.getCommunityLastUpdatedMs()
         vpnCoexistenceMode = customFilterManager.isVpnCoexistenceModeEnabled()
         selectedDnsProvider = customFilterManager.getUpstreamDnsProvider()
         selectedDnsTransport = customFilterManager.getUpstreamDnsTransport()
         nextDnsProfileId = customFilterManager.getNextDnsProfileId()
+        scriptureGate.refresh()
     }
 
     private fun requirePartnerUnlockOrRun(
@@ -263,54 +272,6 @@ internal class DashboardStateHolder(
         whitelistedDomains = customFilterManager.getWhitelistedDomains()
     }
 
-    fun selectCommunityPreset(preset: CommunityBlocklistPreset) {
-        requirePartnerUnlockOrRun(
-            condition = preset == CommunityBlocklistPreset.NONE,
-            lockedMessage = "Partner PIN required to disable community blocklist."
-        ) {
-            selectedCommunityPreset = preset
-            customFilterManager.setCommunityPreset(preset)
-            communityDomainCount = customFilterManager.getCommunityDomainCount()
-            communityLastUpdatedMs = customFilterManager.getCommunityLastUpdatedMs()
-        }
-    }
-
-    fun updateCommunityCustomUrl(url: String) {
-        communityCustomUrl = url
-        customFilterManager.setCommunityCustomUrl(url)
-    }
-
-    fun toggleCommunityAutoRefresh(enabled: Boolean) {
-        requirePartnerUnlockOrRun(
-            condition = !enabled,
-            lockedMessage = "Partner PIN required to disable auto-refresh."
-        ) {
-            communityAutoRefresh = enabled
-            customFilterManager.setCommunityAutoRefreshEnabled(enabled)
-            if (enabled) {
-                CommunityBlocklistWorker.scheduleWeekly(context)
-            } else {
-                CommunityBlocklistWorker.cancel(context)
-            }
-        }
-    }
-
-    fun refreshCommunityNow() {
-        if (isRefreshingCommunity) return
-        isRefreshingCommunity = true
-        coroutineScope.launch {
-            val res = customFilterManager.refreshCommunityBlocklist()
-            isRefreshingCommunity = false
-            communityDomainCount = customFilterManager.getCommunityDomainCount()
-            communityLastUpdatedMs = customFilterManager.getCommunityLastUpdatedMs()
-            res.onSuccess { count ->
-                showStatus("Loaded $count community blocklist domains.")
-            }.onFailure { err ->
-                showStatus("Blocklist refresh failed: ${err.message}")
-            }
-        }
-    }
-
     fun toggleVpnCoexistence(wantCoexistence: Boolean) {
         requirePartnerUnlockOrRun(
             condition = wantCoexistence,
@@ -450,13 +411,27 @@ internal fun rememberDashboardStateHolder(
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val webhookManager = remember(context) { PartnerWebhookManager(context) }
-    return remember(context, policyManager, vectorStore, customFilterManager) {
+    val scriptureGateManager = remember(context) { ScriptureGateManager(context) }
+    val bibleRepository = remember(context) { BibleRepository(context.applicationContext) }
+    val devotionalRepository = remember(context) { DevotionalRepository(context.applicationContext) }
+    return remember(
+        context,
+        policyManager,
+        vectorStore,
+        customFilterManager,
+        scriptureGateManager,
+        bibleRepository,
+        devotionalRepository
+    ) {
         DashboardStateHolder(
             context = context,
             policyManager = policyManager,
             vectorStore = vectorStore,
             customFilterManager = customFilterManager,
             webhookManager = webhookManager,
+            scriptureGateManager = scriptureGateManager,
+            bibleRepository = bibleRepository,
+            devotionalRepository = devotionalRepository,
             coroutineScope = coroutineScope,
             snackbarHostState = snackbarHostState,
             initialShowFeedback = initialShowFeedback
