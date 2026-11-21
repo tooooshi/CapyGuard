@@ -92,11 +92,6 @@ class SentinelDnsVpnService : VpnService() {
                 return true
             }
 
-            // 2B. Check subscribed Community Blocklist (O(1) HashSet lookup, after whitelist)
-            if (customFilterManager?.isDomainInCommunityBlocklist(clean) == true) {
-                return true
-            }
-
             // 3. Built-in adult domain regex + substring match with O(1) LRU cache
             synchronized(builtInDomainCache) {
                 builtInDomainCache[clean]?.let { return it }

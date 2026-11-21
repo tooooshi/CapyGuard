@@ -14,6 +14,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.sentinel.edge.decision.CustomFilterManager
 import com.sentinel.edge.decision.DecisionEngine
+import com.sentinel.edge.decision.ScriptureGateManager
 import com.sentinel.edge.learning.VectorStoreRepository
 import com.sentinel.edge.ml.TFLiteEmbeddingEngine
 import com.sentinel.edge.policy.AccountabilityPasscodeManager
@@ -83,6 +84,7 @@ class SentinelAccessibilityService : AccessibilityService() {
     private lateinit var tfliteEngine: TFLiteEmbeddingEngine
     private lateinit var vectorStore: VectorStoreRepository
     private lateinit var customFilterManager: CustomFilterManager
+    private lateinit var scriptureGateManager: ScriptureGateManager
     private lateinit var accountabilityManager: AccountabilityPasscodeManager
     private lateinit var partnerWebhookManager: PartnerWebhookManager
     private lateinit var decisionEngine: DecisionEngine
@@ -119,9 +121,18 @@ class SentinelAccessibilityService : AccessibilityService() {
             reason: String,
             sourcePackage: String,
             embedding: FloatArray?,
-            similarity: Float
+            similarity: Float,
+            urlOrDomain: String?,
+            matchedSnippet: String?
         ) {
-            remediator.executeInterception(reason, sourcePackage, embedding, similarity)
+            remediator.executeInterception(
+                reason = reason,
+                sourcePackage = sourcePackage,
+                capturedEmbedding = embedding,
+                similarityScore = similarity,
+                urlOrDomain = urlOrDomain,
+                matchedSnippet = matchedSnippet
+            )
         }
 
         override fun onSecureWindowDetected(sourcePackage: String, extractedText: String) {
@@ -137,6 +148,7 @@ class SentinelAccessibilityService : AccessibilityService() {
             tfliteEngine = TFLiteEmbeddingEngine(applicationContext)
             vectorStore = VectorStoreRepository.create(applicationContext)
             customFilterManager = CustomFilterManager(applicationContext)
+            scriptureGateManager = ScriptureGateManager(applicationContext)
             accountabilityManager = AccountabilityPasscodeManager(applicationContext)
             partnerWebhookManager = PartnerWebhookManager(applicationContext)
             decisionEngine = DecisionEngine(tfliteEngine, vectorStore, customFilterManager)
@@ -206,6 +218,7 @@ class SentinelAccessibilityService : AccessibilityService() {
 
             if (handleIgnoredOrSystemPackage(sourcePackage, eventType)) return
             if (!isSupportedEventType(eventType)) return
+            if (tryHandleScriptureGate(sourcePackage, eventType, now)) return
 
             syncElementCoversForEvent(eventType)
 
@@ -242,6 +255,24 @@ class SentinelAccessibilityService : AccessibilityService() {
             Log.e(TAG, "Unhandled error in onAccessibilityEvent", t)
             screenshotPipeline.releaseFrameSlot()
         }
+    }
+
+    private fun tryHandleScriptureGate(sourcePackage: String, eventType: Int, now: Long): Boolean {
+        if (!::scriptureGateManager.isInitialized || throttle.isInInterceptionCooldown(now)) return false
+        val isForegroundMatch = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            currentActiveRootPackage() == sourcePackage
+        if (!isForegroundMatch || !scriptureGateManager.shouldGatePackage(sourcePackage, System.currentTimeMillis())) {
+            return false
+        }
+        throttle.cancelMediaPulses()
+        throttle.markInterception(now)
+        overlayManager.showScriptureGateOverlay(
+            sourcePackage = sourcePackage,
+            passDurationMinutes = scriptureGateManager.getPassDurationMinutes(),
+            minReadSeconds = scriptureGateManager.getMinReadSeconds(),
+            onBeforeTransition = { throttle.markInterception(throttle.now()) }
+        )
+        return true
     }
 
     private fun shouldSkipPackageInspection(

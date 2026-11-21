@@ -20,6 +20,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.sentinel.edge.decision.DecisionPatterns
 import com.sentinel.edge.decision.LastBlockedItem
 import com.sentinel.edge.learning.VectorStoreRepository
 import com.sentinel.edge.ui.theme.CapyGuardColors
@@ -53,13 +55,15 @@ import java.util.Locale
  * CapyGuard Zen Jetpack Compose dialog allowing users to calibrate the edge ML engine:
  * - 'Not NSFW' (False Positive): Removes closest matching embedding from VectorMemoryDatabase.
  * - 'Definitely NSFW' (True Positive): Ingests current frame's 512-dim embedding with confirmation label.
+ * - 'Whitelist this domain': Available on fast-path blocks when a domain is present.
  */
 @Composable
 fun BlockedContentFeedbackDialog(
     lastBlocked: LastBlockedItem?,
     vectorStore: VectorStoreRepository,
     onDismiss: () -> Unit,
-    onFeedbackProcessed: (String) -> Unit
+    onFeedbackProcessed: (String) -> Unit,
+    onWhitelistDomain: (String) -> Unit = {}
 ) {
     if (lastBlocked == null) {
         AlertDialog(
@@ -87,6 +91,9 @@ fun BlockedContentFeedbackDialog(
 
     val formattedTime = remember(lastBlocked.timestamp) {
         SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(lastBlocked.timestamp))
+    }
+    val domainCandidate = remember(lastBlocked.urlOrDomain, lastBlocked.reason) {
+        extractDomainCandidate(lastBlocked.urlOrDomain, lastBlocked.reason)
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -135,7 +142,7 @@ fun BlockedContentFeedbackDialog(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "App: ${lastBlocked.sourcePackage}",
+                                text = "App: ${lastBlocked.appLabel ?: lastBlocked.sourcePackage}",
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = CapyGuardColors.OnSurfaceSecondary,
@@ -146,6 +153,26 @@ fun BlockedContentFeedbackDialog(
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = CapyGuardColors.OnSurfaceSubtle
+                            )
+                        }
+
+                        if (!lastBlocked.urlOrDomain.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Site: ${lastBlocked.urlOrDomain}",
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
+
+                        if (!lastBlocked.matchedSnippet.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Matched: \"${lastBlocked.matchedSnippet}\"",
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = CapyGuardColors.OnSurfaceSecondary
                             )
                         }
 
@@ -167,6 +194,16 @@ fun BlockedContentFeedbackDialog(
                                 color = MaterialTheme.colorScheme.tertiary
                             )
                         }
+
+                        lastBlocked.classification?.let { cls ->
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "ML Scores — Neutral: ${formatPct(cls.neutral)} · Sexy: ${formatPct(cls.sexy)} · Porn: ${formatPct(cls.porn)} · Hentai: ${formatPct(cls.hentai)} · Drawings: ${formatPct(cls.drawings)}",
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = CapyGuardColors.OnSurfaceSubtle
+                            )
+                        }
                     }
                 }
 
@@ -182,6 +219,30 @@ fun BlockedContentFeedbackDialog(
                 }
 
                 if (!isProcessing) {
+                    if (lastBlocked.embedding == null && domainCandidate != null) {
+                        OutlinedButton(
+                            onClick = {
+                                onWhitelistDomain(domainCandidate)
+                                val msg = "Whitelisted '$domainCandidate'."
+                                feedbackStatus = msg
+                                onFeedbackProcessed(msg)
+                            },
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Text(
+                                text = "Whitelist this domain ($domainCandidate)",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -283,3 +344,9 @@ fun BlockedContentFeedbackDialog(
         }
     }
 }
+
+private fun formatPct(score: Float): String =
+    String.format(Locale.US, "%.0f%%", score * 100f)
+
+private fun extractDomainCandidate(urlOrDomain: String?, reason: String): String? =
+    DecisionPatterns.extractWhitelistDomainCandidate(urlOrDomain, reason)

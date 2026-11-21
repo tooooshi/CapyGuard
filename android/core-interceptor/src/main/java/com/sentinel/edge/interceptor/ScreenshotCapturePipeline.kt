@@ -31,7 +31,14 @@ internal class ScreenshotCapturePipeline(
         fun onSafeFrame()
         fun onUnsafeFrame()
         fun onTargetedCoversReady(sourcePackage: String, requests: List<BlockOverlayManager.ElementCoverRequest>)
-        fun onBlockTriggered(reason: String, sourcePackage: String, embedding: FloatArray?, similarity: Float)
+        fun onBlockTriggered(
+            reason: String,
+            sourcePackage: String,
+            embedding: FloatArray?,
+            similarity: Float,
+            urlOrDomain: String? = null,
+            matchedSnippet: String? = null
+        )
         fun onSecureWindowDetected(sourcePackage: String, extractedText: String)
     }
 
@@ -386,7 +393,9 @@ internal class ScreenshotCapturePipeline(
                         reason = primaryHit.decision.reason,
                         sourcePackage = sourcePackage,
                         embedding = primaryHit.decision.capturedEmbedding,
-                        similarity = primaryHit.decision.similarityScore
+                        similarity = primaryHit.decision.similarityScore,
+                        urlOrDomain = primaryHit.decision.urlOrDomain,
+                        matchedSnippet = primaryHit.decision.matchedSnippet
                     )
                 }
             } catch (e: Exception) {
@@ -424,7 +433,9 @@ internal class ScreenshotCapturePipeline(
                         reason = decision.reason,
                         sourcePackage = sourcePackage,
                         embedding = decision.capturedEmbedding,
-                        similarity = decision.similarityScore
+                        similarity = decision.similarityScore,
+                        urlOrDomain = decision.urlOrDomain,
+                        matchedSnippet = decision.matchedSnippet
                     )
                 } else {
                     callbacks.onSafeFrame()

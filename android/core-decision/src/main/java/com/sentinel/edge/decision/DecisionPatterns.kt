@@ -2,7 +2,7 @@ package com.sentinel.edge.decision
 
 import java.util.regex.Pattern
 
-internal object DecisionPatterns {
+object DecisionPatterns {
     // URL & Text Fast-Path Patterns (compiled once)
     val EXPLICIT_DOMAINS: Pattern = Pattern.compile(
         """(?i)\b(pornhub|xvideos|xnxx|redtube|xhamster|onlyfans|chaturbate|erome|rule34|nhentai|spankbang|youporn|beeg)\.(com|net|org|xxx|tv|to|cc)\b"""
@@ -633,4 +633,17 @@ internal object DecisionPatterns {
         if (denom <= 1e-6) return 0f
         return (dot / denom).toFloat().coerceIn(-1f, 1f)
     }
+
+    private val VALID_DOMAIN_HOSTNAME_REGEX = Regex("""^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$""")
+
+    fun isValidDomainHostname(host: String): Boolean {
+        val normalized = host.trim().lowercase(java.util.Locale.ROOT)
+        if (normalized.length !in 1..253 || !VALID_DOMAIN_HOSTNAME_REGEX.matches(normalized)) return false
+        val tld = normalized.substringAfterLast('.')
+        return tld.length >= 2 && tld.any { it in 'a'..'z' }
+    }
+
+    fun extractWhitelistDomainCandidate(urlOrDomain: String?, reason: String): String? =
+        urlOrDomain?.takeIf { it.isNotBlank() }?.let { extractHostsFromText(it).firstOrNull(::isValidDomainHostname) }
+            ?: extractHostsFromText(reason).firstOrNull(::isValidDomainHostname)
 }

@@ -64,13 +64,27 @@ fun ShieldTab(
     nightOwlModeEnabled: Boolean,
     isNightWatchActiveNow: Boolean,
     lastBlocked: LastBlockedItem?,
+    scriptureGateEnabled: Boolean,
+    scriptureGatedPackages: Set<String>,
+    scripturePassDurationMinutes: Int,
+    scriptureMinReadSeconds: Int,
+    scriptureTodayPassages: Int,
+    scriptureTotalPassages: Int,
     onToggleSocialFeedShield: (Boolean) -> Unit,
     onToggleTargetedElementCover: (Boolean) -> Unit,
     onToggleIncognitoGuard: (Boolean) -> Unit,
     onToggleSettingsSelfDefense: (Boolean) -> Unit,
     onToggleNightOwlMode: (Boolean) -> Unit,
+    onToggleScriptureGate: (Boolean) -> Unit,
+    onToggleScriptureGatedPackage: (String, Boolean) -> Unit,
+    onSelectScripturePassDuration: (Int) -> Unit,
+    onSelectScriptureMinReadSeconds: (Int) -> Unit,
+    onOpenScriptureReader: () -> Unit,
+    onRevokeAllScripturePasses: () -> Unit,
     onOpenFeedbackDialog: () -> Unit,
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    scriptureLibraryState: ScriptureLibraryState = ScriptureLibraryState(),
+    scriptureLibraryActions: ScriptureLibraryActions? = null
 ) {
     LazyColumn(
         modifier = Modifier
@@ -285,62 +299,43 @@ fun ShieldTab(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    if (isA11yActive && isBatteryUnrestricted) {
+                        Spacer(modifier = Modifier.height(12.dp))
 
-                    Button(
-                        onClick = {
-                            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                            }
-                            context.startActivity(intent)
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isA11yActive) {
-                                MaterialTheme.colorScheme.surfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            }
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                    ) {
-                        Text(
-                            text = if (isA11yActive) "Manage Accessibility Settings" else "Enable Screen Shield",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    OutlinedButton(
-                        onClick = {
-                            if (!isBatteryUnrestricted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                    data = Uri.parse("package:${context.packageName}")
+                        Button(
+                            onClick = {
+                                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
                                 }
-                                try {
-                                    context.startActivity(intent)
-                                } catch (_: Exception) {
-                                    val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                                    context.startActivity(fallback)
-                                }
-                            } else {
+                                context.startActivity(intent)
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Text(
+                                text = "Manage Accessibility Settings",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        OutlinedButton(
+                            onClick = {
                                 onShowMessage("Battery is already Unrestricted — CapyGuard stays awake 24/7.")
-                            }
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (isBatteryUnrestricted) CapyGuardColors.SuccessBorder else MaterialTheme.colorScheme.tertiary
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                    ) {
-                        if (isBatteryUnrestricted) {
+                            },
+                            border = BorderStroke(1.dp, CapyGuardColors.SuccessBorder),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                        ) {
                             Icon(
                                 imageVector = Icons.Rounded.CheckCircle,
                                 contentDescription = null,
@@ -349,16 +344,12 @@ fun ShieldTab(
                                     .size(16.dp)
                                     .padding(end = 4.dp)
                             )
+                            Text(
+                                text = "Battery Unrestricted (Anti-Sleep Active)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = CapyGuardColors.SuccessLight
+                            )
                         }
-                        Text(
-                            text = if (isBatteryUnrestricted) {
-                                "Battery Unrestricted (Anti-Sleep Active)"
-                            } else {
-                                "Keep Shield Alive (Unrestricted Battery)"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (isBatteryUnrestricted) CapyGuardColors.SuccessLight else CapyGuardColors.WarningText
-                        )
                     }
                 }
             }
@@ -459,7 +450,28 @@ fun ShieldTab(
             }
         }
 
-        // 4. Recent Block Compact Summary
+        // 4. Scripture-Gated App Blocker
+        item {
+            ScriptureGateCard(
+                context = context,
+                enabled = scriptureGateEnabled,
+                gatedPackages = scriptureGatedPackages,
+                passDurationMinutes = scripturePassDurationMinutes,
+                minReadSeconds = scriptureMinReadSeconds,
+                todayPassages = scriptureTodayPassages,
+                totalPassages = scriptureTotalPassages,
+                onToggleEnabled = onToggleScriptureGate,
+                onTogglePackage = onToggleScriptureGatedPackage,
+                onSelectPassDuration = onSelectScripturePassDuration,
+                onSelectMinReadSeconds = onSelectScriptureMinReadSeconds,
+                onOpenReader = onOpenScriptureReader,
+                onRevokeAllPasses = onRevokeAllScripturePasses,
+                libraryState = scriptureLibraryState,
+                libraryActions = scriptureLibraryActions
+            )
+        }
+
+        // 5. Recent Block Compact Summary
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -480,17 +492,35 @@ fun ShieldTab(
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text(
-                                    text = "App: ${lastBlocked.sourcePackage}",
+                                    text = "App: ${lastBlocked.appLabel ?: lastBlocked.sourcePackage}",
                                     fontSize = 12.sp,
                                     color = CapyGuardColors.WarningText,
                                     fontFamily = FontFamily.Monospace
                                 )
+                                if (!lastBlocked.urlOrDomain.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "Site: ${lastBlocked.urlOrDomain}",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.tertiary,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = lastBlocked.reason,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (!lastBlocked.matchedSnippet.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "Matched: \"${lastBlocked.matchedSnippet}\"",
+                                        fontSize = 11.sp,
+                                        color = CapyGuardColors.OnSurfaceSubtle,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.height(10.dp))

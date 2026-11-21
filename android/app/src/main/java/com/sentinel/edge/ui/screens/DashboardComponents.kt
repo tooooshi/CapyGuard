@@ -129,29 +129,6 @@ fun GuardToggleRow(
 }
 
 @Composable
-fun PolicyRow(label: String, active: Boolean) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Text(
-            text = if (active) "LOCKED" else "OPTIONAL",
-            color = if (active) CapyGuardColors.SuccessLight else CapyGuardColors.OnSurfaceSubtle,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Medium
-        )
-    }
-}
-
-@Composable
 fun capyOutlinedTextFieldColors(
     focusedBorderColor: Color = MaterialTheme.colorScheme.primary
 ): TextFieldColors {

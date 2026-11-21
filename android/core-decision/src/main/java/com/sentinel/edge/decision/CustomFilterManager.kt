@@ -39,13 +39,6 @@ class CustomFilterManager(
         private const val KEY_NIGHT_START_HOUR = "guard_night_start_hour"
         private const val KEY_NIGHT_END_HOUR = "guard_night_end_hour"
 
-        // Community Blocklist Subscriptions
-        private const val KEY_COMMUNITY_PRESET_ID = "community_blocklist_preset_id"
-        private const val KEY_COMMUNITY_CUSTOM_URL = "community_blocklist_custom_url"
-        private const val KEY_COMMUNITY_AUTO_REFRESH = "community_blocklist_auto_refresh"
-        private const val KEY_COMMUNITY_LAST_UPDATED_MS = "community_blocklist_last_updated_ms"
-        private const val KEY_COMMUNITY_DOMAIN_COUNT = "community_blocklist_domain_count"
-
         // P2.1 Encrypted Upstream DNS & VPN Coexistence
         private const val KEY_UPSTREAM_DNS_PROVIDER = "dns_upstream_provider"
         private const val KEY_UPSTREAM_DNS_TRANSPORT = "dns_upstream_transport"
@@ -174,16 +167,11 @@ class CustomFilterManager(
             encryptedPrefsName = ENCRYPTED_PREFS_NAME
         )
 
-    private val communityStore = CommunityBlocklistStore(context.applicationContext)
-
     @Volatile
     private var cachedBlockedTerms: List<String>? = null
 
     @Volatile
     private var cachedWhitelistedDomains: List<String>? = null
-
-    @Volatile
-    private var cachedCommunityDomains: Set<String>? = null
 
     @Volatile
     private var cachedNightWatchActive: Boolean = false
@@ -201,7 +189,6 @@ class CustomFilterManager(
         when (key) {
             KEY_CUSTOM_BLOCKED -> cachedBlockedTerms = null
             KEY_WHITELISTED -> cachedWhitelistedDomains = null
-            KEY_COMMUNITY_LAST_UPDATED_MS -> cachedCommunityDomains = null
             KEY_NIGHT_OWL_MODE, KEY_NIGHT_START_HOUR, KEY_NIGHT_END_HOUR -> lastNightWatchCheckMs = 0L
             KEY_UPSTREAM_DNS_PROVIDER,
             KEY_UPSTREAM_DNS_TRANSPORT,
@@ -492,83 +479,6 @@ class CustomFilterManager(
             .putInt(KEY_NIGHT_END_HOUR, snapshot.nightEndHour)
             .apply()
         return true
-    }
-
-    // --- Community Blocklist Subscriptions ---
-
-    fun getCommunityPreset(): CommunityBlocklistPreset =
-        CommunityBlocklistPreset.fromId(prefs.getString(KEY_COMMUNITY_PRESET_ID, CommunityBlocklistPreset.NONE.id))
-
-    @Synchronized
-    fun setCommunityPreset(preset: CommunityBlocklistPreset) {
-        prefs.edit().putString(KEY_COMMUNITY_PRESET_ID, preset.id).apply()
-        if (preset == CommunityBlocklistPreset.NONE) {
-            clearCommunityBlocklist()
-        }
-    }
-
-    fun getCommunityCustomUrl(): String =
-        prefs.getString(KEY_COMMUNITY_CUSTOM_URL, "") ?: ""
-
-    @Synchronized
-    fun setCommunityCustomUrl(url: String) {
-        prefs.edit().putString(KEY_COMMUNITY_CUSTOM_URL, url.trim()).apply()
-    }
-
-    fun isCommunityAutoRefreshEnabled(): Boolean =
-        prefs.getBoolean(KEY_COMMUNITY_AUTO_REFRESH, false)
-
-    @Synchronized
-    fun setCommunityAutoRefreshEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_COMMUNITY_AUTO_REFRESH, enabled).apply()
-    }
-
-    fun getCommunityLastUpdatedMs(): Long =
-        prefs.getLong(KEY_COMMUNITY_LAST_UPDATED_MS, 0L)
-
-    fun getCommunityDomainCount(): Int =
-        prefs.getInt(KEY_COMMUNITY_DOMAIN_COUNT, 0)
-
-    fun getActiveCommunityUrl(): String? {
-        val preset = getCommunityPreset()
-        return when (preset) {
-            CommunityBlocklistPreset.NONE -> null
-            CommunityBlocklistPreset.CUSTOM -> getCommunityCustomUrl().takeIf { it.startsWith("https://", ignoreCase = true) }
-            else -> preset.url
-        }
-    }
-
-    fun isDomainInCommunityBlocklist(domain: String): Boolean {
-        val set = cachedCommunityDomains ?: synchronized(this) {
-            cachedCommunityDomains ?: communityStore.loadFromDisk().also { cachedCommunityDomains = it }
-        }
-        return CommunityBlocklistParser.isDomainBlocked(domain, set)
-    }
-
-    suspend fun refreshCommunityBlocklist(): Result<Int> {
-        val url = getActiveCommunityUrl()
-            ?: return Result.failure(IllegalStateException("No active HTTPS community blocklist configured"))
-        val result = communityStore.downloadAndSave(url)
-        result.onSuccess { count ->
-            synchronized(this) {
-                cachedCommunityDomains = null
-            }
-            prefs.edit()
-                .putInt(KEY_COMMUNITY_DOMAIN_COUNT, count)
-                .putLong(KEY_COMMUNITY_LAST_UPDATED_MS, System.currentTimeMillis())
-                .apply()
-        }
-        return result
-    }
-
-    @Synchronized
-    fun clearCommunityBlocklist() {
-        communityStore.clear()
-        cachedCommunityDomains = emptySet()
-        prefs.edit()
-            .putInt(KEY_COMMUNITY_DOMAIN_COUNT, 0)
-            .putLong(KEY_COMMUNITY_LAST_UPDATED_MS, System.currentTimeMillis())
-            .apply()
     }
 }
 

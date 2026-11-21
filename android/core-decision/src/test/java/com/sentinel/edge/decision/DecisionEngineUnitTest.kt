@@ -1012,6 +1012,76 @@ class DecisionEngineUnitTest {
         )
     }
 
+    @Test
+    fun `extractUrlOrDomain extracts host and evaluateScreenFrameCore preserves urlOrDomain`() {
+        assertNull(DecisionEngine.extractUrlOrDomain(""))
+        assertNull(DecisionEngine.extractUrlOrDomain("   "))
+        assertEquals("example.com", DecisionEngine.extractUrlOrDomain("https://example.com/path?q=1"))
+        assertEquals("www.instagram.com", DecisionEngine.extractUrlOrDomain("www.instagram.com/explore/"))
+
+        val hardBlockResult = DecisionEngine.evaluateScreenFrameCore(
+            classification = ClassificationResult(
+                neutral = 0.05f,
+                sexy = 0.05f,
+                porn = 0.90f,
+                hentai = 0.0f,
+                drawings = 0.0f,
+                embedding = floatArrayOf(),
+                zone = InferenceZone.HARD_BLOCK,
+                inferenceTimeMs = 12L
+            ),
+            sourcePackage = "com.android.chrome",
+            urlBarText = "https://sub.example.org/page"
+        )
+        assertTrue(hardBlockResult.shouldBlock)
+        assertEquals("sub.example.org", hardBlockResult.urlOrDomain)
+    }
+
+    @Test
+    fun `extractWhitelistDomainCandidate and isValidDomainHostname reject non-domains, IPv4s, and plain reason words`() {
+        assertTrue(DecisionPatterns.isValidDomainHostname("example.org"))
+        assertTrue(DecisionPatterns.isValidDomainHostname("sub.example.com"))
+        assertFalse(DecisionPatterns.isValidDomainHostname(""))
+        assertFalse(DecisionPatterns.isValidDomainHostname("social"))
+        assertFalse(DecisionPatterns.isValidDomainHostname("about:blank"))
+        assertFalse(DecisionPatterns.isValidDomainHostname("192.168.1.1"))
+        assertFalse(DecisionPatterns.isValidDomainHostname("-invalid.com"))
+
+        // Null, blank, about:blank, and search queries without a domain in reason must return null
+        assertNull(DecisionPatterns.extractWhitelistDomainCandidate(null, "Social Feed Shield (Instagram): bikini"))
+        assertNull(DecisionPatterns.extractWhitelistDomainCandidate("", "Social Feed Shield (Instagram): bikini"))
+        assertNull(DecisionPatterns.extractWhitelistDomainCandidate("   ", "Social Feed Shield (Instagram): bikini"))
+        assertNull(DecisionPatterns.extractWhitelistDomainCandidate("about:blank", "Social Feed Shield (Instagram): bikini"))
+        assertNull(DecisionPatterns.extractWhitelistDomainCandidate("how to bake bread", "Visual NSFW Guard"))
+
+        // IPv4s must be rejected
+        assertNull(DecisionPatterns.extractWhitelistDomainCandidate("192.168.1.1", "Visual NSFW Guard"))
+        assertNull(DecisionPatterns.extractWhitelistDomainCandidate("http://192.168.1.1:8080/login", "Visual NSFW Guard"))
+
+        // Valid URLs and bare domains in urlOrDomain
+        assertEquals(
+            "sub.example.com",
+            DecisionPatterns.extractWhitelistDomainCandidate("https://sub.example.com/path?x=1", "Visual NSFW Guard")
+        )
+        assertEquals(
+            "example.org",
+            DecisionPatterns.extractWhitelistDomainCandidate("example.org", "Visual NSFW Guard")
+        )
+
+        // Reason strings without domains vs with domains
+        assertNull(
+            DecisionPatterns.extractWhitelistDomainCandidate(null, "Social Feed Shield (Instagram): bikini")
+        )
+        assertEquals(
+            "pornhub.com",
+            DecisionPatterns.extractWhitelistDomainCandidate(null, "Explicit domain blocked: pornhub.com")
+        )
+        assertEquals(
+            "pornhub.com",
+            DecisionPatterns.extractWhitelistDomainCandidate("about:blank", "Explicit domain blocked: pornhub.com")
+        )
+    }
+
     private fun generateDeterministicUnitVector(seedKey: String, dimensions: Int = 512): FloatArray {
         val vec = FloatArray(dimensions)
         var hash = seedKey.hashCode()

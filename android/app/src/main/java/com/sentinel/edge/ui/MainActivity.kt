@@ -18,6 +18,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var vectorStore: VectorStoreRepository
     private lateinit var customFilterManager: CustomFilterManager
     private var showFeedbackState by mutableStateOf(false)
+    private var scriptureGatePackageState by mutableStateOf<String?>(null)
+    private var scriptureGateTriggerNonce by mutableStateOf(0)
     private var resumeTrigger by mutableStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -27,7 +29,7 @@ class MainActivity : ComponentActivity() {
         vectorStore = VectorStoreRepository.create(applicationContext)
         customFilterManager = CustomFilterManager(applicationContext)
 
-        showFeedbackState = intent?.action == "com.sentinel.edge.ACTION_FEEDBACK"
+        handleIntent(intent)
 
         setContent {
             CapyGuardTheme {
@@ -36,6 +38,8 @@ class MainActivity : ComponentActivity() {
                     vectorStore = vectorStore,
                     customFilterManager = customFilterManager,
                     initialShowFeedback = showFeedbackState,
+                    initialScripturePackage = scriptureGatePackageState,
+                    scriptureGateTriggerNonce = scriptureGateTriggerNonce,
                     resumeKey = resumeTrigger
                 )
             }
@@ -45,14 +49,24 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent?.action == "com.sentinel.edge.ACTION_FEEDBACK") {
-            showFeedbackState = true
-        }
+        handleIntent(intent)
         resumeTrigger++
     }
 
     override fun onResume() {
         super.onResume()
         resumeTrigger++
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        when (intent?.action) {
+            "com.sentinel.edge.ACTION_FEEDBACK" -> {
+                showFeedbackState = true
+            }
+            "com.sentinel.edge.ACTION_SCRIPTURE_GATE" -> {
+                scriptureGatePackageState = intent.getStringExtra("extra_gated_package")
+                scriptureGateTriggerNonce++
+            }
+        }
     }
 }
