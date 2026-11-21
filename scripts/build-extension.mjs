@@ -14,6 +14,7 @@ fs.mkdirSync(distDir, { recursive: true });
 const entryPoints = [
   path.join(srcDir, 'background.ts'),
   path.join(srcDir, 'content.ts'),
+  path.join(srcDir, 'offscreen.ts'),
   path.join(srcDir, 'popup.ts'),
   path.join(srcDir, 'options.ts'),
   path.join(srcDir, 'blocked.ts'),

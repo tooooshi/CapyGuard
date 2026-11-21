@@ -6,6 +6,22 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.17.0] - 2026-11-21 (`versionCode = 41`)
+### Added
+- **MV3 Extension 512-dim YCbCr Perceptual Embeddings & Offscreen Visual Inference**:
+  - Ported the `224x224` 512-dimensional L2-normalized YCbCr spatial perceptual descriptor and skin-cluster estimator to `extension/src/core/perceptualEmbedding.ts` (`perceptualEmbedding.test.ts`).
+  - Added an MV3 `offscreen` document (`extension/src/offscreen.ts`, `extension/static/offscreen.html`) and wired `background.ts` / `content.ts` to decode cross-origin page images without CORS canvas tainting when same-origin sampling is blocked.
+- **Accessibility Window-Tree JVM Test Harness**:
+  - Added the pure-Kotlin `InspectableNode` adapter in `AccessibilityTreeInspector.kt` and `AccessibilityTreeInspectorTest.kt` covering Chrome channel separation, WebView node-budget prioritization, Incognito Guard isolation, social media candidate filtering, embedded `WebView` detection, and Settings Self-Defense.
+
+### Performance
+- **Fast-Path `O(1)` Domain `HashSet` Lookup & Allocation Reduction**:
+  - Added pre-computed `EXPLICIT_DOMAIN_SET` (91 root×TLD domains) with `O(1)` label-walking lookup helpers in `DecisionPatterns.kt` and single-pass payload lowercasing / host extraction in `DecisionEngine.kt` (`DecisionEngineUnitTest.kt`).
+
+### Documentation
+- **KDoc Alignment**:
+  - Updated KDoc and inline comments in `TFLiteEmbeddingEngine.kt`, `ClassificationResult.kt`, and `DecisionEngine.kt` to accurately document the single-tensor MobileNetV2 NSFW model (`mobilenet_v3_nsfw_quant.tflite`) paired with the lazy 512-dim YCbCr spatial perceptual descriptor.
+
 ## [0.16.0] - 2026-11-20 (`versionCode = 40`)
 ### Security
 - **Externalized Android Release Signing & R8 Release APKs**:

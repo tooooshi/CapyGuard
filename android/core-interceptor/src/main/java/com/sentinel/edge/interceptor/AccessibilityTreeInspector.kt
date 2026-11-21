@@ -7,7 +7,7 @@ import com.sentinel.edge.decision.DecisionEngine
 
 internal data class MediaNodeCandidate(
     val bounds: CoverBounds,
-    val nodeRef: AccessibilityNodeInfo,
+    val nodeRef: AccessibilityNodeInfo? = null,
     val contentDesc: String = "",
     val viewId: String = ""
 )
@@ -22,6 +22,49 @@ internal data class WindowInspectionResult(
     val mediaCandidates: List<MediaNodeCandidate> = emptyList()
 )
 
+internal interface InspectableNode {
+    val text: String
+    val contentDescription: String
+    val viewIdResourceName: String
+    val className: String
+    val isSelectedOrChecked: Boolean
+    val isVisibleToUser: Boolean
+    val childCount: Int
+    val parent: InspectableNode?
+    val rawNodeRef: AccessibilityNodeInfo?
+    fun getChild(index: Int): InspectableNode?
+    fun boundsInScreen(): CoverBounds?
+}
+
+private class AndroidInspectableNode(
+    private val node: AccessibilityNodeInfo
+) : InspectableNode {
+    override val text: String get() = node.text?.toString() ?: ""
+    override val contentDescription: String get() = node.contentDescription?.toString() ?: ""
+    override val viewIdResourceName: String get() = node.viewIdResourceName ?: ""
+    override val className: String get() = node.className?.toString() ?: ""
+    override val isSelectedOrChecked: Boolean get() = node.isSelected || node.isChecked
+    override val isVisibleToUser: Boolean
+        get() = try { node.isVisibleToUser } catch (_: Throwable) { true }
+    override val childCount: Int get() = node.childCount
+    override val parent: InspectableNode?
+        get() = try { node.parent?.let(::AndroidInspectableNode) } catch (_: Throwable) { null }
+    override val rawNodeRef: AccessibilityNodeInfo get() = node
+
+    override fun getChild(index: Int): InspectableNode? =
+        node.getChild(index)?.let(::AndroidInspectableNode)
+
+    override fun boundsInScreen(): CoverBounds? {
+        val rect = Rect()
+        return try {
+            node.getBoundsInScreen(rect)
+            if (rect.isEmpty) null else CoverBounds(rect.left, rect.top, rect.right, rect.bottom)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+}
+
 internal object AccessibilityTreeInspector {
     fun isWebViewContainerNode(className: String, viewId: String): Boolean {
         val lowerClass = className.lowercase()
@@ -33,20 +76,17 @@ internal object AccessibilityTreeInspector {
                 lowerId.contains("web_contents")
     }
 
-    fun isNodeInsideWebView(node: AccessibilityNodeInfo?): Boolean {
-        var current: AccessibilityNodeInfo? = node
+    fun isNodeInsideWebView(node: AccessibilityNodeInfo?): Boolean =
+        isNodeInsideWebView(node?.let(::AndroidInspectableNode))
+
+    internal fun isNodeInsideWebView(node: InspectableNode?): Boolean {
+        var current: InspectableNode? = node
         var depth = 0
         while (current != null && depth < 64) {
-            val cls = current.className?.toString() ?: ""
-            val id = current.viewIdResourceName ?: ""
-            if (isWebViewContainerNode(cls, id)) {
+            if (isWebViewContainerNode(current.className, current.viewIdResourceName)) {
                 return true
             }
-            current = try {
-                current.parent
-            } catch (_: Throwable) {
-                null
-            }
+            current = current.parent
             depth++
         }
         return false
@@ -69,18 +109,30 @@ internal object AccessibilityTreeInspector {
         isPrimaryVisualPkg: Boolean,
         event: AccessibilityEvent? = null,
         density: Float = 1f
+    ): WindowInspectionResult = inspectInspectableTree(
+        roots = roots.map(::AndroidInspectableNode),
+        pkg = pkg,
+        isPrimaryVisualPkg = isPrimaryVisualPkg,
+        event = event,
+        density = density
+    )
+
+    internal fun inspectInspectableTree(
+        roots: List<InspectableNode>,
+        pkg: String,
+        isPrimaryVisualPkg: Boolean,
+        event: AccessibilityEvent? = null,
+        density: Float = 1f
     ): WindowInspectionResult {
         val bodyBuilder = StringBuilder()
         val urlBarBuilder = StringBuilder()
         val mediaAltBuilder = StringBuilder()
 
         // Prioritize native browser chrome nodes before WebView/GeckoView subtrees so the node budget is never starved
-        val chromeQueue = ArrayDeque<Pair<AccessibilityNodeInfo, Boolean>>()
-        val webViewQueue = ArrayDeque<Pair<AccessibilityNodeInfo, Boolean>>()
+        val chromeQueue = ArrayDeque<Pair<InspectableNode, Boolean>>()
+        val webViewQueue = ArrayDeque<Pair<InspectableNode, Boolean>>()
         for (r in roots) {
-            val rootClass = r.className?.toString() ?: ""
-            val rootId = r.viewIdResourceName ?: ""
-            if (isWebViewContainerNode(rootClass, rootId) || isNodeInsideWebView(r)) {
+            if (isWebViewContainerNode(r.className, r.viewIdResourceName) || isNodeInsideWebView(r)) {
                 webViewQueue.add(r to true)
             } else {
                 chromeQueue.add(r to false)
@@ -126,11 +178,11 @@ internal object AccessibilityTreeInspector {
             }
             inspectedNodes++
 
-            val nodeText = node.text?.toString() ?: ""
-            val nodeDesc = node.contentDescription?.toString() ?: ""
-            val viewId = node.viewIdResourceName ?: ""
-            val className = node.className?.toString() ?: ""
-            val isNodeSelected = node.isSelected || node.isChecked
+            val nodeText = node.text
+            val nodeDesc = node.contentDescription
+            val viewId = node.viewIdResourceName
+            val className = node.className
+            val isNodeSelected = node.isSelectedOrChecked
             val nodeInWebView = parentInWebView || isWebViewContainerNode(className, viewId)
 
             if (!isBrowser && !hasEmbeddedWebOrAd && DecisionEngine.isEmbeddedWebViewOrAdNode(className, viewId, nodeDesc)) {
@@ -168,25 +220,19 @@ internal object AccessibilityTreeInspector {
 
             if (isImageOrMediaNode &&
                 (isPrimaryVisualPkg || hasEmbeddedWebOrAd) &&
-                mediaCandidates.size < ElementCoverLayout.MAX_RAW_MEDIA_CANDIDATES
+                mediaCandidates.size < ElementCoverLayout.MAX_RAW_MEDIA_CANDIDATES &&
+                node.isVisibleToUser
             ) {
-                val visible = try { node.isVisibleToUser } catch (_: Throwable) { true }
-                if (visible) {
-                    val rect = Rect()
-                    try {
-                        node.getBoundsInScreen(rect)
-                        if (!rect.isEmpty && rect.width() >= minMediaPx && rect.height() >= minMediaPx) {
-                            mediaCandidates.add(
-                                MediaNodeCandidate(
-                                    bounds = CoverBounds(rect.left, rect.top, rect.right, rect.bottom),
-                                    nodeRef = node,
-                                    contentDesc = nodeDesc,
-                                    viewId = viewId
-                                )
-                            )
-                        }
-                    } catch (_: Throwable) {
-                    }
+                val bounds = node.boundsInScreen()
+                if (bounds != null && bounds.width >= minMediaPx && bounds.height >= minMediaPx) {
+                    mediaCandidates.add(
+                        MediaNodeCandidate(
+                            bounds = bounds,
+                            nodeRef = node.rawNodeRef,
+                            contentDesc = nodeDesc,
+                            viewId = viewId
+                        )
+                    )
                 }
             }
 
@@ -214,9 +260,7 @@ internal object AccessibilityTreeInspector {
                 if (nodeInWebView) {
                     webViewQueue.add(child to true)
                 } else {
-                    val childClass = child.className?.toString() ?: ""
-                    val childId = child.viewIdResourceName ?: ""
-                    if (isWebViewContainerNode(childClass, childId)) {
+                    if (isWebViewContainerNode(child.className, child.viewIdResourceName)) {
                         webViewQueue.add(child to true)
                     } else {
                         chromeQueue.add(child to false)

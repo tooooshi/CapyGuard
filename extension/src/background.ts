@@ -15,6 +15,7 @@ import type {
   ExtensionState,
   FalsePositiveResponse,
   GenericErrorResponse,
+  OffscreenClassifyImagesResponse,
   PartnerTokenResponse,
   PolicyExportResponse,
   PolicyImportResponse,
@@ -195,6 +196,53 @@ export async function handleMessage(
         };
       }
 
+      let probabilities = msg.payload.perceptualProbabilities;
+      let customVector = msg.payload.perceptualVector;
+
+      interface ChromeOffscreenApi {
+        hasDocument?: () => Promise<boolean>;
+        createDocument?: (params: {
+          url: string;
+          reasons: string[];
+          justification: string;
+        }) => Promise<void>;
+      }
+      const chromeOffscreen =
+        typeof chrome !== 'undefined'
+          ? (chrome as typeof chrome & { offscreen?: ChromeOffscreenApi }).offscreen
+          : undefined;
+
+      if (
+        !customVector &&
+        msg.payload.imageUrls &&
+        msg.payload.imageUrls.length > 0 &&
+        typeof chromeOffscreen?.createDocument === 'function'
+      ) {
+        try {
+          const hasDoc =
+            typeof chromeOffscreen.hasDocument === 'function'
+              ? await chromeOffscreen.hasDocument()
+              : false;
+          if (!hasDoc) {
+            await chromeOffscreen.createDocument({
+              url: 'offscreen.html',
+              reasons: ['DOM_SCRAPING'],
+              justification: 'Decode cross-origin page images on-device for 512-dim perceptual classification.',
+            });
+          }
+          const offscreenResult = (await chrome.runtime.sendMessage({
+            type: 'CAPYGUARD_OFFSCREEN_CLASSIFY_IMAGES',
+            imageUrls: msg.payload.imageUrls,
+          })) as OffscreenClassifyImagesResponse | undefined;
+          if (offscreenResult?.ok && offscreenResult.probabilities && offscreenResult.vector) {
+            probabilities = offscreenResult.probabilities;
+            customVector = offscreenResult.vector;
+          }
+        } catch {
+          // Offscreen document unavailable (e.g., Firefox or test harness); proceed with text/DOM signals
+        }
+      }
+
       const isIncognito = Boolean(msg.payload.isIncognito || sender.tab?.incognito);
       const result = evaluateWithPolicy(
         {
@@ -202,8 +250,8 @@ export async function handleMessage(
           visibleText: msg.payload.visibleText,
           mediaAltText: msg.payload.mediaAltText,
           isIncognito,
-          probabilities: msg.payload.perceptualProbabilities,
-          customVector: msg.payload.perceptualVector,
+          probabilities,
+          customVector,
           inWebView: true,
         },
         state.policy,

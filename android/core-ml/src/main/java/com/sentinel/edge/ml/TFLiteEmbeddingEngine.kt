@@ -55,15 +55,21 @@ internal class SafeDHashRingBuffer(
 
 /**
  * TFLiteEmbeddingEngine
- * 
- * Production-grade edge inference engine utilizing MobileNetV3 backbone configured with:
- * - Output 0: 5-class classification probabilities [Neutral, Sexy, Porn, Hentai, Drawings]
- * - Output 1: 512-dimension penultimate feature vector (embedding)
- * 
+ *
+ * Production-grade hybrid edge inference engine combining:
+ * - **Single-tensor TFLite model:** GantMan's quantized MobileNetV2 NSFW weights
+ *   (`mobilenet_v3_nsfw_quant.tflite`, executed on 2-thread XNNPACK CPU) outputting 5-class
+ *   probabilities (`[Neutral, Sexy, Porn, Hentai, Drawings]`), plus optional dual-tensor support
+ *   if a custom 2-output model is ever dropped in.
+ * - **Lazy 512-dim L2-normalized spatial YCbCr perceptual embedding:** Computed only on
+ *   `AMBIGUOUS` or `HARD_BLOCK` frames (skipped on `SAFE` live frames) to power the Room k-NN
+ *   vector memory store, and used as a 100% on-device heuristic fallback if the TFLite asset is absent.
+ *
  * Features:
- * - Zero GC allocation hot path: reuses pre-allocated DirectByteBuffers.
- * - Hardware acceleration fallback chain: GPU Delegate -> NNAPI -> Multi-threaded CPU.
- * - Multi-class probability extraction and threshold zone segmentation.
+ * - 4-stage visual funnel: 64-bit dHash frame-diff gate -> coarse skin/color activity pre-filter ->
+ *   TFLite 5-class CNN inference -> lazy 512-dim YCbCr descriptor extraction.
+ * - Zero GC allocation hot path: reuses pre-allocated DirectByteBuffers and pixel arrays.
+ * - Battery-optimized 2-thread XNNPACK CPU execution (avoids persistent background GPU context drain).
  */
 class TFLiteEmbeddingEngine(
     private val context: Context,
@@ -95,7 +101,7 @@ class TFLiteEmbeddingEngine(
         order(ByteOrder.nativeOrder())
     }
 
-    // Pre-allocated outputs for dual-tensor extraction
+    // Pre-allocated outputs for single-tensor 5-class probabilities (plus optional 2nd tensor if a custom dual-output model is loaded)
     private val logitsOutput = Array(1) { FloatArray(NUM_CLASSES) }
     private val embeddingsOutput = Array(1) { FloatArray(EMBEDDING_DIM) }
     private val emptySafeEmbedding = FloatArray(0)

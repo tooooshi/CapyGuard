@@ -8,6 +8,23 @@ internal object DecisionPatterns {
         """(?i)\b(pornhub|xvideos|xnxx|redtube|xhamster|onlyfans|chaturbate|erome|rule34|nhentai|spankbang|youporn|beeg)\.(com|net|org|xxx|tv|to|cc)\b"""
     )
 
+    private val EXPLICIT_DOMAIN_ROOTS = arrayOf(
+        "pornhub", "xvideos", "xnxx", "redtube", "xhamster", "onlyfans",
+        "chaturbate", "erome", "rule34", "nhentai", "spankbang", "youporn", "beeg"
+    )
+    private val EXPLICIT_DOMAIN_TLDS = arrayOf("com", "net", "org", "xxx", "tv", "to", "cc")
+
+    // Pre-computed O(1) HashSet of all 91 explicit "<root>.<tld>" combinations in lowercase
+    val EXPLICIT_DOMAIN_SET: HashSet<String> = HashSet<String>(
+        EXPLICIT_DOMAIN_ROOTS.size * EXPLICIT_DOMAIN_TLDS.size * 2
+    ).apply {
+        for (root in EXPLICIT_DOMAIN_ROOTS) {
+            for (tld in EXPLICIT_DOMAIN_TLDS) {
+                add("$root.$tld")
+            }
+        }
+    }
+
     val EXPLICIT_KEYWORDS: Pattern = Pattern.compile(
         """(?i)\b(nsfw|hardcore|gangbang|hentai|pornography|fetish|milf|xxx|incest|erotic)\b"""
     )
@@ -80,7 +97,7 @@ internal object DecisionPatterns {
         """(?i)\b(password\s+manager|saved\s+passwords|check\s+passwords|save\s+password|use\s+saved\s+password|payment\s+methods|credit\s+cards|safety\s+check|autofill\s+and\s+passwords|autofill|auto-fill|passkey|passkeys|webauthn|use\s+your\s+screen\s+lock|verify\s+it'?s\s+you|verify\s+your\s+identity|biometric|fingerprint|face\s+unlock|protected\s+content|widevine|hdcp)\b"""
     )
 
-    val SOCIAL_APP_PACKAGES = setOf(
+    val SOCIAL_APP_PACKAGES = hashSetOf(
         "com.instagram.android",
         "com.instagram.barcelona",
         "com.facebook.katana",
@@ -94,7 +111,7 @@ internal object DecisionPatterns {
         "com.google.android.youtube"
     )
 
-    val BROWSER_PACKAGES = setOf(
+    val BROWSER_PACKAGES = hashSetOf(
         "com.android.chrome",
         "com.chrome.beta",
         "com.chrome.dev",
@@ -120,7 +137,7 @@ internal object DecisionPatterns {
         "mark.via"
     )
 
-    val SOCIAL_WEB_DOMAINS: Set<String> = setOf(
+    val SOCIAL_WEB_DOMAINS: HashSet<String> = hashSetOf(
         "instagram.com",
         "threads.net",
         "facebook.com",
@@ -136,7 +153,7 @@ internal object DecisionPatterns {
         "youtu.be"
     )
 
-    val SEARCH_ENGINE_DOMAINS: Set<String> = setOf(
+    val SEARCH_ENGINE_DOMAINS: HashSet<String> = hashSetOf(
         "google.com",
         "bing.com",
         "duckduckgo.com",
@@ -155,8 +172,8 @@ internal object DecisionPatterns {
 
     val WHITESPACE_SPLIT = Regex("""\s+""")
 
-    fun extractHostFromToken(token: String): String? {
-        var candidate = token.trim().lowercase()
+    fun extractHostFromToken(token: String, isLowercase: Boolean = false): String? {
+        var candidate = if (isLowercase) token.trim() else token.trim().lowercase()
         if (candidate.isEmpty()) return null
 
         val schemeIdx = candidate.indexOf("://")
@@ -198,6 +215,62 @@ internal object DecisionPatterns {
     }
 
     /**
+     * Single-pass candidate authority host extraction across whitespace-delimited tokens.
+     * Avoids redundant lowercasing when [isLowercase] is true.
+     */
+    fun extractHostsFromText(text: String, isLowercase: Boolean = false): List<String> {
+        if (text.isBlank()) return emptyList()
+        val normalized = if (isLowercase) text.trim() else text.trim().lowercase()
+        if (normalized.isEmpty()) return emptyList()
+        val tokens = normalized.split(WHITESPACE_SPLIT)
+        val hosts = ArrayList<String>(tokens.size)
+        for (token in tokens) {
+            val host = extractHostFromToken(token, isLowercase = true)
+            if (host != null) {
+                hosts.add(host)
+            }
+        }
+        return hosts
+    }
+
+    /**
+     * O(1) dot-boundary label-walking lookup against [domainSet].
+     * Returns the matched domain entry from [domainSet] (exact match or parent suffix match),
+     * or null if no label suffix matches.
+     */
+    fun findMatchingDomainInSet(host: String, domainSet: Set<String>): String? {
+        if (host.isEmpty() || domainSet.isEmpty()) return null
+        var candidate = host
+        while (true) {
+            if (candidate in domainSet) return candidate
+            val dotIdx = candidate.indexOf('.')
+            if (dotIdx < 0) break
+            candidate = candidate.substring(dotIdx + 1)
+            if (!candidate.contains('.')) break
+        }
+        return null
+    }
+
+    fun hostMatchesDomainSet(host: String, domainSet: Set<String>): Boolean =
+        findMatchingDomainInSet(host, domainSet) != null
+
+    /**
+     * Fast-path explicit domain matcher: checks pre-extracted [candidateHosts] via O(1)
+     * [EXPLICIT_DOMAIN_SET] lookup first before falling back to [EXPLICIT_DOMAINS] regex scanning.
+     */
+    fun findExplicitDomainMatch(
+        lowerPayload: String,
+        candidateHosts: List<String> = extractHostsFromText(lowerPayload, isLowercase = true)
+    ): String? {
+        for (host in candidateHosts) {
+            val matched = findMatchingDomainInSet(host, EXPLICIT_DOMAIN_SET)
+            if (matched != null) return matched
+        }
+        val matcher = EXPLICIT_DOMAINS.matcher(lowerPayload)
+        return if (matcher.find()) matcher.group() else null
+    }
+
+    /**
      * Returns true when the active surface is a native social app, a non-browser app
      * containing an embedded WebView/Ad, or a browser displaying a social-media web domain
      * in [urlBarText].
@@ -205,7 +278,8 @@ internal object DecisionPatterns {
     fun isSocialMediaContext(
         packageName: String,
         urlBarText: String = "",
-        hasEmbeddedWebOrAd: Boolean = false
+        hasEmbeddedWebOrAd: Boolean = false,
+        urlHosts: List<String>? = null
     ): Boolean {
         if (packageName in SOCIAL_APP_PACKAGES) {
             return true
@@ -213,31 +287,34 @@ internal object DecisionPatterns {
         if (hasEmbeddedWebOrAd && packageName !in BROWSER_PACKAGES) {
             return true
         }
-        if (urlBarText.isNotBlank()) {
-            for (token in urlBarText.trim().split(WHITESPACE_SPLIT)) {
-                val host = extractHostFromToken(token) ?: continue
-                if (SOCIAL_WEB_DOMAINS.any { domain -> host == domain || host.endsWith(".$domain") }) {
-                    return true
-                }
-            }
-        }
-        return false
-    }
-
-    fun hasSearchEngineHost(urlBarText: String): Boolean {
-        if (urlBarText.isBlank()) return false
-        for (token in urlBarText.trim().split(WHITESPACE_SPLIT)) {
-            val host = extractHostFromToken(token) ?: continue
-            if (SEARCH_ENGINE_DOMAINS.any { domain -> host == domain || host.endsWith(".$domain") }) {
+        val hosts = urlHosts ?: extractHostsFromText(urlBarText)
+        for (host in hosts) {
+            if (hostMatchesDomainSet(host, SOCIAL_WEB_DOMAINS)) {
                 return true
             }
         }
         return false
     }
 
-    fun isSearchEngineQueryOrMediaUrl(urlBarText: String): Boolean {
+    fun hasSearchEngineHost(
+        urlBarText: String,
+        urlHosts: List<String>? = null
+    ): Boolean {
+        val hosts = urlHosts ?: extractHostsFromText(urlBarText)
+        for (host in hosts) {
+            if (hostMatchesDomainSet(host, SEARCH_ENGINE_DOMAINS)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun isSearchEngineQueryOrMediaUrl(
+        urlBarText: String,
+        urlHosts: List<String>? = null
+    ): Boolean {
         if (urlBarText.isBlank()) return false
-        if (!hasSearchEngineHost(urlBarText)) return false
+        if (!hasSearchEngineHost(urlBarText, urlHosts)) return false
         return SEARCH_URL_SIGNAL_REGEX.containsMatchIn(urlBarText)
     }
 
