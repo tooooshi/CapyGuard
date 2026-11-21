@@ -215,16 +215,7 @@ class SentinelAccessibilityService : AccessibilityService() {
 
             if (isBrowserPkg && remediator.handleBrowserPreChecks(sourcePackage, event, eventType, now)) return
 
-            if (isSettingsPkg) {
-                if (throttle.isInPartnerSettingsGrace(now) ||
-                    !customFilterManager.isSettingsSelfDefenseEnabled() ||
-                    !accountabilityManager.isLockdownArmed()
-                ) {
-                    return
-                }
-            } else if (!isPrimaryVisualPkg && throttle.shouldSkipStructuralProbe(eventType, now)) {
-                return
-            }
+            if (shouldSkipPackageInspection(isSettingsPkg, isPrimaryVisualPkg, eventType, now)) return
 
             val isScrollOrNavEvent = throttle.recordScrollOrNav(eventType, sourcePackage, isBrowserPkg, now)
             throttle.recordPassiveContentChange(eventType, isBrowserPkg || isPrimaryVisualPkg, now)
@@ -251,6 +242,20 @@ class SentinelAccessibilityService : AccessibilityService() {
             Log.e(TAG, "Unhandled error in onAccessibilityEvent", t)
             screenshotPipeline.releaseFrameSlot()
         }
+    }
+
+    private fun shouldSkipPackageInspection(
+        isSettingsPkg: Boolean,
+        isPrimaryVisualPkg: Boolean,
+        eventType: Int,
+        now: Long,
+    ): Boolean {
+        if (isSettingsPkg) {
+            return throttle.isInPartnerSettingsGrace(now) ||
+                !customFilterManager.isSettingsSelfDefenseEnabled() ||
+                !accountabilityManager.isLockdownArmed()
+        }
+        return !isPrimaryVisualPkg && throttle.shouldSkipStructuralProbe(eventType, now)
     }
 
     private fun syncElementCoversForEvent(eventType: Int) {
