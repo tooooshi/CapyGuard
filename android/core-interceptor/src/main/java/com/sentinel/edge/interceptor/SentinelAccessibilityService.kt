@@ -218,22 +218,7 @@ class SentinelAccessibilityService : AccessibilityService() {
 
             if (handleIgnoredOrSystemPackage(sourcePackage, eventType)) return
             if (!isSupportedEventType(eventType)) return
-
-            if (::scriptureGateManager.isInitialized &&
-                !throttle.isInInterceptionCooldown(now) &&
-                (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || currentActiveRootPackage() == sourcePackage) &&
-                scriptureGateManager.shouldGatePackage(sourcePackage, System.currentTimeMillis())
-            ) {
-                throttle.cancelMediaPulses()
-                throttle.markInterception(now)
-                overlayManager.showScriptureGateOverlay(
-                    sourcePackage = sourcePackage,
-                    passDurationMinutes = scriptureGateManager.getPassDurationMinutes(),
-                    minReadSeconds = scriptureGateManager.getMinReadSeconds(),
-                    onBeforeTransition = { throttle.markInterception(throttle.now()) }
-                )
-                return
-            }
+            if (tryHandleScriptureGate(sourcePackage, eventType, now)) return
 
             syncElementCoversForEvent(eventType)
 
@@ -270,6 +255,24 @@ class SentinelAccessibilityService : AccessibilityService() {
             Log.e(TAG, "Unhandled error in onAccessibilityEvent", t)
             screenshotPipeline.releaseFrameSlot()
         }
+    }
+
+    private fun tryHandleScriptureGate(sourcePackage: String, eventType: Int, now: Long): Boolean {
+        if (!::scriptureGateManager.isInitialized || throttle.isInInterceptionCooldown(now)) return false
+        val isForegroundMatch = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            currentActiveRootPackage() == sourcePackage
+        if (!isForegroundMatch || !scriptureGateManager.shouldGatePackage(sourcePackage, System.currentTimeMillis())) {
+            return false
+        }
+        throttle.cancelMediaPulses()
+        throttle.markInterception(now)
+        overlayManager.showScriptureGateOverlay(
+            sourcePackage = sourcePackage,
+            passDurationMinutes = scriptureGateManager.getPassDurationMinutes(),
+            minReadSeconds = scriptureGateManager.getMinReadSeconds(),
+            onBeforeTransition = { throttle.markInterception(throttle.now()) }
+        )
+        return true
     }
 
     private fun shouldSkipPackageInspection(

@@ -282,26 +282,28 @@ internal object ScriptureRemoteParsers {
             val verses = mutableListOf<String>()
             for (i in 0 until content.length()) {
                 val item = content.optJSONObject(i) ?: continue
-                if (item.optString("type") == "verse") {
-                    val parts = item.optJSONArray("content") ?: continue
-                    val sb = StringBuilder()
-                    for (p in 0 until parts.length()) {
-                        val token = parts.opt(p)
-                        when (token) {
-                            is String -> sb.append(token)
-                            is JSONObject -> {
-                                val textVal = token.optString("text", "")
-                                if (textVal.isNotEmpty()) sb.append(textVal)
-                            }
-                        }
-                    }
-                    val cleaned = sb.toString().replace(Regex("\\s+"), " ").trim()
-                    if (cleaned.isNotEmpty()) verses.add(cleaned)
+                if (item.optString("type") != "verse") continue
+                val parts = item.optJSONArray("content") ?: continue
+                val sb = StringBuilder()
+                for (p in 0 until parts.length()) {
+                    appendHelloAoToken(sb, parts.opt(p))
                 }
+                val cleaned = sb.toString().replace(Regex("\\s+"), " ").trim()
+                if (cleaned.isNotEmpty()) verses.add(cleaned)
             }
             verses.ifEmpty { null }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun appendHelloAoToken(sb: StringBuilder, token: Any?) {
+        when (token) {
+            is String -> sb.append(token)
+            is JSONObject -> {
+                val textVal = token.optString("text", "")
+                if (textVal.isNotEmpty()) sb.append(textVal)
+            }
         }
     }
 

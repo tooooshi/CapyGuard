@@ -121,13 +121,13 @@ fun ScriptureGateCard(
                 ZenStatPill(
                     label = "Today",
                     value = "$todayPassages",
-                    accentColor = CapyGuardColors.SuccessGreen,
+                    accentColor = CapyGuardColors.SuccessLight,
                     modifier = Modifier.weight(1f)
                 )
                 ZenStatPill(
                     label = "Total Read",
                     value = "$totalPassages",
-                    accentColor = CapyGuardColors.AmberSoft,
+                    accentColor = CapyGuardColors.WarningText,
                     modifier = Modifier.weight(1f)
                 )
                 ZenStatPill(
@@ -228,7 +228,7 @@ fun ScriptureGateCard(
                 Button(
                     onClick = onOpenReader,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = CapyGuardColors.AmberPrimary,
+                        containerColor = CapyGuardColors.Primary,
                         contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(10.dp),

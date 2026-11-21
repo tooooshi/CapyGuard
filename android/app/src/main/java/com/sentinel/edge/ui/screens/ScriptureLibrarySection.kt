@@ -110,7 +110,7 @@ fun ScriptureTranslationSection(
             Text(
                 text = state.downloadProgressText,
                 style = MaterialTheme.typography.labelSmall,
-                color = CapyGuardColors.AmberSoft
+                color = CapyGuardColors.WarningText
             )
         }
 

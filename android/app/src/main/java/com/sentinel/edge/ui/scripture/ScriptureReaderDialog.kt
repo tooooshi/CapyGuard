@@ -211,7 +211,7 @@ fun ScriptureReaderDialog(
                 LinearProgressIndicator(
                     progress = { timerProgress.coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth(),
-                    color = if (timerDone) CapyGuardColors.SuccessGreen else CapyGuardColors.AmberPrimary,
+                    color = if (timerDone) CapyGuardColors.SuccessLight else CapyGuardColors.Primary,
                     trackColor = MaterialTheme.colorScheme.surfaceVariant
                 )
                 Spacer(modifier = Modifier.height(6.dp))
@@ -228,7 +228,7 @@ fun ScriptureReaderDialog(
                         },
                         style = MaterialTheme.typography.labelMedium,
                         fontFamily = FontFamily.Monospace,
-                        color = if (timerDone) CapyGuardColors.SuccessGreen else CapyGuardColors.AmberSoft
+                        color = if (timerDone) CapyGuardColors.SuccessLight else CapyGuardColors.WarningText
                     )
                     if (readingMode == ScriptureGateManager.MODE_BIBLE) {
                         TextButton(onClick = { showBookPicker = !showBookPicker }) {
@@ -363,7 +363,7 @@ fun ScriptureReaderDialog(
                         },
                         enabled = canUnlock,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = CapyGuardColors.AmberPrimary,
+                            containerColor = CapyGuardColors.Primary,
                             contentColor = Color.White
                         ),
                         shape = RoundedCornerShape(12.dp),
@@ -414,7 +414,7 @@ private fun ReaderHeaderRow(
                 text = "📖 Scripture Gate",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = CapyGuardColors.AmberSoft
+                color = CapyGuardColors.WarningText
             )
             Text(
                 text = when {
@@ -452,7 +452,7 @@ private fun BiblePassageContentView(passage: ScripturePassage) {
         text = "${passage.bookName} ${passage.chapterNumber}:${passage.startVerse}-${passage.endVerse} (${passage.translationCode})",
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.Bold,
-        color = CapyGuardColors.AmberSoft
+        color = CapyGuardColors.WarningText
     )
     passage.verses.forEach { verse ->
         Text(
@@ -476,7 +476,7 @@ private fun DevotionalContentView(pack: DevotionalPack, entry: DevotionalEntry) 
     Text(
         text = "${pack.title} • Day ${entry.day}",
         style = MaterialTheme.typography.labelMedium,
-        color = CapyGuardColors.AmberSoft
+        color = CapyGuardColors.WarningText
     )
     Text(
         text = entry.title,
@@ -489,7 +489,7 @@ private fun DevotionalContentView(pack: DevotionalPack, entry: DevotionalEntry) 
             text = entry.scriptureRef,
             style = MaterialTheme.typography.bodySmall,
             fontStyle = FontStyle.Italic,
-            color = CapyGuardColors.AmberSoft
+            color = CapyGuardColors.WarningText
         )
     }
     Text(
@@ -535,7 +535,7 @@ private fun ComprehensionCheckCard(
                 text = "Quick Check (${challenge.verseNumber})",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
-                color = CapyGuardColors.AmberSoft
+                color = CapyGuardColors.WarningText
             )
             Text(
                 text = challenge.promptWithBlank,
@@ -564,7 +564,7 @@ private fun ComprehensionCheckCard(
                 Text(
                     text = "✓ Verified!",
                     style = MaterialTheme.typography.bodySmall,
-                    color = CapyGuardColors.SuccessGreen
+                    color = CapyGuardColors.SuccessLight
                 )
             }
         }
