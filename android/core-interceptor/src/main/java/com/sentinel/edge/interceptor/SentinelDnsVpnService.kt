@@ -48,6 +48,16 @@ class SentinelDnsVpnService : VpnService() {
         private val blockedCounter = AtomicInteger(0)
         fun getBlockedDnsCount(): Int = blockedCounter.get()
 
+        const val PACKAGE_ANDROID_AUTO = "com.google.android.projection.gearhead"
+
+        val DEFAULT_DISALLOWED_PACKAGES = listOf(
+            PACKAGE_ANDROID_AUTO
+        )
+
+        fun getDisallowedPackages(appPackageName: String): List<String> {
+            return listOf(appPackageName) + DEFAULT_DISALLOWED_PACKAGES
+        }
+
         private val ADULT_DOMAIN_KEYWORDS = Regex(
             """(?i)(^|\.)(pornhub|xvideos|xnxx|redtube|xhamster|onlyfans|chaturbate|erome|rule34|nhentai|spankbang|youporn|beeg|eporner|tnaflix|hqporner|brazzers|bangbros|realitykings|naughtyamerica|stripchat|bongacams|camsoda|livejasmin|myfreecams|cam4|fapello|simpcity|coomer|kemono|hanime|hentaihaven|e-hentai|exhentai|hitomi|tsumino|fakku|motherless|xmovies8|txxx|hclips|upornia|vporn|drtuber|nuvid|keezmovies|extremetube|porntrex|thumbzilla|ixxx|porn300|fuq|sunporno|alohatube|tube8|xtube|pornmd|porndig|pornhd|pornerbros|spankwire|4tube|slutload|motherless|fux|ashemaletube|javhd|javlibrary|missav|jable|supjav|18comic|jmcomic|luscious|sankakucomplex|gelbooru|danbooru|yande\.re|konachan|literotica|sexstories|xnxx2|xvideos2|xvideos3|pornhubpremium|fansly|manyvids|clips4sale|iwantclips|chaturbate\.eu|stripchat\.com|jerkmate|flingster|omegle|camwhores|thothub|leakgirls|erothots|nsfwalbum|scrolller|redgifs|gfycat|exoclick|juicyads|trafficjunky|plugrush|ero-advertising|popads|propellerads|adsterra|clickadilla|hilltopads|crakrevenue|bongacash|stripcash|awempire|tsyndicate|realsrv|trafficstars|adxpansion)\."""
         )
@@ -285,11 +295,15 @@ class SentinelDnsVpnService : VpnService() {
                 .addRoute(VIRTUAL_DNS, 32)
                 .setMtu(1500)
                 .setBlocking(true)
+                .allowBypass()
 
-            // Exclude CapyGuard itself just in case
-            try {
-                builder.addDisallowedApplication(packageName)
-            } catch (_: Exception) {
+            // Exclude CapyGuard itself and services requiring local Wi-Fi Direct (e.g. Android Auto error 21)
+            for (pkg in getDisallowedPackages(packageName)) {
+                try {
+                    builder.addDisallowedApplication(pkg)
+                } catch (_: Exception) {
+                    // Package not installed on device or disallowed failed; safely ignore
+                }
             }
 
             vpnInterface = builder.establish()
