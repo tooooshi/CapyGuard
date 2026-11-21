@@ -6,6 +6,11 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.16.1] - 2026-11-20 (`versionCode = 41`)
+### Fixed
+- **Issue Voice-to-Fix Agent Follow-Up Comment Trigger**:
+  - Updated `.github/workflows/issue-bug-fixer.yml` so owner and trusted-tester comments on open issues automatically resume the agent without requiring `@agent fix`, and instructed the agent to load the full comment thread (`gh issue view --comments`) when triggered by a follow-up reply.
+
 ## [0.16.0] - 2026-11-20 (`versionCode = 40`)
 ### Security
 - **Externalized Android Release Signing & R8 Release APKs**:

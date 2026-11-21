@@ -24,7 +24,8 @@ jobs:
     # 1. Bot Loop Guard: Ignore all bots so agent status comments never re-trigger the workflow.
     # 2. Whitelist Gate: Only run for the repository owner OR trusted tester GitHub usernames
     #    configured via the repository variable `vars.TRUSTED_TESTERS` (JSON array).
-    # 3. Trigger Gate: Run on newly opened issues, or issue comments (not PR comments) containing `@agent fix`.
+    # 3. Trigger Gate: Run on newly opened issues, or any comment on an open non-PR issue
+    #    (plus explicit `@agent fix` comments even on closed issues).
     if: >-
       !endsWith(github.actor, '[bot]') &&
       github.actor != 'github-actions[bot]' &&
@@ -37,7 +38,10 @@ jobs:
         (
           github.event_name == 'issue_comment' &&
           !github.event.issue.pull_request &&
-          contains(github.event.comment.body, '@agent fix')
+          (
+            github.event.issue.state == 'open' ||
+            contains(github.event.comment.body, '@agent fix')
+          )
         )
       )
 
@@ -129,11 +133,12 @@ jobs:
             ### PHASE 2: Speech-to-Text (STT) Dictation Interpreter
             Treat the issue title, body, and comment as raw, unedited mobile voice-to-text dictation that may contain run-on sentences, missing punctuation, filler words, spoken self-corrections (e.g., "wait no, it wasn't Chrome, it was Instagram"), and phonetic transcription errors (e.g., "cappy guard", "accessibility surface", "overlay widget").
             Before touching any code:
-            1. Strip filler words, resolve spoken self-corrections to the user's final intent, and map phonetic terms to actual CapyGuard classes, UI screens, and Android permissions using `GEMINI.md`.
-            2. If the dictation is unintelligible or missing which screen, app, or action broke:
+            1. If `Triggering Comment` is non-empty, run `gh issue view ${ISSUE_NUMBER} --comments` first so you have the full clarification thread before interpreting.
+            2. Strip filler words, resolve spoken self-corrections to the user's final intent, and map phonetic terms to actual CapyGuard classes, UI screens, and Android permissions using `GEMINI.md`.
+            3. If the dictation is unintelligible or missing which screen, app, or action broke:
                - Post ONE simple, plain-English follow-up question on Issue #${ISSUE_NUMBER} (`gh issue comment ${ISSUE_NUMBER} --body "..."`) asking the tester to clarify.
                - Exit immediately without modifying any code.
-            3. Once you have a clear, actionable understanding, post a concise comment on Issue #${ISSUE_NUMBER}:
+            4. Once you have a clear, actionable understanding, post a concise comment on Issue #${ISSUE_NUMBER}:
                `Got it—here is what I understood: [1-sentence summary] — [Target screen/service]. Working on a fix now!`
 
             ### PHASE 3: Minimal Code Fix, Gradle Verification & Pull Request
