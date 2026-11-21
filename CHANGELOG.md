@@ -6,6 +6,14 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.16.4] - 2026-11-21 (`versionCode = 44`)
+### Fixed
+- **Chrome / Instagram Close-up Visual Detection & Intermittent Triggering**:
+  - Added browser URL TTL resolution (`resolveBrowserUrl`, 120s TTL) and passive content re-probing (`recordPassiveContentChange`, 1800ms) in `InspectionThrottleController` and `SentinelAccessibilityService`.
+  - Prepended `full_viewport` evaluation in `ScreenshotCapturePipeline`, added full-width horizontal bands in `ElementCoverLayout.generateBrowserGridRegions`, updated `TFLiteEmbeddingEngine.prepareScaledBitmap` to aspect-preserving center-crop, tightened `SafeDHashRingBuffer` Hamming distance to `1`, and bypassed dHash caching for multi-region crops.
+- **YouTube Shorts False Positives**:
+  - Separated `VIDEO_STREAMING_PACKAGES` and `VIDEO_STREAMING_WEB_DOMAINS` (`isVideoStreamingContext`) across `DecisionPatterns`, `DecisionEngine`, `simulatorEngine.ts`, and `decision-parity.json` (`0.68` revealing threshold, skipping `SOCIAL_REVEALING_TRIGGERS` on video titles/comments while keeping explicit porn/hentai `> 0.85` hard-blocks active).
+
 ## [0.16.3] - 2026-11-21 (`versionCode = 43`)
 ### Fixed
 - fix: allow local network bypass and exclude Android Auto from DNS VPN (Fixes #9) (#10)
