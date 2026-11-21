@@ -15,6 +15,7 @@ export const THRESHOLD_AMBIGUOUS_PORN_MIN = 0.40;
 export const THRESHOLD_VECTOR_MATCH = 0.88;
 export const REVEALING_THRESHOLD_SOCIAL = 0.55;
 export const REVEALING_THRESHOLD_IMAGE_GRID = 0.55;
+export const REVEALING_THRESHOLD_VIDEO_STREAMING = 0.68;
 export const REVEALING_THRESHOLD_DEFAULT = 0.68;
 
 // Explicit Fast-Path regex rules matching SentinelAccessibilityService
@@ -216,11 +217,42 @@ export function extractSearchQueryText(urlBarText: string): string {
   return parts.join(' ');
 }
 
+export const VIDEO_STREAMING_PACKAGES = new Set([
+  'com.google.android.youtube',
+]);
+
+export const VIDEO_STREAMING_WEB_DOMAINS = new Set([
+  'youtube.com',
+  'm.youtube.com',
+  'youtu.be',
+]);
+
+export function isVideoStreamingContext(
+  packageName: string,
+  urlBarText = ''
+): boolean {
+  if (VIDEO_STREAMING_PACKAGES.has(packageName)) {
+    return true;
+  }
+  if (urlBarText.trim()) {
+    for (const token of urlBarText.trim().split(/\s+/)) {
+      const host = extractHostFromToken(token);
+      if (host && hostMatchesDomainSet(host, VIDEO_STREAMING_WEB_DOMAINS)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function getRevealingThreshold(
   packageName: string,
   urlBarText = '',
   hasEmbeddedWebOrAd = false
 ): number {
+  if (isVideoStreamingContext(packageName, urlBarText)) {
+    return REVEALING_THRESHOLD_VIDEO_STREAMING;
+  }
   if (isSocialMediaContext(packageName, urlBarText, hasEmbeddedWebOrAd)) {
     return REVEALING_THRESHOLD_SOCIAL;
   }

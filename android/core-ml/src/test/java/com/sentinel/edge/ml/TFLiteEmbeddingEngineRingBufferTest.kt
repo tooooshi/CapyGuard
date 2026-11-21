@@ -8,16 +8,16 @@ import org.junit.Test
 class TFLiteEmbeddingEngineRingBufferTest {
 
     @Test
-    fun `matches exact and within hamming distance 3 without matching distant hashes`() {
+    fun `matches exact and within hamming distance 1 without matching distant hashes`() {
         val ring = SafeDHashRingBuffer()
         val baseHash = 0x0F0F_0F0F_0F0F_0F0FL
         ring.record(baseHash)
 
         assertTrue("Exact dHash should match", ring.containsSimilar(baseHash))
-        // Flip 3 bits -> hamming distance 3 -> should still match
-        assertTrue("dHash within hamming distance 3 should match", ring.containsSimilar(baseHash xor 0b111L))
-        // Flip 4 bits -> hamming distance 4 -> should NOT match
-        assertFalse("dHash with hamming distance 4 should not match", ring.containsSimilar(baseHash xor 0b1111L))
+        // Flip 1 bit -> hamming distance 1 -> should match
+        assertTrue("dHash within hamming distance 1 should match", ring.containsSimilar(baseHash xor 0b1L))
+        // Flip 2 bits -> hamming distance 2 -> should NOT match under tightened default
+        assertFalse("dHash with hamming distance 2 should not match", ring.containsSimilar(baseHash xor 0b11L))
     }
 
     @Test

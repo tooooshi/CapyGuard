@@ -120,6 +120,16 @@ internal object DecisionPatterns {
         "mark.via"
     )
 
+    val VIDEO_STREAMING_PACKAGES: Set<String> = setOf(
+        "com.google.android.youtube"
+    )
+
+    val VIDEO_STREAMING_WEB_DOMAINS: Set<String> = setOf(
+        "youtube.com",
+        "m.youtube.com",
+        "youtu.be"
+    )
+
     val SOCIAL_WEB_DOMAINS: Set<String> = setOf(
         "instagram.com",
         "threads.net",
@@ -217,6 +227,28 @@ internal object DecisionPatterns {
             for (token in urlBarText.trim().split(WHITESPACE_SPLIT)) {
                 val host = extractHostFromToken(token) ?: continue
                 if (SOCIAL_WEB_DOMAINS.any { domain -> host == domain || host.endsWith(".$domain") }) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    /**
+     * Returns true when the active surface is a video-streaming platform (YouTube native or web)
+     * whose titles/comments/transient 9:16 frames should not use photo-feed social-shield thresholds.
+     */
+    fun isVideoStreamingContext(
+        packageName: String,
+        urlBarText: String = ""
+    ): Boolean {
+        if (packageName in VIDEO_STREAMING_PACKAGES) {
+            return true
+        }
+        if (urlBarText.isNotBlank()) {
+            for (token in urlBarText.trim().split(WHITESPACE_SPLIT)) {
+                val host = extractHostFromToken(token) ?: continue
+                if (VIDEO_STREAMING_WEB_DOMAINS.any { domain -> host == domain || host.endsWith(".$domain") }) {
                     return true
                 }
             }
