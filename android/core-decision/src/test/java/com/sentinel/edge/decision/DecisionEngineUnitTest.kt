@@ -933,6 +933,85 @@ class DecisionEngineUnitTest {
         }
     }
 
+    @Test
+    fun `explicit domain HashSet lookup, single-pass host extraction, and regex fallback match exact and subdomain URLs`() {
+        // 13 roots x 7 TLDs = 91 explicit domain combinations in lowercase
+        assertEquals(91, DecisionPatterns.EXPLICIT_DOMAIN_SET.size)
+        assertTrue("pornhub.com" in DecisionPatterns.EXPLICIT_DOMAIN_SET)
+        assertTrue("xvideos.com" in DecisionPatterns.EXPLICIT_DOMAIN_SET)
+        assertTrue("onlyfans.com" in DecisionPatterns.EXPLICIT_DOMAIN_SET)
+        assertTrue("rule34.xxx" in DecisionPatterns.EXPLICIT_DOMAIN_SET)
+        assertTrue("nhentai.net" in DecisionPatterns.EXPLICIT_DOMAIN_SET)
+        assertTrue("spankbang.tv" in DecisionPatterns.EXPLICIT_DOMAIN_SET)
+        assertTrue("beeg.cc" in DecisionPatterns.EXPLICIT_DOMAIN_SET)
+
+        // Exact and multi-label subdomain O(1) label-walking lookup
+        assertEquals(
+            "pornhub.com",
+            DecisionPatterns.findMatchingDomainInSet("pornhub.com", DecisionPatterns.EXPLICIT_DOMAIN_SET)
+        )
+        assertEquals(
+            "pornhub.com",
+            DecisionPatterns.findMatchingDomainInSet("www.pornhub.com", DecisionPatterns.EXPLICIT_DOMAIN_SET)
+        )
+        assertEquals(
+            "onlyfans.com",
+            DecisionPatterns.findMatchingDomainInSet("m.onlyfans.com", DecisionPatterns.EXPLICIT_DOMAIN_SET)
+        )
+        assertEquals(
+            "xvideos.com",
+            DecisionPatterns.findMatchingDomainInSet("cdn.video.xvideos.com", DecisionPatterns.EXPLICIT_DOMAIN_SET)
+        )
+
+        // Lookalike / spoofed domains must NOT match via findMatchingDomainInSet
+        assertEquals(
+            null,
+            DecisionPatterns.findMatchingDomainInSet("evil-pornhub.com", DecisionPatterns.EXPLICIT_DOMAIN_SET)
+        )
+        assertEquals(
+            null,
+            DecisionPatterns.findMatchingDomainInSet("pornhub.com.example.org", DecisionPatterns.EXPLICIT_DOMAIN_SET)
+        )
+        assertEquals(
+            null,
+            DecisionPatterns.findMatchingDomainInSet("en.wikipedia.org", DecisionPatterns.EXPLICIT_DOMAIN_SET)
+        )
+
+        // Single-pass host extraction from full URLs with credentials, ports, paths, and trailing dots
+        val extractedHosts = DecisionPatterns.extractHostsFromText(
+            "https://user:pass@WWW.PORNHUB.COM:8443/view_video.php?viewkey=1#top https://m.onlyfans.com./profile chrome://newtab",
+            isLowercase = false
+        )
+        assertEquals(listOf("www.pornhub.com", "m.onlyfans.com"), extractedHosts)
+
+        // Fast-path explicit domain match via pre-extracted candidate hosts
+        assertEquals(
+            "pornhub.com",
+            DecisionPatterns.findExplicitDomainMatch(
+                lowerPayload = "https://user:pass@www.pornhub.com:8443/view_video.php?viewkey=1",
+                candidateHosts = listOf("www.pornhub.com")
+            )
+        )
+
+        // Regex fallback when an explicit domain is embedded inside punctuation or query parameters
+        assertEquals(
+            "xhamster.com",
+            DecisionPatterns.findExplicitDomainMatch(
+                lowerPayload = "https://www.google.com/search?q=xhamster.com (see xhamster.com)",
+                candidateHosts = listOf("www.google.com")
+            )
+        )
+
+        // Non-matching lookalike host must not trigger explicit domain match when no real explicit domain is present
+        assertEquals(
+            null,
+            DecisionPatterns.findExplicitDomainMatch(
+                lowerPayload = "https://en.wikipedia.org/wiki/pornography_studies",
+                candidateHosts = listOf("en.wikipedia.org")
+            )
+        )
+    }
+
     private fun generateDeterministicUnitVector(seedKey: String, dimensions: Int = 512): FloatArray {
         val vec = FloatArray(dimensions)
         var hash = seedKey.hashCode()

@@ -2,10 +2,15 @@ package com.sentinel.edge.ml
 
 /**
  * ClassificationResult
- * 
- * Encapsulates the dual-tensor output from MobileNetV3 NSFW backbone:
- * - Output 0: Softmax probabilities across 5 classes
- * - Output 1: 512-dimensional penultimate visual embedding
+ *
+ * Encapsulates the hybrid visual evaluation output from [TFLiteEmbeddingEngine]:
+ * - 5-class classification probabilities (`[Neutral, Sexy, Porn, Hentai, Drawings]`) from the
+ *   single-tensor quantized MobileNetV2 NSFW TFLite model (`mobilenet_v3_nsfw_quant.tflite`),
+ *   or optional custom dual-tensor model.
+ * - Lazy 512-dimensional L2-normalized spatial YCbCr perceptual [embedding] computed on
+ *   [InferenceZone.AMBIGUOUS] and [InferenceZone.HARD_BLOCK] frames (or extracted from Output 1
+ *   when a custom 2-output model is used; empty on fast-gated [InferenceZone.SAFE] frames) to
+ *   power the Room k-NN vector memory store.
  */
 data class ClassificationResult(
     val neutral: Float,

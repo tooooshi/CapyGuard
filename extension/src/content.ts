@@ -1,5 +1,9 @@
+import {
+  computePerceptualClassificationFromRgba,
+  INPUT_HEIGHT,
+  INPUT_WIDTH,
+} from './core/perceptualEmbedding.ts';
 import type { ClassificationProbabilities } from './core/sentinel.ts';
-import { DEFAULT_PROBABILITIES, generateSeededEmbedding } from './engine.ts';
 import type { EvaluatePageResponse, PageEvaluationPayload } from './types.ts';
 
 const MAX_TEXT_LENGTH = 8000;
@@ -27,67 +31,55 @@ function extractMediaAltText(): string {
 function samplePerceptualSignals(): {
   probabilities?: ClassificationProbabilities;
   vector?: number[];
+  imageUrls: string[];
 } {
   const images = document.querySelectorAll('img');
-  if (images.length === 0) return {};
+  if (images.length === 0) return { imageUrls: [] };
 
-  for (let i = 0; i < Math.min(images.length, 5); i++) {
+  const imageUrls: string[] = [];
+  let bestProbs: ClassificationProbabilities | undefined;
+  let bestVector: number[] | undefined;
+
+  for (let i = 0; i < Math.min(images.length, 8); i++) {
     const img = images[i];
     if (!img.complete || img.naturalWidth < 48 || img.naturalHeight < 48) {
       continue;
     }
+
+    const src = img.currentSrc || img.src || '';
+    if (imageUrls.length < 3 && (src.startsWith('https://') || src.startsWith('http://'))) {
+      imageUrls.push(src);
+    }
+
     try {
       const canvas = document.createElement('canvas');
-      canvas.width = 16;
-      canvas.height = 16;
+      canvas.width = INPUT_WIDTH;
+      canvas.height = INPUT_HEIGHT;
       const ctx = canvas.getContext('2d');
       if (!ctx) continue;
 
-      ctx.drawImage(img, 0, 0, 16, 16);
-      const pixels = ctx.getImageData(0, 0, 16, 16).data;
+      ctx.drawImage(img, 0, 0, INPUT_WIDTH, INPUT_HEIGHT);
+      const pixels = ctx.getImageData(0, 0, INPUT_WIDTH, INPUT_HEIGHT).data;
+      const result = computePerceptualClassificationFromRgba(pixels, INPUT_WIDTH, INPUT_HEIGHT);
 
-      let skinPixels = 0;
-      const total = 16 * 16;
-      let dhashBits = '';
-
-      for (let p = 0; p < total; p++) {
-        const r = pixels[p * 4];
-        const g = pixels[p * 4 + 1];
-        const b = pixels[p * 4 + 2];
-
-        // YCbCr skin-tone heuristic matching TFLiteEmbeddingEngine pre-filter
-        const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
-        const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
-        if (cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173) {
-          skinPixels += 1;
-        }
-
-        if (p % 4 === 0 && p + 1 < total) {
-          const lumaA = 0.299 * r + 0.587 * g + 0.114 * b;
-          const lumaB =
-            0.299 * pixels[(p + 1) * 4] +
-            0.587 * pixels[(p + 1) * 4 + 1] +
-            0.114 * pixels[(p + 1) * 4 + 2];
-          dhashBits += lumaA > lumaB ? '1' : '0';
-        }
+      if (
+        !bestProbs ||
+        result.probabilities.porn > bestProbs.porn ||
+        result.probabilities.sexy > bestProbs.sexy
+      ) {
+        bestProbs = result.probabilities;
+        bestVector = result.embedding;
       }
-
-      const skinRatio = skinPixels / total;
-      const probs: ClassificationProbabilities =
-        skinRatio > 0.65
-          ? { neutral: 0.22, sexy: 0.71, porn: 0.05, hentai: 0.01, drawings: 0.01 }
-          : DEFAULT_PROBABILITIES;
-
-      return {
-        probabilities: probs,
-        vector: generateSeededEmbedding(`dhash_${dhashBits}_${img.naturalWidth}x${img.naturalHeight}`, 0),
-      };
     } catch {
-      // Cross-origin image taints canvas; skip gracefully
+      // Cross-origin image taints canvas; offscreen document will fetch & classify via imageUrls
     }
   }
 
-  return {};
+  return {
+    probabilities: bestProbs,
+    vector: bestVector,
+    imageUrls,
+  };
 }
 
 function showImmediateBlockOverlay(reason: string): void {
@@ -150,6 +142,7 @@ async function evaluateCurrentPage(): Promise<void> {
     isIncognito: chrome.extension?.inIncognitoContext ?? false,
     perceptualProbabilities: perceptual.probabilities,
     perceptualVector: perceptual.vector,
+    imageUrls: perceptual.imageUrls,
   };
 
   try {

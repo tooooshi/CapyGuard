@@ -14,6 +14,19 @@ export interface PageEvaluationPayload {
   isIncognito?: boolean;
   perceptualProbabilities?: ClassificationProbabilities;
   perceptualVector?: number[];
+  imageUrls?: string[];
+}
+
+export interface OffscreenClassifyImagesMessage {
+  type: 'CAPYGUARD_OFFSCREEN_CLASSIFY_IMAGES';
+  imageUrls: string[];
+}
+
+export interface OffscreenClassifyImagesResponse {
+  ok: boolean;
+  probabilities?: ClassificationProbabilities;
+  vector?: number[];
+  sourceImageUrl?: string;
 }
 
 export interface LastBlockedRecord {
