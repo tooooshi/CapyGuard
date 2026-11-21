@@ -6,7 +6,7 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
-## [0.17.0] - 2026-11-21 (`versionCode = 41`)
+## [0.17.0] - 2026-11-21 (`versionCode = 45`)
 ### Added
 - **MV3 Extension 512-dim YCbCr Perceptual Embeddings & Offscreen Visual Inference**:
   - Ported the `224x224` 512-dimensional L2-normalized YCbCr spatial perceptual descriptor and skin-cluster estimator to `extension/src/core/perceptualEmbedding.ts` (`perceptualEmbedding.test.ts`).
@@ -21,6 +21,27 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 ### Documentation
 - **KDoc Alignment**:
   - Updated KDoc and inline comments in `TFLiteEmbeddingEngine.kt`, `ClassificationResult.kt`, and `DecisionEngine.kt` to accurately document the single-tensor MobileNetV2 NSFW model (`mobilenet_v3_nsfw_quant.tflite`) paired with the lazy 512-dim YCbCr spatial perceptual descriptor.
+
+## [0.16.4] - 2026-11-21 (`versionCode = 44`)
+### Fixed
+- **Chrome / Instagram Close-up Visual Detection & Intermittent Triggering**:
+  - Added browser URL TTL resolution (`resolveBrowserUrl`, 120s TTL) and passive content re-probing (`recordPassiveContentChange`, 1800ms) in `InspectionThrottleController` and `SentinelAccessibilityService`.
+  - Prepended `full_viewport` evaluation in `ScreenshotCapturePipeline`, added full-width horizontal bands in `ElementCoverLayout.generateBrowserGridRegions`, updated `TFLiteEmbeddingEngine.prepareScaledBitmap` to aspect-preserving center-crop, tightened `SafeDHashRingBuffer` Hamming distance to `1`, and bypassed dHash caching for multi-region crops.
+- **YouTube Shorts False Positives**:
+  - Separated `VIDEO_STREAMING_PACKAGES` and `VIDEO_STREAMING_WEB_DOMAINS` (`isVideoStreamingContext`) across `DecisionPatterns`, `DecisionEngine`, `simulatorEngine.ts`, and `decision-parity.json` (`0.68` revealing threshold, skipping `SOCIAL_REVEALING_TRIGGERS` on video titles/comments while keeping explicit porn/hentai `> 0.85` hard-blocks active).
+
+## [0.16.3] - 2026-11-21 (`versionCode = 43`)
+### Fixed
+- fix: allow local network bypass and exclude Android Auto from DNS VPN (Fixes #9) (#10)
+
+## [0.16.2] - 2026-11-21 (`versionCode = 42`)
+### Fixed
+- fix(ci): trigger Issue Voice-to-Fix Agent on open issue follow-up comments (v0.16.1) (#8)
+
+## [0.16.1] - 2026-11-20 (`versionCode = 41`)
+### Fixed
+- **Issue Voice-to-Fix Agent Follow-Up Comment Trigger**:
+  - Updated `.github/workflows/issue-bug-fixer.yml` so owner and trusted-tester comments on open issues automatically resume the agent without requiring `@agent fix`, and instructed the agent to load the full comment thread (`gh issue view --comments`) when triggered by a follow-up reply.
 
 ## [0.16.0] - 2026-11-20 (`versionCode = 40`)
 ### Security

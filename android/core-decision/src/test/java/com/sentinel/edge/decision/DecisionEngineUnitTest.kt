@@ -827,6 +827,69 @@ class DecisionEngineUnitTest {
         assertTrue(DecisionEngine.isSocialMediaContext("com.android.chrome", "https://m.youtube.com/watch?v=123"))
         assertTrue(DecisionEngine.isSocialMediaContext("com.android.chrome", "https://youtu.be/xyz"))
         assertFalse(DecisionEngine.isSocialMediaContext("com.android.chrome", "https://www.google.com/search?q=youtube.com", true))
+
+        assertTrue(DecisionEngine.isVideoStreamingContext("com.google.android.youtube"))
+        assertTrue(DecisionEngine.isVideoStreamingContext("com.android.chrome", "https://www.youtube.com/shorts/abc"))
+        assertFalse(DecisionEngine.isVideoStreamingContext("com.android.chrome", "https://www.instagram.com/candace/"))
+    }
+
+    @Test
+    fun `youtube shorts benign titles and transient vlog frames do not cause false positives`() {
+        val shortsTitleFastPath = DecisionEngine.evaluateFastPathCore(
+            textPayload = "SpongeBob Bikini Bottom lore explained 👙",
+            currentPackage = "com.google.android.youtube",
+            urlBarText = "",
+            enableSocialFeedShield = true
+        )
+        assertFalse(
+            "Benign YouTube Shorts title/comment with 'bikini' or emoji must NOT trigger SOCIAL_REVEALING_TRIGGERS",
+            shortsTitleFastPath.isMatched
+        )
+
+        val youtubeWebFastPath = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Summer swimsuit haul review",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://m.youtube.com/shorts/demo123",
+            enableSocialFeedShield = true
+        )
+        assertFalse(
+            "YouTube web Shorts must NOT trigger SOCIAL_REVEALING_TRIGGERS on video titles",
+            youtubeWebFastPath.isMatched
+        )
+
+        val transientFitnessFrame = ClassificationResult(
+            neutral = 0.40f,
+            sexy = 0.58f,
+            porn = 0.02f,
+            hentai = 0.01f,
+            drawings = 0.01f,
+            embedding = FloatArray(512),
+            zone = InferenceZone.AMBIGUOUS,
+            inferenceTimeMs = 12L
+        )
+        val youtubeAllowed = DecisionEngine.evaluateScreenFrameCore(
+            classification = transientFitnessFrame,
+            sourcePackage = "com.google.android.youtube",
+            isSocialFeedShieldOn = true
+        )
+        assertFalse(
+            "YouTube Shorts with sexy=0.58f must NOT false-positive (uses 0.68f threshold)",
+            youtubeAllowed.shouldBlock
+        )
+
+        val explicitYoutubePorn = transientFitnessFrame.copy(
+            porn = 0.90f,
+            zone = InferenceZone.HARD_BLOCK
+        )
+        val youtubeExplicitBlocked = DecisionEngine.evaluateScreenFrameCore(
+            classification = explicitYoutubePorn,
+            sourcePackage = "com.google.android.youtube",
+            isSocialFeedShieldOn = true
+        )
+        assertTrue(
+            "Explicit porn on YouTube must still be hard-blocked",
+            youtubeExplicitBlocked.shouldBlock
+        )
     }
 
     @Test

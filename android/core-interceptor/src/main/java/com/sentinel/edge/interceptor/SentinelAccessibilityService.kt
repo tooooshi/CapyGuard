@@ -215,21 +215,14 @@ class SentinelAccessibilityService : AccessibilityService() {
 
             if (isBrowserPkg && remediator.handleBrowserPreChecks(sourcePackage, event, eventType, now)) return
 
-            if (isSettingsPkg) {
-                if (throttle.isInPartnerSettingsGrace(now) ||
-                    !customFilterManager.isSettingsSelfDefenseEnabled() ||
-                    !accountabilityManager.isLockdownArmed()
-                ) {
-                    return
-                }
-            } else if (!isPrimaryVisualPkg && throttle.shouldSkipStructuralProbe(eventType, now)) {
-                return
-            }
+            if (shouldSkipPackageInspection(isSettingsPkg, isPrimaryVisualPkg, eventType, now)) return
 
             val isScrollOrNavEvent = throttle.recordScrollOrNav(eventType, sourcePackage, isBrowserPkg, now)
+            throttle.recordPassiveContentChange(eventType, isBrowserPkg || isPrimaryVisualPkg, now)
             if (throttle.shouldDebounceTreeInspection(eventType, isBrowserPkg, sourcePackage, now)) return
 
-            val inspection = collectWindowInspection(sourcePackage, isPrimaryVisualPkg, event)
+            val rawInspection = collectWindowInspection(sourcePackage, isPrimaryVisualPkg, event)
+            val inspection = resolveEffectiveInspection(sourcePackage, isBrowserPkg, rawInspection, now)
             if (isSettingsPkg) {
                 remediator.handleSettingsSelfDefense(inspection, now)
                 return
@@ -249,6 +242,20 @@ class SentinelAccessibilityService : AccessibilityService() {
             Log.e(TAG, "Unhandled error in onAccessibilityEvent", t)
             screenshotPipeline.releaseFrameSlot()
         }
+    }
+
+    private fun shouldSkipPackageInspection(
+        isSettingsPkg: Boolean,
+        isPrimaryVisualPkg: Boolean,
+        eventType: Int,
+        now: Long,
+    ): Boolean {
+        if (isSettingsPkg) {
+            return throttle.isInPartnerSettingsGrace(now) ||
+                !customFilterManager.isSettingsSelfDefenseEnabled() ||
+                !accountabilityManager.isLockdownArmed()
+        }
+        return !isPrimaryVisualPkg && throttle.shouldSkipStructuralProbe(eventType, now)
     }
 
     private fun syncElementCoversForEvent(eventType: Int) {
@@ -347,7 +354,13 @@ class SentinelAccessibilityService : AccessibilityService() {
         try {
             val now = checkScheduledInspectionPreconditions(sourcePackage, cancelPulsesOnMismatch = true) ?: return
             throttle.markTreeInspected(now)
-            val inspection = collectWindowInspection(sourcePackage, isPrimaryVisualPkg = true, event = null)
+            val rawInspection = collectWindowInspection(sourcePackage, isPrimaryVisualPkg = true, event = null)
+            val inspection = resolveEffectiveInspection(
+                sourcePackage = sourcePackage,
+                isBrowserPkg = BlockOverlayManager.isBrowserPackage(sourcePackage),
+                inspection = rawInspection,
+                now = now
+            )
             if (remediator.evaluateInspectionBlocking(decisionEngine, sourcePackage, inspection, now, checkIncognito = false)) {
                 return
             }
@@ -373,7 +386,13 @@ class SentinelAccessibilityService : AccessibilityService() {
             if (remediator.handleAlwaysPrivateSettled(sourcePackage)) return
 
             throttle.markTreeInspected(now)
-            val inspection = collectWindowInspection(sourcePackage, isPrimaryVisualPkg = true, event = null)
+            val rawInspection = collectWindowInspection(sourcePackage, isPrimaryVisualPkg = true, event = null)
+            val inspection = resolveEffectiveInspection(
+                sourcePackage = sourcePackage,
+                isBrowserPkg = BlockOverlayManager.isBrowserPackage(sourcePackage),
+                inspection = rawInspection,
+                now = now
+            )
             if (remediator.evaluateInspectionBlocking(decisionEngine, sourcePackage, inspection, now)) return
 
             if (customFilterManager.isIncognitoGuardEnabled() &&
@@ -395,6 +414,25 @@ class SentinelAccessibilityService : AccessibilityService() {
         } catch (t: Throwable) {
             Log.e(TAG, "Error in runSettledBrowserInspection", t)
             screenshotPipeline.releaseFrameSlot()
+        }
+    }
+
+    private fun resolveEffectiveInspection(
+        sourcePackage: String,
+        isBrowserPkg: Boolean,
+        inspection: WindowInspectionResult,
+        now: Long
+    ): WindowInspectionResult {
+        val effectiveUrl = throttle.resolveBrowserUrl(
+            sourcePackage = sourcePackage,
+            extractedUrl = inspection.urlBarText,
+            isBrowserPkg = isBrowserPkg,
+            now = now
+        )
+        return if (effectiveUrl == inspection.urlBarText) {
+            inspection
+        } else {
+            inspection.copy(urlBarText = effectiveUrl)
         }
     }
 

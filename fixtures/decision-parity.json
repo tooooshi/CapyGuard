@@ -383,7 +383,7 @@
       "urlBarText": "",
       "hasEmbeddedWebOrAd": false,
       "expectedIsSocial": true,
-      "expectedRevealingThreshold": 0.55
+      "expectedRevealingThreshold": 0.68
     },
     {
       "id": "chrome_youtube_web_is_social",
@@ -391,7 +391,7 @@
       "urlBarText": "https://www.youtube.com/shorts/abc123",
       "hasEmbeddedWebOrAd": false,
       "expectedIsSocial": true,
-      "expectedRevealingThreshold": 0.55
+      "expectedRevealingThreshold": 0.68
     },
     {
       "id": "chrome_mobile_youtube_is_social",
@@ -399,12 +399,20 @@
       "urlBarText": "https://m.youtube.com/watch?v=xyz",
       "hasEmbeddedWebOrAd": false,
       "expectedIsSocial": true,
-      "expectedRevealingThreshold": 0.55
+      "expectedRevealingThreshold": 0.68
     },
     {
       "id": "chrome_youtu_be_is_social",
       "packageName": "com.android.chrome",
       "urlBarText": "https://youtu.be/dQw4w9WgXcQ",
+      "hasEmbeddedWebOrAd": false,
+      "expectedIsSocial": true,
+      "expectedRevealingThreshold": 0.68
+    },
+    {
+      "id": "chrome_instagram_web_is_social",
+      "packageName": "com.android.chrome",
+      "urlBarText": "https://www.instagram.com/candaceswanepoel/",
       "hasEmbeddedWebOrAd": false,
       "expectedIsSocial": true,
       "expectedRevealingThreshold": 0.55

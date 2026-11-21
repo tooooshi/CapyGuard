@@ -236,13 +236,56 @@ object ElementCoverLayout {
         val contentHeight = contentBottom - contentTop
         if (screenWidth < effectiveMin || contentHeight < effectiveMin) return emptyList()
 
+        val isTallPortrait = screenHeight > screenWidth * 1.6f
+        val regions = ArrayList<InspectionRegion<T>>(6)
+
+        // Include full-width horizontal bands first so centered close-up photos are never sliced
+        // vertically in half without being evaluated whole.
+        if (isTallPortrait) {
+            val upperBottom = (contentTop + contentHeight * 0.55f).toInt().coerceIn(contentTop, contentBottom)
+            if (upperBottom - contentTop >= effectiveMin) {
+                regions.add(
+                    InspectionRegion(
+                        id = "grid_band_upper",
+                        bounds = CoverBounds(0, contentTop, screenWidth, upperBottom),
+                        payload = null,
+                        isGridFallback = true
+                    )
+                )
+            }
+            val centerTop = (contentTop + contentHeight * 0.22f).toInt().coerceIn(contentTop, contentBottom)
+            val centerBottom = (contentTop + contentHeight * 0.78f).toInt().coerceIn(centerTop, contentBottom)
+            if (centerBottom - centerTop >= effectiveMin) {
+                regions.add(
+                    InspectionRegion(
+                        id = "grid_band_center",
+                        bounds = CoverBounds(0, centerTop, screenWidth, centerBottom),
+                        payload = null,
+                        isGridFallback = true
+                    )
+                )
+            }
+        } else {
+            val centerTop = (contentTop + contentHeight * 0.15f).toInt().coerceIn(contentTop, contentBottom)
+            val centerBottom = (contentTop + contentHeight * 0.85f).toInt().coerceIn(centerTop, contentBottom)
+            if (centerBottom - centerTop >= effectiveMin) {
+                regions.add(
+                    InspectionRegion(
+                        id = "grid_band_center",
+                        bounds = CoverBounds(0, centerTop, screenWidth, centerBottom),
+                        payload = null,
+                        isGridFallback = true
+                    )
+                )
+            }
+        }
+
         val cols = 2
-        val rows = if (screenHeight > screenWidth * 1.6f) 3 else 2
+        val rows = 2
         val cellWidth = screenWidth / cols
         val cellHeight = contentHeight / rows
-        if (cellWidth < effectiveMin || cellHeight < effectiveMin) return emptyList()
+        if (cellWidth < effectiveMin || cellHeight < effectiveMin) return regions
 
-        val regions = ArrayList<InspectionRegion<T>>(rows * cols)
         for (r in 0 until rows) {
             val top = contentTop + r * cellHeight
             val bottom = if (r == rows - 1) contentBottom else top + cellHeight

@@ -42,6 +42,8 @@ class DecisionEngine(
         val SOCIAL_APP_PACKAGES: Set<String> get() = DecisionPatterns.SOCIAL_APP_PACKAGES
         val BROWSER_PACKAGES: Set<String> get() = DecisionPatterns.BROWSER_PACKAGES
         val SOCIAL_WEB_DOMAINS: Set<String> get() = DecisionPatterns.SOCIAL_WEB_DOMAINS
+        val VIDEO_STREAMING_PACKAGES: Set<String> get() = DecisionPatterns.VIDEO_STREAMING_PACKAGES
+        val VIDEO_STREAMING_WEB_DOMAINS: Set<String> get() = DecisionPatterns.VIDEO_STREAMING_WEB_DOMAINS
         val SEARCH_ENGINE_DOMAINS: Set<String> get() = DecisionPatterns.SEARCH_ENGINE_DOMAINS
         val SUGGESTIVE_SEARCH_TERMS: Pattern get() = DecisionPatterns.SUGGESTIVE_SEARCH_TERMS
 
@@ -55,6 +57,12 @@ class DecisionEngine(
             hasEmbeddedWebOrAd: Boolean = false
         ): Boolean =
             DecisionPatterns.isSocialMediaContext(packageName, urlBarText, hasEmbeddedWebOrAd)
+
+        fun isVideoStreamingContext(
+            packageName: String,
+            urlBarText: String = ""
+        ): Boolean =
+            DecisionPatterns.isVideoStreamingContext(packageName, urlBarText)
 
         fun isSearchEngineQueryOrMediaUrl(urlBarText: String): Boolean =
             DecisionPatterns.isSearchEngineQueryOrMediaUrl(urlBarText)
@@ -357,7 +365,8 @@ class DecisionEngine(
                         )
                     }
 
-                    if (isSocialApp) {
+                    val isVideoStreamingApp = isVideoStreamingContext(currentPackage, urlBarText)
+                    if (isSocialApp && !isVideoStreamingApp) {
                         val socialTriggerMatcher = SOCIAL_REVEALING_TRIGGERS.matcher(lowerTextPayload)
                         if (socialTriggerMatcher.find()) {
                             val matched = socialTriggerMatcher.group()
@@ -401,6 +410,7 @@ class DecisionEngine(
             startTime: Long = System.currentTimeMillis()
         ): DecisionResult {
             val isSocialApp = isSocialMediaContext(sourcePackage, urlBarText, hasEmbeddedWebOrAd)
+            val isVideoStreaming = isVideoStreamingContext(sourcePackage, urlBarText)
 
             // Case A: Hard Block (Porn or Hentai > 0.85, or > 0.72 during Night Owl hours)
             val hardBlockThreshold = if (isNightWatch) 0.72f else 0.85f
@@ -422,7 +432,11 @@ class DecisionEngine(
                 )
             }
 
-            val revealingThreshold = if (isSocialApp || isImageGridSearchUrl(urlBarText)) 0.55f else 0.68f
+            val revealingThreshold = when {
+                isVideoStreaming -> 0.68f
+                isSocialApp || isImageGridSearchUrl(urlBarText) -> 0.55f
+                else -> 0.68f
+            }
             val triggersSocialShield = isSocialFeedShieldOn && classification.sexy >= revealingThreshold
             val triggersNightOwl = isNightWatch && classification.sexy > 0.68f
 
@@ -544,7 +558,8 @@ class DecisionEngine(
         contextText: String = "",
         skipFastPath: Boolean = false,
         urlBarText: String = "",
-        hasEmbeddedWebOrAd: Boolean = false
+        hasEmbeddedWebOrAd: Boolean = false,
+        useDHashCache: Boolean = true
     ): DecisionResult = withContext(Dispatchers.Default) {
         val startTime = System.currentTimeMillis()
         val isNightWatch = customFilterManager?.isNightWatchCurrentlyActive() == true
@@ -575,7 +590,11 @@ class DecisionEngine(
         }
 
         // 2. Hybrid TFLite 5-class inference + lazy 512-dim YCbCr embedding with fast dHash & skin/color gates
-        val classification = tfliteEngine.classifyFrame(screenBitmap, allowFastGate = true)
+        val classification = tfliteEngine.classifyFrame(
+            screenBitmap = screenBitmap,
+            allowFastGate = true,
+            useDHashCache = useDHashCache
+        )
 
         val result = evaluateScreenFrameCore(
             classification = classification,

@@ -15,6 +15,7 @@ import java.nio.ByteOrder
 import java.nio.channels.FileChannel
 
 internal const val SAFE_DHASH_RING_SIZE = 32
+internal const val DEFAULT_DHASH_HAMMING_DISTANCE = 1
 
 internal class SafeDHashRingBuffer(
     private val capacity: Int = SAFE_DHASH_RING_SIZE
@@ -29,7 +30,10 @@ internal class SafeDHashRingBuffer(
 
     fun size(): Int = count
 
-    fun containsSimilar(dHash: Long, maxHammingDistance: Int = 3): Boolean {
+    fun containsSimilar(
+        dHash: Long,
+        maxHammingDistance: Int = DEFAULT_DHASH_HAMMING_DISTANCE
+    ): Boolean {
         for (i in 0 until count) {
             if (java.lang.Long.bitCount(dHash xor entries[i]) <= maxHammingDistance) {
                 return true
@@ -180,7 +184,11 @@ class TFLiteEmbeddingEngine(
      * 3. Lazy 512-dim Embedding Extraction: skips the 50,176-pixel YCbCr descriptor loop when frame is SAFE.
      */
     @Synchronized
-    fun classifyFrame(screenBitmap: Bitmap, allowFastGate: Boolean = false): ClassificationResult {
+    fun classifyFrame(
+        screenBitmap: Bitmap,
+        allowFastGate: Boolean = false,
+        useDHashCache: Boolean = true
+    ): ClassificationResult {
         val startTime = SystemClock.elapsedRealtime()
 
         // 1. Resize or reuse bitmap downscale buffer
@@ -188,8 +196,8 @@ class TFLiteEmbeddingEngine(
         resized.getPixels(intValues, 0, INPUT_WIDTH, 0, 0, INPUT_WIDTH, INPUT_HEIGHT)
 
         // 2. Gate 3A: 64-bit Perceptual dHash Frame-Diff Check (< 0.05ms) across 32-entry ring buffer
-        val currentDHash = computeFastDHash64()
-        if (allowFastGate && isSafeDHashCached(currentDHash)) {
+        val currentDHash = if (allowFastGate && useDHashCache) computeFastDHash64() else 0L
+        if (allowFastGate && useDHashCache && isSafeDHashCached(currentDHash)) {
             return ClassificationResult(
                 neutral = 0.98f,
                 sexy = 0.01f,
@@ -207,7 +215,9 @@ class TFLiteEmbeddingEngine(
 
         // Gate 3B: Skip heavy CNN inference if screen is pure text / dark UI (< 1.5% skin or vibrant media pixels)
         if (allowFastGate && visualActivityRatio < 0.015f) {
-            recordSafeDHash(currentDHash)
+            if (useDHashCache) {
+                recordSafeDHash(currentDHash)
+            }
             return ClassificationResult(
                 neutral = 0.99f,
                 sexy = 0.005f,
@@ -273,7 +283,7 @@ class TFLiteEmbeddingEngine(
             return computePerceptualClassification(resized, startTime)
         }
 
-        if (zone == InferenceZone.SAFE) {
+        if (useDHashCache && zone == InferenceZone.SAFE) {
             recordSafeDHash(currentDHash)
         }
 
@@ -349,12 +359,20 @@ class TFLiteEmbeddingEngine(
             Bitmap.Config.ARGB_8888
         ).also { scaledBitmapBuffer = it }
 
+        if (src.width <= 0 || src.height <= 0) {
+            return buffer
+        }
+
         val canvas = android.graphics.Canvas(buffer)
+        val scale = maxOf(
+            INPUT_WIDTH.toFloat() / src.width.toFloat(),
+            INPUT_HEIGHT.toFloat() / src.height.toFloat()
+        )
+        val dx = (INPUT_WIDTH - src.width * scale) * 0.5f
+        val dy = (INPUT_HEIGHT - src.height * scale) * 0.5f
         val matrix = Matrix().apply {
-            setScale(
-                INPUT_WIDTH.toFloat() / src.width.toFloat(),
-                INPUT_HEIGHT.toFloat() / src.height.toFloat()
-            )
+            setScale(scale, scale)
+            postTranslate(dx, dy)
         }
         canvas.drawBitmap(src, matrix, null)
         return buffer
