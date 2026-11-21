@@ -48,6 +48,7 @@ import androidx.compose.ui.window.Dialog
 import com.sentinel.edge.policy.AccountabilityPasscodeManager
 import com.sentinel.edge.ui.theme.CapyGuardColors
 import java.security.SecureRandom
+import java.util.Locale
 
 /**
  * AccountabilityPasscodeDialog
@@ -168,7 +169,7 @@ fun AccountabilityPasscodeDialog(
                         TextButton(
                             onClick = {
                                 val bytes = ByteArray(6).apply { SecureRandom().nextBytes(this) }
-                                remoteSecretInput = "CAPY-${bytes.joinToString("") { "%02X".format(it) }}"
+                                remoteSecretInput = "CAPY-${bytes.joinToString("") { String.format(Locale.US, "%02X", it) }}"
                             },
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {

@@ -6,6 +6,22 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.16.0] - 2026-11-20 (`versionCode = 40`)
+### Security
+- **Externalized Android Release Signing & R8 Release APKs**:
+  - Removed the committed `android/app/capyguard.keystore` and hardcoded signing credentials from `android/app/build.gradle.kts`, added `android/app/proguard-rules.pro` (TFLite, Room, WorkManager keep rules), and updated `.github/workflows/build-apk.yml` to build and publish signed R8 `app-release.apk` (`CapyGuard-vX.Y.Z.apk`) via GitHub Actions Secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`). *(Note: existing Obtainium/sideloaded installs require a one-time reinstall due to the rotated signing key.)*
+- **Strict HTTPS Partner Webhooks & Workflow Hardening**:
+  - Enforced `https://`-only URLs in `WebhookHttpDispatcher.kt` and `PartnerWebhookManager.kt`.
+  - Narrowed top-level permissions in `.github/workflows/build-apk.yml` to `contents: read`, gated the `release` job on `[web-test, emulator-test, build]`, removed placeholder usernames from `.github/workflows/issue-bug-fixer.yml`, and tuned `.github/workflows/pr-bug-hunter.yml` timeout and diff scope.
+
+### Changed
+- **Android Monolith Decomposition & Expanded Detekt Ruleset**:
+  - Split `SentinelAccessibilityService.kt`, `BlockOverlayManager.kt`, and `SentinelDashboardScreen.kt` into 12 focused collaborators with new JVM unit tests (`InspectionThrottleControllerTest`, `BrowserPackageRegistryTest`).
+  - Expanded `android/config/detekt/detekt.yml` from 11 to 43 calibrated rules across 7 rule groups with `@Composable`/`@Preview` exemptions.
+- **Docs, Version Sync & Repository Hygiene**:
+  - Enforced `extension/manifest.json` version parity in `scripts/check-version-sync.mjs`, `scripts/build-extension.mjs`, and `.github/workflows/auto-bump-on-fix.yml`.
+  - Updated `README.md`, `GEMINI.md`, `AGENTS.md`, `FEATURE_MAP.md`, and `docs/DISTRIBUTION.md`, renamed `package.json` to `"capyguard"`, added root MIT `LICENSE`, and removed/ignored `scripts/__pycache__/`.
+
 ## [0.15.4] - 2026-11-20 (`versionCode = 39`)
 ### Fixed
 - fix(interceptor): make targeted covers opaque and evict video pager overlays on scroll (Fixes #5) (#6)

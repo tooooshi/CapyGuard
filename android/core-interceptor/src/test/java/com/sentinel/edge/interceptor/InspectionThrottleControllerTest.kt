@@ -1,0 +1,186 @@
+package com.sentinel.edge.interceptor
+
+import android.view.accessibility.AccessibilityEvent
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class InspectionThrottleControllerTest {
+
+    @Test
+    fun allowGrace_andPartnerSettingsGrace_respectExactExpiry() {
+        var nowMs = 10_000L
+        val controller = InspectionThrottleController(clockMs = { nowMs })
+
+        assertFalse(controller.isInAllowGrace())
+        assertFalse(controller.isInPartnerSettingsGrace())
+
+        controller.grantAllowGrace()
+        assertTrue(controller.isInAllowGrace())
+        nowMs += InspectionThrottleController.ALLOW_GRACE_PERIOD_MS - 1L
+        assertTrue(controller.isInAllowGrace())
+        nowMs += 1L
+        assertFalse(controller.isInAllowGrace())
+
+        controller.grantPartnerSettingsGrace()
+        assertTrue(controller.isInPartnerSettingsGrace())
+        nowMs += InspectionThrottleController.PARTNER_SETTINGS_UNLOCK_GRACE_MS - 1L
+        assertTrue(controller.isInPartnerSettingsGrace())
+        nowMs += 1L
+        assertFalse(controller.isInPartnerSettingsGrace())
+    }
+
+    @Test
+    fun interceptionCooldown_blocksRapidRetriggersUntilWindowElapses() {
+        var nowMs = 5_000L
+        val controller = InspectionThrottleController(clockMs = { nowMs })
+
+        assertFalse(controller.isInInterceptionCooldown())
+        controller.markInterception()
+        assertTrue(controller.isInInterceptionCooldown())
+
+        nowMs += InspectionThrottleController.INTERCEPTION_COOLDOWN_MS - 1L
+        assertTrue(controller.isInInterceptionCooldown())
+
+        nowMs += 1L
+        assertFalse(controller.isInInterceptionCooldown())
+    }
+
+    @Test
+    fun treeInspectionDebounce_usesShortWindowAfterBrowserTransition() {
+        var nowMs = 20_000L
+        val controller = InspectionThrottleController(clockMs = { nowMs })
+
+        // Simulate browser window state change
+        controller.recordScrollOrNav(
+            eventType = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            sourcePackage = "com.android.chrome",
+            isBrowserPkg = true
+        )
+        // First tree inspection passes
+        assertFalse(
+            controller.shouldDebounceTreeInspection(
+                eventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                isBrowserPkg = true,
+                sourcePackage = "com.android.chrome"
+            )
+        )
+
+        // 50ms later (< 80ms browser transition debounce) -> debounced
+        nowMs += 50L
+        assertTrue(
+            controller.shouldDebounceTreeInspection(
+                eventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                isBrowserPkg = true,
+                sourcePackage = "com.android.chrome"
+            )
+        )
+
+        // 80ms after first inspect -> allowed
+        nowMs += 30L
+        assertFalse(
+            controller.shouldDebounceTreeInspection(
+                eventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                isBrowserPkg = true,
+                sourcePackage = "com.android.chrome"
+            )
+        )
+
+        // After browser transition window (> 1500ms) -> falls back to 350ms standard debounce
+        nowMs += 2_000L
+        assertFalse(
+            controller.shouldDebounceTreeInspection(
+                eventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                isBrowserPkg = true,
+                sourcePackage = "com.android.chrome"
+            )
+        )
+        nowMs += 200L
+        assertTrue(
+            controller.shouldDebounceTreeInspection(
+                eventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                isBrowserPkg = true,
+                sourcePackage = "com.android.chrome"
+            )
+        )
+        nowMs += 150L
+        assertFalse(
+            controller.shouldDebounceTreeInspection(
+                eventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                isBrowserPkg = true,
+                sourcePackage = "com.android.chrome"
+            )
+        )
+    }
+
+    @Test
+    fun safeFrameBackoff_pausesStaticCaptureAndResetsOnScroll() {
+        var nowMs = 30_000L
+        val controller = InspectionThrottleController(clockMs = { nowMs })
+
+        controller.recordScrollOrNav(
+            eventType = AccessibilityEvent.TYPE_VIEW_SCROLLED,
+            sourcePackage = "com.instagram.android",
+            isBrowserPkg = false
+        )
+        assertTrue(controller.isActivelyScrolling())
+        assertTrue(controller.canCaptureFrame(isPrimaryVisualPkg = true))
+
+        // Record capture and verify active interval (900ms)
+        controller.markFrameCaptured()
+        nowMs += 899L
+        assertFalse(controller.canCaptureFrame(isPrimaryVisualPkg = true))
+        nowMs += 1L
+        assertTrue(controller.canCaptureFrame(isPrimaryVisualPkg = true))
+
+        // Advance past active scroll window (3000ms)
+        nowMs += InspectionThrottleController.ACTIVE_SCROLL_WINDOW_MS + 100L
+        assertFalse(controller.isActivelyScrolling())
+
+        // Primary visual app backs off after 2 consecutive safe frames; non-primary after 1
+        controller.recordSafeFrame()
+        assertEquals(1, controller.getConsecutiveSafeFrames())
+        assertTrue(controller.isSafeFrameBackedOff(isPrimaryVisualPkg = false))
+        assertFalse(controller.isSafeFrameBackedOff(isPrimaryVisualPkg = true))
+
+        controller.recordSafeFrame()
+        assertEquals(2, controller.getConsecutiveSafeFrames())
+        assertTrue(controller.isSafeFrameBackedOff(isPrimaryVisualPkg = true))
+        assertFalse(controller.canCaptureFrame(isPrimaryVisualPkg = true))
+
+        // Scrolling resets safe frame counter and resumes capture
+        controller.recordScrollOrNav(
+            eventType = AccessibilityEvent.TYPE_VIEW_SCROLLED,
+            sourcePackage = "com.instagram.android",
+            isBrowserPkg = false
+        )
+        assertEquals(0, controller.getConsecutiveSafeFrames())
+        assertFalse(controller.isSafeFrameBackedOff(isPrimaryVisualPkg = true))
+        assertTrue(controller.canCaptureFrame(isPrimaryVisualPkg = true))
+    }
+
+    @Test
+    fun structuralProbe_andSecureProbe_respectThrottleIntervals() {
+        var nowMs = 40_000L
+        val controller = InspectionThrottleController(clockMs = { nowMs })
+
+        // Content-changed is always skipped for non-primary apps
+        assertTrue(controller.shouldSkipStructuralProbe(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED))
+        assertFalse(controller.shouldSkipStructuralProbe(AccessibilityEvent.TYPE_VIEW_SCROLLED))
+
+        controller.markTreeInspected()
+        nowMs += 500L
+        assertTrue(controller.shouldSkipStructuralProbe(AccessibilityEvent.TYPE_VIEW_SCROLLED))
+        nowMs += 700L
+        assertFalse(controller.shouldSkipStructuralProbe(AccessibilityEvent.TYPE_VIEW_SCROLLED))
+
+        // Secure probe throttle (500ms)
+        assertTrue(controller.canRunSecureProbe())
+        controller.markSecureProbe()
+        nowMs += 499L
+        assertFalse(controller.canRunSecureProbe())
+        nowMs += 1L
+        assertTrue(controller.canRunSecureProbe())
+    }
+}

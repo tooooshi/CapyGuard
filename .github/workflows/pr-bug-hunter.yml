@@ -18,7 +18,7 @@ jobs:
   diff-bug-hunter:
     name: Diff-Only Android & Blocker Review
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     # Exclude PRs created by bots unless explicitly labeled `review-me`
     if: >-
       (
@@ -35,7 +35,7 @@ jobs:
 
       - name: Extract PR Diff Only
         run: |
-          git diff origin/${{ github.base_ref }}...HEAD > /tmp/pr.diff
+          git diff origin/${{ github.base_ref }}...HEAD -- android/ extension/ ':!package-lock.json' > /tmp/pr.diff
           echo "Diff line count: $(wc -l < /tmp/pr.diff)"
 
       # =========================================================================

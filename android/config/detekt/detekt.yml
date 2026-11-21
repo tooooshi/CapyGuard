@@ -2,18 +2,45 @@ coroutines:
   active: true
   GlobalCoroutineUsage:
     active: true
+  RedundantSuspendModifier:
+    active: true
+  SuspendFunWithFlowReturnType:
+    active: true
+  SleepInsteadOfDelay:
+    active: true
 
 potential-bugs:
   active: true
+  CastToNullableType:
+    active: true
   DuplicateCaseInWhenExpression:
     active: true
   EqualsAlwaysReturnsTrueOrFalse:
     active: true
+  EqualsWithHashCodeExist:
+    active: true
+  ExplicitGarbageCollectionCall:
+    active: true
+  HasPlatformType:
+    active: true
+  IgnoredReturnValue:
+    active: true
+  ImplicitDefaultLocale:
+    active: true
+    excludes:
+      - '**/DecisionEngine.kt'
+      - '**/UpstreamDnsConfig.kt'
+      - '**/VectorStoreRepository.kt'
+      - '**/AccountabilityPasscodeManager.kt'
   InvalidRange:
     active: true
   IteratorHasNextCallsNextMethod:
     active: true
   IteratorNotThrowingNoSuchElementException:
+    active: true
+  MapGetWithNotNullAssertionOperator:
+    active: true
+  NullableToStringCall:
     active: true
   UnconditionalJumpStatementInLoop:
     active: true
@@ -22,4 +49,92 @@ potential-bugs:
   UnreachableCode:
     active: true
   UselessPostfixExpression:
+    active: true
+
+complexity:
+  active: true
+  LargeClass:
+    active: true
+    threshold: 650
+  LongMethod:
+    active: true
+    threshold: 150
+    ignoreAnnotated:
+      - 'Composable'
+    excludes:
+      - '**/DecisionEngine.kt'
+      - '**/AccessibilityTreeInspector.kt'
+  CyclomaticComplexMethod:
+    active: true
+    threshold: 25
+    ignoreAnnotated:
+      - 'Composable'
+    excludes:
+      - '**/DecisionEngine.kt'
+      - '**/AccessibilityTreeInspector.kt'
+      - '**/TFLiteEmbeddingEngine.kt'
+      - '**/DecisionPatterns.kt'
+      - '**/SentinelDnsVpnService.kt'
+  NestedBlockDepth:
+    active: true
+    threshold: 6
+    excludes:
+      - '**/TFLiteEmbeddingEngine.kt'
+  TooManyFunctions:
+    active: true
+    thresholdInFiles: 35
+    thresholdInClasses: 35
+    thresholdInObjects: 35
+    ignorePrivate: true
+    excludes:
+      - '**/CustomFilterManager.kt'
+
+performance:
+  active: true
+  ArrayPrimitive:
+    active: true
+  ForEachOnRange:
+    active: true
+  SpreadOperator:
+    active: true
+  UnnecessaryTemporaryInstantiation:
+    active: true
+
+exceptions:
+  active: true
+  InstanceOfCheckForException:
+    active: true
+  PrintStackTrace:
+    active: true
+  RethrowCaughtException:
+    active: true
+  ThrowingExceptionsWithoutMessageOrCause:
+    active: true
+
+naming:
+  active: true
+  FunctionNaming:
+    active: true
+    ignoreAnnotated:
+      - 'Composable'
+
+style:
+  active: true
+  CollapsibleIfStatements:
+    active: true
+  ForbiddenVoid:
+    active: true
+  RedundantHigherOrderMapUsage:
+    active: true
+  UnnecessaryFilter:
+    active: true
+  UnusedImports:
+    active: true
+  UnusedPrivateMember:
+    active: true
+    ignoreAnnotated:
+      - 'Preview'
+  UseCheckOrError:
+    active: true
+  VarCouldBeVal:
     active: true

@@ -1,6 +1,6 @@
 # CapyGuard (Antidegen / SentinelEdge) — AI Agent & STT Bug-Fix Guide
 
-CapyGuard (`com.sentinel.edge`, root project `SentinelEdge`) is a 100% on-device Android content blocker and accountability companion with an interactive React/TypeScript Web Simulator.
+CapyGuard (`com.sentinel.edge`, root project `SentinelEdge`) is a 100% on-device Android content blocker and accountability companion with a Manifest V3 Browser Extension (`extension/`).
 
 ---
 
@@ -52,6 +52,8 @@ Incoming bug reports from testers are frequently **raw, unedited mobile voice-to
   - `ui/SentinelDashboardScreen.kt` — Jetpack Compose Zen Shield dashboard (status badges, Zen streak, Accessibility & Battery setup, Partner Passcode Lock, Smart Zen Guard toggles, Custom Blocklist/Whitelist, Feedback Calibration, 6-Point Self-Test, Collapsible ADB Device Owner section).
   - `ui/accountability/AccountabilityPasscodeDialog.kt` — Partner PIN setup & verification modal.
   - `ui/feedback/BlockedContentFeedbackDialog.kt` — False-positive / true-positive vector calibration modal.
+- **`:core-common`** (`com.sentinel.edge.common`)
+  - `EncryptedPrefsStore.kt` — Shared encrypted `SharedPreferences` helper used across `:core-decision` and `:core-policy`.
 - **`:core-interceptor`** (`com.sentinel.edge.interceptor`)
   - `SentinelAccessibilityService.kt` — Real-time `AccessibilityNodeInfo` 3-channel semantic inspector (URL bar, media alt-text, body text), structural WebView/Ad-SDK detector, 4-stage visual screenshot funnel (`takeScreenshot` API 31+), Incognito Guard, and Settings Self-Defense.
   - `BlockOverlayManager.kt` — Injects fullscreen `TYPE_ACCESSIBILITY_OVERLAY` Capybara Zen Guardian view, performs smart browser tab redirection (`Browser.EXTRA_APPLICATION_ID` to `https://www.google.com`), and handles in-overlay feedback & Partner PIN unlock.
@@ -60,7 +62,7 @@ Incoming bug reports from testers are frequently **raw, unedited mobile voice-to
   - `DecisionEngine.kt` — Multi-layer risk fusion: Fast-Path URL/Text/Alt-Text heuristics (<1ms), TFLite visual inference, and k-NN vector cosine similarity (>0.88).
   - `CustomFilterManager.kt` — SharedPreferences persistence with in-memory `@Volatile` caches for custom blocked terms, whitelisted domains, Zen guard toggles, and streak counters.
 - **`:core-ml`** (`com.sentinel.edge.ml`)
-  - `TFLiteEmbeddingEngine.kt` — MobileNetV3 TFLite interpreter (`mobilenet_v3_nsfw_quant.tflite`, 2-thread XNNPACK CPU) outputting 5-class probabilities (`[Neutral, Sexy, Porn, Hentai, Drawings]`) + 512-dim L2-normalized embedding vector, with pre-allocated `DirectByteBuffer` and 64-bit `dHash` frame-diff gating.
+  - `TFLiteEmbeddingEngine.kt` — TFLite interpreter running GantMan's quantized MobileNetV2 NSFW weights (bundled under the filename `mobilenet_v3_nsfw_quant.tflite`, 2-thread XNNPACK CPU) outputting 5-class probabilities (`[Neutral, Sexy, Porn, Hentai, Drawings]`) + 512-dim L2-normalized embedding vector, with pre-allocated `DirectByteBuffer` and 64-bit `dHash` frame-diff gating.
   - `ClassificationResult.kt` — `InferenceZone` (`SAFE`, `AMBIGUOUS`, `HARD_BLOCK`) and classification data types.
 - **`:core-learning`** (`com.sentinel.edge.learning`)
   - `VectorStoreRepository.kt`, `VectorMemoryDao.kt`, `VectorMemoryDatabase.kt`, `BlockedEmbeddingEntity.kt` — Room database & k-NN cosine similarity search for on-device learning.
@@ -68,9 +70,11 @@ Incoming bug reports from testers are frequently **raw, unedited mobile voice-to
   - `AccountabilityPasscodeManager.kt` — PBKDF2-HMAC-SHA256 salted passcode storage with 5-attempt / 15-minute brute-force lockout.
   - `PolicyEnforcementManager.kt`, `SentinelDeviceAdminReceiver.kt` — Optional ADB Device Owner (`DevicePolicyManager`) lockdown controls.
 
-### Web Simulator (`src/`)
-- `src/services/simulatorEngine.ts` — TypeScript mirror of `DecisionEngine.kt` (must stay in behavioral parity with Android fast-path rules).
-- `src/services/vectorMath.ts` — Cosine similarity & k-NN math mirror.
+### MV3 Browser Extension & Shared TS Core (`extension/src/core/`)
+- `extension/src/core/simulatorEngine.ts` — TypeScript mirror of `DecisionEngine.kt` (must stay in behavioral parity with Android fast-path rules).
+- `extension/src/core/vectorMath.ts` — Cosine similarity & k-NN math mirror.
+- `extension/src/core/partnerToken.ts` — Offline partner unlock token generator/verifier (parity with `AccountabilityPasscodeManager.kt`).
+- `extension/src/core/sentinel.ts` — Shared types, defaults, and constants for the MV3 extension.
 
 ---
 
@@ -86,12 +90,12 @@ Incoming bug reports from testers are frequently **raw, unedited mobile voice-to
 ```
 - **Output Debug APK Path:** `android/app/build/outputs/apk/debug/app-debug.apk`
 
-### Web & Guardrail Commands (run from repository root)
+### Extension & Guardrail Commands (run from repository root)
 ```bash
 # Check architectural guardrails (core-* module isolation, no GlobalScope, no TS escape hatches)
 npm run check:guardrails
 
-# Full Web Simulator lint & unit test suite (run if src/ or shared decision rules were modified)
+# Full MV3 extension & shared core unit test suite (run if extension/ or shared decision rules were modified)
 npm test
 ```
 
@@ -101,7 +105,7 @@ npm test
 
 1. **Minimal Diffs:** Modify only the files directly required to fix the reported bug and add/update a unit test covering the fix.
 2. **Core Module Isolation (`scripts/check-guardrails.mjs`):**
-   - `core-*` modules (`:core-decision`, `:core-interceptor`, `:core-learning`, `:core-ml`, `:core-policy`) must **never** depend on `:app` or import `androidx.compose.*`.
+   - `core-*` modules (`:core-common`, `:core-decision`, `:core-interceptor`, `:core-learning`, `:core-ml`, `:core-policy`) must **never** depend on `:app` or import `androidx.compose.*`.
    - Never use `GlobalScope` in Kotlin; always use structured `CoroutineScope` (`serviceScope`, `overlayScope`, etc.).
 3. **Android Lifecycle & Memory Safety:**
    - Always recycle temporary `Bitmap` and close `HardwareBuffer` / `ParcelFileDescriptor` instances in `finally` blocks.
@@ -109,4 +113,4 @@ npm test
    - Ensure `WindowManager` overlay views (`BlockOverlayManager`) are added/removed on the main thread (`mainHandler.post`) and guarded by `isOverlayShowing`.
 4. **Never Push Directly to `main`:**
    - Always create a dedicated fix branch (e.g., `fix/issue-<number>`), verify compilation and unit tests, and open a Pull Request referencing `Fixes #<issue_number>`.
-   - Do **not** bump `versionCode`, `versionName`, `package.json`, or `CHANGELOG.md` inside automated bug-fix PRs unless explicitly instructed.
+   - Do **not** bump `versionCode`, `versionName`, `package.json`, `extension/manifest.json`, or `CHANGELOG.md` inside automated bug-fix PRs unless explicitly instructed.

@@ -4,6 +4,8 @@ import path from 'node:path';
 const root = process.cwd();
 
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const manifestPath = path.join(root, 'extension/manifest.json');
+const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 const gradlePath = path.join(root, 'android/app/build.gradle.kts');
 const gradle = fs.readFileSync(gradlePath, 'utf8');
 const changelog = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
@@ -21,8 +23,17 @@ if (!versionCodeMatch) {
 }
 
 const pkgVersion = pkg.version;
+const manifestVersion = manifest.version;
 const gradleVersionName = versionNameMatch?.[1];
 const gradleVersionCode = versionCodeMatch?.[1];
+
+if (!manifestVersion) {
+  errors.push('Could not find "version" in extension/manifest.json');
+} else if (pkgVersion !== manifestVersion) {
+  errors.push(
+    `Version mismatch: package.json has "${pkgVersion}" but extension/manifest.json has "${manifestVersion}".`,
+  );
+}
 
 if (gradleVersionName && pkgVersion !== gradleVersionName) {
   errors.push(
@@ -58,11 +69,11 @@ if (errors.length > 0) {
     console.error(`  - ${err}`);
   }
   console.error(
-    '\nKeep package.json, android/app/build.gradle.kts, and CHANGELOG.md in sync before releasing.',
+    '\nKeep package.json, extension/manifest.json, android/app/build.gradle.kts, and CHANGELOG.md in sync before releasing.',
   );
   process.exit(1);
 }
 
 console.log(
-  `Version sync OK: v${pkgVersion} (versionCode = ${gradleVersionCode})`,
+  `Version sync OK: v${pkgVersion} (versionCode = ${gradleVersionCode}, extension manifest = ${manifestVersion})`,
 );

@@ -161,7 +161,7 @@ fun BlockedContentFeedbackDialog(
                         if (lastBlocked.similarityScore > 0f) {
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Match Confidence: ${"%.1f".format(lastBlocked.similarityScore * 100)}%",
+                                text = "Match Confidence: ${String.format(Locale.US, "%.1f", lastBlocked.similarityScore * 100)}%",
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.tertiary

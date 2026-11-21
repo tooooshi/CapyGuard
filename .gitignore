@@ -12,3 +12,8 @@ playwright-report/
 android/.gradle/
 extension/dist/
 .agents/
+*.keystore
+*.jks
+keystore.properties
+__pycache__/
+*.py[cod]

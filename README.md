@@ -1,15 +1,13 @@
 # CapyGuard (Antidegen) 🦫🛡️
 
-**CapyGuard** is a privacy-first, on-device Android content blocker and accountability companion designed to block NSFW content, suggestive social media feeds, and adult ad networks in real time—without a single pixel or URL ever leaving your phone.
-
-**Live Web Simulator:** [https://tooooshi.github.io/Antidegen/](https://tooooshi.github.io/Antidegen/)
+**CapyGuard** is a privacy-first, on-device Android content blocker and accountability companion—paired with a Manifest V3 browser extension—designed to block NSFW content, suggestive social media feeds, and adult ad networks in real time without a single pixel or URL ever leaving your device.
 
 ---
 
 ## ✨ Features
 
 - **100% On-Device AI & Vision**
-  - Runs a quantized **MobileNetV2 NSFW TFLite** model alongside a **512-dim spatial perceptual k-NN engine** (`Room` database) directly on your device.
+  - Runs a quantized **MobileNetV2 NSFW TFLite** model (bundled as `android/app/src/main/assets/mobilenet_v3_nsfw_quant.tflite`) alongside a **512-dim spatial perceptual k-NN engine** (`Room` database) directly on your device.
   - **Context-Aware Semantic Inspection**: Evaluates URL bars, media alt-text (e.g., Instagram/Facebook AI accessibility descriptions), and page text separately to prevent false positives in normal chats.
 - **Universal Browser, WebView & Ad Coverage**
   - Automatically detects installed browsers via `PackageManager` (Chrome, Brave, Firefox, Edge, Opera, Tor, Mull, Cromite, Via, DuckDuckGo, and more).
@@ -17,7 +15,7 @@
 - **Local DNS Sinkhole VPN**
   - Routes DNS queries through Cloudflare Family (`1.1.1.3`) and blocks major adult sites and sketchy ad networks (`exoclick`, `juicyads`, `trafficjunky`, `popads`, `adsterra`, etc.) at the network layer.
 - **Anti-Tamper & Accountability**
-  - **Partner Passcode Lock**: Requires an accountability partner's PIN to disarm protection or change rules.
+  - **Partner Passcode Lock**: Requires an accountability partner's PIN or offline unlock token to disarm protection or change rules.
   - **Incognito Guard & Smart Tab Redirect**: Automatically closes or redirects private/incognito browsing sessions.
   - **Settings Self-Defense & Optional Device Owner (`dpm`) Lockdown**: Prevents force-stopping, uninstalling, or disabling the Accessibility/VPN services.
 - **Battery-Conscious 4-Stage Inverted Funnel**
@@ -27,16 +25,17 @@
 
 ## 📂 Project Structure
 
-This repository contains both the **native Android application** and an **interactive Web Simulator**:
+This repository contains both the **native Android application** and the **MV3 Browser Extension**:
 
 - **[`android/`](./android)** — Multi-module Kotlin / Jetpack Compose Android app:
   - `:app` — CapyGuard UI, Zen dashboard, self-test suite, and service orchestration
+  - `:core-common` — Shared encrypted `SharedPreferences` storage (`EncryptedPrefsStore`)
   - `:core-interceptor` — Accessibility Service, Window/WebView/Ad-SDK inspector, and Local DNS VPN Service
   - `:core-ml` — TFLite NSFW CNN & 512-dim perceptual embedding extractor
   - `:core-learning` — On-device Room vector store & k-NN similarity search
   - `:core-decision` — Multi-signal risk fusion engine (URL, text, alt-text, visual CNN, k-NN)
-  - `:core-policy` — Device Owner (`DevicePolicyManager`) & anti-tamper enforcement
-- **[`src/`](./src)** — React + TypeScript + Tailwind CSS interactive simulator and architecture explorer.
+  - `:core-policy` — Device Owner (`DevicePolicyManager`), Partner Passcode/Webhook, and anti-tamper enforcement
+- **[`extension/`](./extension)** — Manifest V3 Browser Extension (Chromium & Firefox) with a shared TypeScript decision & vector-math core (`extension/src/core/`) verified for parity with Android `:core-decision`.
 
 ---
 
@@ -65,15 +64,20 @@ The compiled APK will be generated at `android/app/build/outputs/apk/debug/app-d
 adb shell dpm set-device-owner com.sentinel.edge/.policy.SentinelDeviceAdminReceiver
 ```
 
-### 2. Interactive Web Simulator
+> **Note on the bundled TFLite model (`mobilenet_v3_nsfw_quant.tflite`):** The asset contains GantMan's quantized MobileNetV2 NSFW weights stored under the historical `mobilenet_v3_nsfw_quant.tflite` filename (`~17 MB`). This static binary is intentionally kept directly in git (rather than Git LFS or a runtime download) to guarantee zero-friction 100% offline builds, avoid GitHub Free LFS bandwidth caps in CI, and preserve immutable release tags for Obtainium without rewriting git history.
 
-Try it online at **[https://tooooshi.github.io/Antidegen/](https://tooooshi.github.io/Antidegen/)**, or run it locally:
+### 2. MV3 Browser Extension
+
+Build, test, and run end-to-end verification for the Manifest V3 browser extension:
 
 ```bash
 npm install
-npm run dev
+npm run build:extension
+npm test
+npm run test:e2e
 ```
-Then open `http://localhost:3000` in your browser.
+
+To load the built extension locally, open `chrome://extensions` (or `about:debugging#/runtime/this-firefox` in Firefox), enable **Developer mode**, and load the unpacked `extension/dist/` directory.
 
 ---
 
@@ -87,4 +91,4 @@ CapyGuard operates **100% offline and on-device**:
 
 ## 📄 License
 
-MIT
+[MIT](./LICENSE)

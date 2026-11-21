@@ -22,15 +22,14 @@ jobs:
     timeout-minutes: 20
     # Security, Anti-Loop & Cost Gates:
     # 1. Bot Loop Guard: Ignore all bots so agent status comments never re-trigger the workflow.
-    # 2. Whitelist Gate: Only run for the repository owner OR trusted friend GitHub usernames
-    #    (configured inline below or via the repository variable `vars.TRUSTED_TESTERS`).
+    # 2. Whitelist Gate: Only run for the repository owner OR trusted tester GitHub usernames
+    #    configured via the repository variable `vars.TRUSTED_TESTERS` (JSON array).
     # 3. Trigger Gate: Run on newly opened issues, or issue comments (not PR comments) containing `@agent fix`.
     if: >-
       !endsWith(github.actor, '[bot]') &&
       github.actor != 'github-actions[bot]' &&
       (
         github.actor == github.repository_owner ||
-        contains(fromJSON('["friend-username-1", "friend-username-2"]'), github.actor) ||
         contains(fromJSON(vars.TRUSTED_TESTERS || '[]'), github.actor)
       ) &&
       (
@@ -142,7 +141,7 @@ jobs:
             2. Implement the minimal, targeted code fix and add/update a unit test if applicable. Do NOT bump `versionCode`, `versionName`, `package.json`, or `CHANGELOG.md`.
             3. Verify compilation and unit tests from the `android/` directory:
                `cd android && ./gradlew testDebugUnitTest --stacktrace`
-               (Also run `npm run check:guardrails` from the repo root if you touched core modules or `src/`.)
+               (Also run `npm run check:guardrails` from the repo root if you touched core modules or `extension/src/`.)
             4. Stage, commit, and push the branch (`git push -u origin fix/issue-${ISSUE_NUMBER}`). NEVER push directly to `main`.
             5. Open a Pull Request targeting `main` using `gh pr create`:
                - Title: `fix: <concise summary> (Fixes #${ISSUE_NUMBER})`

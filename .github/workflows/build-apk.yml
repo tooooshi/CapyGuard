@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -60,6 +60,7 @@ jobs:
   emulator-test:
     name: Android Emulator UI & Instrumentation Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -124,11 +125,54 @@ jobs:
         working-directory: ./android
         run: gradle detekt test --continue
 
-      - name: Assemble Debug APK
+      - name: Prepare Release Signing Keystore
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "${KEYSTORE_BASE64}" ] && [ -n "${KEYSTORE_PASSWORD}" ] && [ -n "${KEY_ALIAS}" ] && [ -n "${KEY_PASSWORD}" ]; then
+            KEYSTORE_FILE="${RUNNER_TEMP}/capyguard-release.keystore"
+            printf '%s' "${KEYSTORE_BASE64}" | tr -d '\n\r ' | base64 --decode > "${KEYSTORE_FILE}"
+            echo "keystore_path=${KEYSTORE_FILE}" >> "${GITHUB_OUTPUT}"
+            echo "signed=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "Release signing secrets not configured; falling back to debug + unsigned release verification."
+            echo "signed=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Assemble Signed Release APK
+        if: steps.signing.outputs.signed == 'true'
         working-directory: ./android
-        run: gradle :app:assembleDebug --stacktrace
+        env:
+          KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle :app:assembleRelease --stacktrace
+
+      - name: Clean Up Temporary Keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/capyguard-release.keystore"
+
+      - name: Upload Signed Release APK Artifact
+        if: steps.signing.outputs.signed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: CapyGuard-SentinelEdge-Release-APK
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Assemble Debug & Unsigned Release APKs (PR / Fork Verification)
+        if: steps.signing.outputs.signed != 'true'
+        working-directory: ./android
+        run: gradle :app:assembleDebug :app:assembleRelease --stacktrace
 
       - name: Upload Debug APK Artifact
+        if: steps.signing.outputs.signed != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: CapyGuard-SentinelEdge-Debug-APK
@@ -138,7 +182,7 @@ jobs:
 
   release:
     name: Publish APK to GitHub Release (Obtainium)
-    needs: [web-test, build]
+    needs: [web-test, emulator-test, build]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
@@ -152,24 +196,28 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Download Debug APK Artifact
+      - name: Download Signed Release APK Artifact
         uses: actions/download-artifact@v4
         with:
-          name: CapyGuard-SentinelEdge-Debug-APK
+          name: CapyGuard-SentinelEdge-Release-APK
           path: ./release-apk
 
       - name: Publish APK to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if [ ! -f ./release-apk/app-release.apk ]; then
+            echo "::error::Signed app-release.apk is missing. Configure KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD secrets before releasing."
+            exit 1
+          fi
           VERSION=$(node -p "require('./package.json').version")
           TAG="v${VERSION}"
           APK_NAME="CapyGuard-${TAG}.apk"
-          cp ./release-apk/app-debug.apk "${APK_NAME}"
+          cp ./release-apk/app-release.apk "${APK_NAME}"
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" "${APK_NAME}" --clobber
           else
             gh release create "${TAG}" "${APK_NAME}" \
               --title "CapyGuard ${TAG}" \
-              --notes "Automated Android APK build for **CapyGuard ${TAG}** (Obtainium compatible)."
+              --notes "Automated signed release APK build for **CapyGuard ${TAG}** (Obtainium compatible)."
           fi
