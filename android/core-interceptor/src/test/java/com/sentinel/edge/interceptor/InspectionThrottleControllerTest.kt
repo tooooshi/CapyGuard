@@ -183,4 +183,81 @@ class InspectionThrottleControllerTest {
         nowMs += 1L
         assertTrue(controller.canRunSecureProbe())
     }
+
+    @Test
+    fun browserUrlCache_persistsAcrossToolbarAutoHideAndClearsOnNavigation() {
+        var nowMs = 50_000L
+        val controller = InspectionThrottleController(clockMs = { nowMs })
+
+        // Non-blank URL populates cache
+        val initial = controller.resolveBrowserUrl(
+            sourcePackage = "com.android.chrome",
+            extractedUrl = "https://www.instagram.com/candaceswanepoel/",
+            isBrowserPkg = true
+        )
+        assertEquals("https://www.instagram.com/candaceswanepoel/", initial)
+
+        // Scrolling hides Chrome omnibox (extractedUrl = "") -> cached URL is preserved
+        nowMs += 5_000L
+        val hiddenToolbar = controller.resolveBrowserUrl(
+            sourcePackage = "com.android.chrome",
+            extractedUrl = "",
+            isBrowserPkg = true
+        )
+        assertEquals("https://www.instagram.com/candaceswanepoel/", hiddenToolbar)
+
+        // Window state change (e.g. tab switch) clears cached URL
+        controller.recordScrollOrNav(
+            eventType = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            sourcePackage = "com.android.chrome",
+            isBrowserPkg = true
+        )
+        assertEquals(
+            "",
+            controller.resolveBrowserUrl(
+                sourcePackage = "com.android.chrome",
+                extractedUrl = "",
+                isBrowserPkg = true
+            )
+        )
+
+        // Re-populate and verify TTL expiration
+        controller.resolveBrowserUrl(
+            sourcePackage = "com.android.chrome",
+            extractedUrl = "https://www.instagram.com/p/demo/",
+            isBrowserPkg = true
+        )
+        nowMs += InspectionThrottleController.BROWSER_URL_CACHE_TTL_MS + 1L
+        assertEquals(
+            "",
+            controller.resolveBrowserUrl(
+                sourcePackage = "com.android.chrome",
+                extractedUrl = "",
+                isBrowserPkg = true
+            )
+        )
+    }
+
+    @Test
+    fun passiveContentChange_allowsPeriodicReprobeAfterBackoffInBrowserOrSocial() {
+        var nowMs = 60_000L
+        val controller = InspectionThrottleController(clockMs = { nowMs })
+
+        controller.markFrameCaptured()
+        controller.recordSafeFrame()
+        controller.recordSafeFrame()
+        nowMs += InspectionThrottleController.ACTIVE_SCROLL_WINDOW_MS + 100L
+        assertTrue(controller.isSafeFrameBackedOff(isPrimaryVisualPkg = true))
+
+        // Content change resets consecutiveSafeFrames from 2 to 1 once MIN_PASSIVE_FRAME_INTERVAL_MS elapses
+        assertTrue(
+            controller.recordPassiveContentChange(
+                eventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                isBrowserOrSocial = true
+            )
+        )
+        assertEquals(1, controller.getConsecutiveSafeFrames())
+        assertFalse(controller.isSafeFrameBackedOff(isPrimaryVisualPkg = true))
+        assertTrue(controller.canCaptureFrame(isPrimaryVisualPkg = true))
+    }
 }

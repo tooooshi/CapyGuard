@@ -156,8 +156,8 @@ class ElementCoverLayoutTest {
     }
 
     @Test
-    fun selectInspectionRegions_usesBrowserGridFallback2x3And2x2WhenCandidatesEmpty() {
-        // Tall portrait phone (height > width * 1.6) -> 2x3 = 6 grid cells
+    fun selectInspectionRegions_usesBrowserGridFallbackWithFullWidthBandsAndQuadrants() {
+        // Tall portrait phone (height > width * 1.6) -> 2 full-width bands + 2x2 quadrants = 6 regions
         val portraitGrid = ElementCoverLayout.selectInspectionRegions<String>(
             candidates = emptyList(),
             screenWidth = 1080,
@@ -167,10 +167,11 @@ class ElementCoverLayoutTest {
         )
         assertEquals(6, portraitGrid.size)
         assertTrue(portraitGrid.all { it.isGridFallback })
+        assertTrue(portraitGrid.any { it.bounds.width == 1080 })
         assertTrue(portraitGrid.all { it.bounds.top >= (2400 * 0.12f).toInt() })
         assertTrue(portraitGrid.all { it.bounds.bottom <= (2400 * 0.92f).toInt() })
 
-        // Square/landscape tablet -> 2x2 = 4 grid cells
+        // Square/landscape tablet -> 1 full-width center band + 2x2 quadrants = 5 regions
         val tabletGrid = ElementCoverLayout.selectInspectionRegions<String>(
             candidates = emptyList(),
             screenWidth = 1600,
@@ -178,8 +179,9 @@ class ElementCoverLayoutTest {
             isBrowserOrWebView = true,
             minSizePx = 144
         )
-        assertEquals(4, tabletGrid.size)
+        assertEquals(5, tabletGrid.size)
         assertTrue(tabletGrid.all { it.isGridFallback })
+        assertTrue(tabletGrid.any { it.bounds.width == 1600 })
 
         // Non-browser with empty candidates -> empty (caller uses single center crop)
         val nonBrowser = ElementCoverLayout.selectInspectionRegions<String>(

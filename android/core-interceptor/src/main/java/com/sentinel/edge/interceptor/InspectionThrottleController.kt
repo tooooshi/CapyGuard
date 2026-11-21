@@ -54,6 +54,9 @@ internal class InspectionThrottleController(
 
         // Rapid double-trigger guard window after an interception
         const val INTERCEPTION_COOLDOWN_MS = 1500L
+
+        // TTL for cached browser URL across toolbar auto-hide during scroll
+        const val BROWSER_URL_CACHE_TTL_MS = 120_000L
     }
 
     private var lastTreeInspectTimeMs = 0L
@@ -62,6 +65,9 @@ internal class InspectionThrottleController(
     private var lastScrollOrNavTimeMs = 0L
     private var lastWindowStateChangeMs = 0L
     private var lastMonitoredPackage = ""
+    private var cachedBrowserPackage = ""
+    private var cachedBrowserUrl = ""
+    private var cachedBrowserUrlTimeMs = 0L
 
     @Volatile
     private var consecutiveSafeFrames = 0
@@ -150,6 +156,11 @@ internal class InspectionThrottleController(
 
         if (isScrollOrNavEvent) {
             lastScrollOrNavTimeMs = now
+            if (sourcePackage != lastMonitoredPackage ||
+                eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            ) {
+                clearBrowserUrlCache()
+            }
             if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                 eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
                 eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
@@ -170,6 +181,61 @@ internal class InspectionThrottleController(
             }
         }
         return isScrollOrNavEvent
+    }
+
+    /**
+     * Prevents [isSafeFrameBackedOff] from permanently locking out visual capture on WebView taps
+     * or horizontal carousels that only emit [AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED].
+     * Allows at most one re-probe per [MIN_PASSIVE_FRAME_INTERVAL_MS].
+     */
+    fun recordPassiveContentChange(
+        eventType: Int,
+        isBrowserOrSocial: Boolean,
+        now: Long = now()
+    ): Boolean {
+        if (eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED || !isBrowserOrSocial) {
+            return false
+        }
+        if (consecutiveSafeFrames >= 2 &&
+            lastCaptureTimeMs > 0L &&
+            now - lastCaptureTimeMs >= MIN_PASSIVE_FRAME_INTERVAL_MS
+        ) {
+            consecutiveSafeFrames = 1
+            return true
+        }
+        return false
+    }
+
+    /**
+     * Caches the last known non-blank browser URL per package so scrolling down a page
+     * (when Chrome auto-hides its omnibox) does not drop social-media context.
+     */
+    fun resolveBrowserUrl(
+        sourcePackage: String,
+        extractedUrl: String,
+        isBrowserPkg: Boolean,
+        now: Long = now()
+    ): String {
+        if (!isBrowserPkg) return extractedUrl
+        if (extractedUrl.isNotBlank()) {
+            cachedBrowserPackage = sourcePackage
+            cachedBrowserUrl = extractedUrl
+            cachedBrowserUrlTimeMs = now
+            return extractedUrl
+        }
+        if (cachedBrowserPackage == sourcePackage &&
+            cachedBrowserUrl.isNotBlank() &&
+            now - cachedBrowserUrlTimeMs <= BROWSER_URL_CACHE_TTL_MS
+        ) {
+            return cachedBrowserUrl
+        }
+        return ""
+    }
+
+    fun clearBrowserUrlCache() {
+        cachedBrowserPackage = ""
+        cachedBrowserUrl = ""
+        cachedBrowserUrlTimeMs = 0L
     }
 
     fun shouldDebounceTreeInspection(

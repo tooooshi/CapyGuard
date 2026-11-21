@@ -37,6 +37,7 @@ internal class ScreenshotCapturePipeline(
 
     private companion object {
         const val TAG = "CapyGuardCapture"
+        const val FULL_VIEWPORT_REGION_ID = "full_viewport"
     }
 
     private data class CropEvaluationTarget(
@@ -142,8 +143,23 @@ internal class ScreenshotCapturePipeline(
                 mediaCandidates = mediaCandidates
             )
             if (multiRegionTargets.isNotEmpty()) {
+                val fullViewportBitmap = extractSingleFrameBitmap(
+                    hwBitmap = hwBitmap,
+                    isBrowserOrSocial = isBrowserOrWebView || isSocialContext
+                )
+                val combinedTargets = if (fullViewportBitmap != null) {
+                    val fullRegion = InspectionRegion<MediaNodeCandidate>(
+                        id = FULL_VIEWPORT_REGION_ID,
+                        bounds = CoverBounds(0, 0, hwBitmap.width, hwBitmap.height),
+                        payload = null,
+                        isGridFallback = true
+                    )
+                    listOf(CropEvaluationTarget(region = fullRegion, bitmap = fullViewportBitmap)) + multiRegionTargets
+                } else {
+                    multiRegionTargets
+                }
                 processScreenRegions(
-                    targets = multiRegionTargets,
+                    targets = combinedTargets,
                     sourcePackage = sourcePackage,
                     extractedText = extractedText,
                     urlBarText = urlBarText,
@@ -329,7 +345,8 @@ internal class ScreenshotCapturePipeline(
                         contextText = extractedText,
                         skipFastPath = true,
                         urlBarText = urlBarText,
-                        hasEmbeddedWebOrAd = hasEmbeddedWebOrAd
+                        hasEmbeddedWebOrAd = hasEmbeddedWebOrAd,
+                        useDHashCache = false
                     )
                     if (decision.shouldBlock) {
                         blockedHits.add(BlockedRegionHit(region = target.region, decision = decision))
@@ -342,16 +359,18 @@ internal class ScreenshotCapturePipeline(
                 }
 
                 callbacks.onUnsafeFrame()
-                val useTargetedCover = ElementCoverLayout.shouldUseTargetedElementCover(
-                    isTargetedCoverEnabled = customFilterManager.isTargetedElementCoverEnabled(),
-                    isFeedOrImageElementHit = isFeedOrImageElementContext,
-                    isExplicitDomainOrSearchUrl = false,
-                    isIncognitoOrTamper = false,
-                    isAlwaysPrivateBrowser = BlockOverlayManager.isAlwaysPrivateBrowser(sourcePackage)
-                )
+                val specificHits = blockedHits.filter { it.region.id != FULL_VIEWPORT_REGION_ID }
+                val useTargetedCover = specificHits.isNotEmpty() &&
+                    ElementCoverLayout.shouldUseTargetedElementCover(
+                        isTargetedCoverEnabled = customFilterManager.isTargetedElementCoverEnabled(),
+                        isFeedOrImageElementHit = isFeedOrImageElementContext,
+                        isExplicitDomainOrSearchUrl = false,
+                        isIncognitoOrTamper = false,
+                        isAlwaysPrivateBrowser = BlockOverlayManager.isAlwaysPrivateBrowser(sourcePackage)
+                    )
 
                 if (useTargetedCover) {
-                    val requests = blockedHits.map { hit ->
+                    val requests = specificHits.map { hit ->
                         val b = hit.region.bounds
                         BlockOverlayManager.ElementCoverRequest(
                             id = "${sourcePackage}_${hit.region.id}",
@@ -362,7 +381,7 @@ internal class ScreenshotCapturePipeline(
                     }
                     callbacks.onTargetedCoversReady(sourcePackage, requests)
                 } else {
-                    val primaryHit = blockedHits.first()
+                    val primaryHit = specificHits.firstOrNull() ?: blockedHits.first()
                     callbacks.onBlockTriggered(
                         reason = primaryHit.decision.reason,
                         sourcePackage = sourcePackage,
