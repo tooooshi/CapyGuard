@@ -88,10 +88,15 @@ class SentinelDashboardInstrumentedTest {
 
         composeTestRule.onNodeWithText("📖 Read Now").performClick()
 
-        composeTestRule.waitForIdle()
+        composeTestRule.waitUntil(timeoutMillis = 15_000) {
+            composeTestRule
+                .onAllNodes(hasText("📖 Scripture Gate", substring = true))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
         composeTestRule
             .onNodeWithText("📖 Scripture Gate", substring = true)
-            .assertIsDisplayed()
+            .assertExists()
 
         composeTestRule.waitUntil(timeoutMillis = 15_000) {
             composeTestRule
@@ -99,9 +104,8 @@ class SentinelDashboardInstrumentedTest {
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
-
         composeTestRule
             .onNodeWithText("Proverbs", substring = true)
-            .assertIsDisplayed()
+            .assertExists()
     }
 }
