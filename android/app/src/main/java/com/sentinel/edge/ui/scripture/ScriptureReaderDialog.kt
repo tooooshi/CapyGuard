@@ -1,5 +1,6 @@
 package com.sentinel.edge.ui.scripture
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,8 +40,6 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.sentinel.edge.decision.BibleBook
 import com.sentinel.edge.decision.BibleRepository
 import com.sentinel.edge.decision.ComprehensionChallenge
@@ -165,14 +164,12 @@ fun ScriptureReaderDialog(
     val challengePassed = challenge == null || selectedAnswer == challenge?.correctWord
     val canUnlock = hasContent && timerDone && challengePassed
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    BackHandler(onBack = onDismiss)
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
-        ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -362,9 +359,12 @@ fun ScriptureReaderDialog(
                             }
                             if (!targetPackage.isNullOrBlank()) {
                                 scriptureGateManager.grantUnlockPass(targetPackage)
-                                val launchIntent = context.packageManager.getLaunchIntentForPackage(targetPackage)
-                                if (launchIntent != null) {
-                                    context.startActivity(launchIntent)
+                                try {
+                                    val launchIntent = context.packageManager.getLaunchIntentForPackage(targetPackage)
+                                    if (launchIntent != null) {
+                                        context.startActivity(launchIntent)
+                                    }
+                                } catch (_: Exception) {
                                 }
                             }
                             onCompleted(targetPackage)
@@ -401,7 +401,6 @@ fun ScriptureReaderDialog(
                 }
             }
         }
-    }
 }
 
 @Composable
