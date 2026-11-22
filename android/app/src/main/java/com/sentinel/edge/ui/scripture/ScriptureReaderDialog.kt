@@ -99,41 +99,48 @@ fun ScriptureReaderDialog(
     var showBookPicker by remember { mutableStateOf(false) }
     var reloadNonce by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(reloadNonce, readingMode) {
-        val packs = withContext(Dispatchers.IO) {
-            devotionalRepository?.getInstalledPacks().orEmpty()
-        }
-        installedPacks = packs
+    var loadError by remember { mutableStateOf<String?>(null) }
 
-        if (readingMode == ScriptureGateManager.MODE_DEVOTIONAL && packs.isNotEmpty()) {
-            val savedId = scriptureGateManager.getSelectedDevotionalId()
-            val chosen = packs.firstOrNull { it.id == savedId } ?: packs.first()
-            activePack = chosen
-            val entryIdx = scriptureGateManager.getDevotionalEntryIndex()
-            val entry = if (chosen.entries.isNotEmpty()) {
-                chosen.entries[entryIdx % chosen.entries.size]
+    LaunchedEffect(reloadNonce, readingMode) {
+        loadError = null
+        try {
+            val packs = withContext(Dispatchers.IO) {
+                devotionalRepository?.getInstalledPacks().orEmpty()
+            }
+            installedPacks = packs
+
+            if (readingMode == ScriptureGateManager.MODE_DEVOTIONAL && packs.isNotEmpty()) {
+                val savedId = scriptureGateManager.getSelectedDevotionalId()
+                val chosen = packs.firstOrNull { it.id == savedId } ?: packs.first()
+                activePack = chosen
+                val entryIdx = scriptureGateManager.getDevotionalEntryIndex()
+                val entry = if (chosen.entries.isNotEmpty()) {
+                    chosen.entries[entryIdx % chosen.entries.size]
+                } else {
+                    null
+                }
+                activeDevotionalEntry = entry
+                passage = null
+                challenge = entry?.let { DevotionalRepository.buildComprehensionChallenge(it) }
             } else {
-                null
+                activePack = null
+                activeDevotionalEntry = null
+                val loadedBooks = withContext(Dispatchers.IO) {
+                    bibleRepository.getBooks(activeTranslationId)
+                }
+                books = loadedBooks
+                val loadedPassage = bibleRepository.getPassageAsync(
+                    bookIndex = scriptureGateManager.getCurrentBookIndex(),
+                    chapterIndex = scriptureGateManager.getCurrentChapterIndex(),
+                    startVerseIndex = scriptureGateManager.getCurrentVerseOffset(),
+                    translationId = activeTranslationId,
+                    esvApiKey = scriptureGateManager.getEsvApiKey()
+                )
+                passage = loadedPassage
+                challenge = loadedPassage?.let { BibleRepository.buildComprehensionChallenge(it) }
             }
-            activeDevotionalEntry = entry
-            passage = null
-            challenge = entry?.let { DevotionalRepository.buildComprehensionChallenge(it) }
-        } else {
-            activePack = null
-            activeDevotionalEntry = null
-            val loadedBooks = withContext(Dispatchers.IO) {
-                bibleRepository.getBooks(activeTranslationId)
-            }
-            books = loadedBooks
-            val loadedPassage = bibleRepository.getPassageAsync(
-                bookIndex = scriptureGateManager.getCurrentBookIndex(),
-                chapterIndex = scriptureGateManager.getCurrentChapterIndex(),
-                startVerseIndex = scriptureGateManager.getCurrentVerseOffset(),
-                translationId = activeTranslationId,
-                esvApiKey = scriptureGateManager.getEsvApiKey()
-            )
-            passage = loadedPassage
-            challenge = loadedPassage?.let { BibleRepository.buildComprehensionChallenge(it) }
+        } catch (e: Throwable) {
+            loadError = "${e.javaClass.simpleName}: ${e.message}"
         }
         selectedAnswer = null
         answerError = false
@@ -282,7 +289,7 @@ fun ScriptureReaderDialog(
                 }
 
                 if (!hasContent) {
-                    val err = bibleRepository.lastAssetError
+                    val err = loadError ?: bibleRepository.lastAssetError
                     Text(
                         text = if (err != null) "Unable to load Scripture: $err" else "Loading Scripture...",
                         style = MaterialTheme.typography.bodyMedium,

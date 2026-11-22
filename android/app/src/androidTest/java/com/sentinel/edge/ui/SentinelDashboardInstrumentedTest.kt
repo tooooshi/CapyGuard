@@ -88,12 +88,10 @@ class SentinelDashboardInstrumentedTest {
 
         composeTestRule.onNodeWithText("📖 Read Now").performClick()
 
-        composeTestRule.waitUntil(timeoutMillis = 15_000) {
-            composeTestRule
-                .onAllNodes(hasText("📖 Scripture Gate", substring = true))
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
+        composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithText("📖 Scripture Gate", substring = true)
+            .assertIsDisplayed()
 
         composeTestRule.waitUntil(timeoutMillis = 15_000) {
             composeTestRule
