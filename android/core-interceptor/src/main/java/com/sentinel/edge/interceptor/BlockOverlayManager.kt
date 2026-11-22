@@ -272,7 +272,11 @@ class BlockOverlayManager(
                             Intent.FLAG_ACTIVITY_CLEAR_TOP or
                             Intent.FLAG_ACTIVITY_SINGLE_TOP
                     }
-                    service.startActivity(intent)
+                    try {
+                        service.startActivity(intent)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed to launch Scripture Gate reader activity", e)
+                    }
                 },
                 onReturnHome = {
                     onBeforeTransition()

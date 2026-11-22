@@ -79,4 +79,27 @@ class SentinelDashboardInstrumentedTest {
                 .isNotEmpty()
         }
     }
+
+    @Test
+    fun openScriptureReaderFromDashboardLoadsProverbs() {
+        composeTestRule
+            .onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasText("📖 Read Now"))
+
+        composeTestRule.onNodeWithText("📖 Read Now").performClick()
+
+        composeTestRule.waitUntil(timeoutMillis = 15_000) {
+            composeTestRule
+                .onAllNodes(hasText("Proverbs", substring = true))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+
+        composeTestRule
+            .onNodeWithText("📖 Scripture Gate")
+            .assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText("Proverbs", substring = true)
+            .assertIsDisplayed()
+    }
 }

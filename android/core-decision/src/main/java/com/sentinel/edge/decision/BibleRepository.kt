@@ -98,10 +98,16 @@ class BibleRepository(private val context: Context) {
         cachedBbeBooks?.let { return it }
         return synchronized(this) {
             cachedBbeBooks?.let { return it }
-            val loaded = context.assets.open(ASSET_BIBLE_GZ).use { raw ->
-                GZIPInputStream(raw).use { gz -> parseBibleJsonStream(gz) }
+            val loaded = try {
+                context.assets.open(ASSET_BIBLE_GZ).use { raw ->
+                    GZIPInputStream(raw).use { gz -> parseBibleJsonStream(gz) }
+                }
+            } catch (_: Exception) {
+                emptyList()
             }
-            cachedBbeBooks = loaded
+            if (loaded.isNotEmpty()) {
+                cachedBbeBooks = loaded
+            }
             loaded
         }
     }
