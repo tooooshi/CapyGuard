@@ -99,8 +99,10 @@ fun ScriptureReaderDialog(
     var reloadNonce by remember { mutableIntStateOf(0) }
 
     var loadError by remember { mutableStateOf<String?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
 
     LaunchedEffect(reloadNonce, readingMode) {
+        isLoading = true
         loadError = null
         try {
             val packs = withContext(Dispatchers.IO) {
@@ -140,6 +142,8 @@ fun ScriptureReaderDialog(
             }
         } catch (e: Throwable) {
             loadError = "${e.javaClass.simpleName}: ${e.message}"
+        } finally {
+            isLoading = false
         }
         selectedAnswer = null
         answerError = false
@@ -287,10 +291,15 @@ fun ScriptureReaderDialog(
 
                 if (!hasContent) {
                     val err = loadError ?: bibleRepository.lastAssetError
+                    val message = when {
+                        err != null -> "Unable to load Scripture: $err"
+                        !isLoading -> "Unable to load Scripture (books=${books.size})"
+                        else -> "Loading Scripture..."
+                    }
                     Text(
-                        text = if (err != null) "Unable to load Scripture: $err" else "Loading Scripture...",
+                        text = message,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (err != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (err != null || !isLoading) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 24.dp)
                     )
                 } else {

@@ -6,6 +6,13 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.18.1] - 2026-11-21 (`versionCode = 47`)
+### Fixed
+- **Scripture Reader Launch Crash & Asset Loading**:
+  - Replaced `bible_bbe.json.gz` (4.5 MB `org.json.JSONArray` allocation) with streaming line-based `bible_bbe.tsv.gz` (`BibleRepository.parseBibleTsvStream`) and added `"gz"` to `androidResources.noCompress` so opening the Scripture Reader is instant and low-memory.
+  - Converted `ScriptureReaderDialog` from a `Dialog` window to a full-screen `Surface` overlay with `BackHandler` inside `SentinelDashboardScreen`, and added `try/catch` guards around asset parsing, `LaunchedEffect` passage loading, and `startActivity` calls in `BlockOverlayManager` and `ScriptureReaderDialog`.
+  - Added `openScriptureReaderFromDashboardLoadsProverbs` Android Emulator instrumentation test in `SentinelDashboardInstrumentedTest.kt`.
+
 ## [0.18.0] - 2026-11-21 (`versionCode = 46`)
 ### Added
 - **Scripture-Gated App Blocker (`:core-decision`, `:core-interceptor`, `:app`)**:
