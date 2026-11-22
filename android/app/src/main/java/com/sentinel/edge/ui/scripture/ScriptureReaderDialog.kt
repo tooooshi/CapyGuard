@@ -282,10 +282,11 @@ fun ScriptureReaderDialog(
                 }
 
                 if (!hasContent) {
+                    val err = bibleRepository.lastAssetError
                     Text(
-                        text = "Loading Scripture...",
+                        text = if (err != null) "Unable to load Scripture: $err" else "Loading Scripture...",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (err != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 24.dp)
                     )
                 } else {

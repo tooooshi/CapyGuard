@@ -94,6 +94,10 @@ class BibleRepository(private val context: Context) {
         return getBbeBooks()
     }
 
+    @Volatile
+    var lastAssetError: String? = null
+        private set
+
     private fun getBbeBooks(): List<BibleBook> {
         cachedBbeBooks?.let { return it }
         return synchronized(this) {
@@ -102,10 +106,12 @@ class BibleRepository(private val context: Context) {
                 context.assets.open(ASSET_BIBLE_GZ).use { raw ->
                     GZIPInputStream(raw).use { gz -> parseBibleJsonStream(gz) }
                 }
-            } catch (_: Exception) {
+            } catch (e: Throwable) {
+                lastAssetError = "${e.javaClass.simpleName}: ${e.message}"
                 emptyList()
             }
             if (loaded.isNotEmpty()) {
+                lastAssetError = null
                 cachedBbeBooks = loaded
             }
             loaded

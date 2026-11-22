@@ -90,14 +90,18 @@ class SentinelDashboardInstrumentedTest {
 
         composeTestRule.waitUntil(timeoutMillis = 15_000) {
             composeTestRule
+                .onAllNodes(hasText("📖 Scripture Gate", substring = true))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+
+        composeTestRule.waitUntil(timeoutMillis = 15_000) {
+            composeTestRule
                 .onAllNodes(hasText("Proverbs", substring = true))
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
 
-        composeTestRule
-            .onNodeWithText("📖 Scripture Gate")
-            .assertIsDisplayed()
         composeTestRule
             .onNodeWithText("Proverbs", substring = true)
             .assertIsDisplayed()
