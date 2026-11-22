@@ -101,7 +101,17 @@ class SentinelDashboardInstrumentedTest {
             composeTestRule
                 .onAllNodes(hasText("Proverbs", substring = true))
                 .fetchSemanticsNodes()
-                .isNotEmpty()
+                .isNotEmpty() ||
+                composeTestRule
+                    .onAllNodes(hasText("Unable to load Scripture", substring = true))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+        }
+        val errNodes = composeTestRule
+            .onAllNodes(hasText("Unable to load Scripture", substring = true))
+            .fetchSemanticsNodes()
+        if (errNodes.isNotEmpty()) {
+            throw AssertionError("Reader showed error: ${errNodes.first().config}")
         }
         composeTestRule
             .onNodeWithText("Proverbs", substring = true)
