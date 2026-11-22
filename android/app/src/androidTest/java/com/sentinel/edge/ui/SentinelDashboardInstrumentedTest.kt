@@ -86,14 +86,12 @@ class SentinelDashboardInstrumentedTest {
             .onNode(hasScrollToNodeAction())
             .performScrollToNode(hasText("📖 Read Now"))
 
-        composeTestRule.onNodeWithText("📖 Read Now").performClick()
+        composeTestRule
+            .onNodeWithText("📖 Read Now")
+            .performScrollTo()
+            .performClick()
 
-        composeTestRule.waitUntil(timeoutMillis = 15_000) {
-            composeTestRule
-                .onAllNodes(hasText("📖 Scripture Gate", substring = true))
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
+        composeTestRule.waitForIdle()
         composeTestRule
             .onNodeWithText("📖 Scripture Gate", substring = true)
             .assertExists()
