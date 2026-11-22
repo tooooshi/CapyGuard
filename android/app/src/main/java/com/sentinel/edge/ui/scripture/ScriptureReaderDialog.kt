@@ -239,8 +239,27 @@ fun ScriptureReaderDialog(
                         color = if (timerDone) CapyGuardColors.SuccessLight else CapyGuardColors.WarningText
                     )
                     if (readingMode == ScriptureGateManager.MODE_BIBLE) {
-                        TextButton(onClick = { showBookPicker = !showBookPicker }) {
-                            Text(if (showBookPicker) "Hide Books" else "Switch Book")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = {
+                                val currentBook = scriptureGateManager.getCurrentBookIndex()
+                                val currentChap = scriptureGateManager.getCurrentChapterIndex(currentBook)
+                                if (currentChap > 0) {
+                                    scriptureGateManager.setReadingPosition(currentBook, currentChap - 1, 0)
+                                    reloadNonce++
+                                }
+                            }) { Text("<") }
+                            TextButton(onClick = { showBookPicker = !showBookPicker }) {
+                                Text(if (showBookPicker) "Hide Books" else "Switch Book")
+                            }
+                            TextButton(onClick = {
+                                val currentBook = scriptureGateManager.getCurrentBookIndex()
+                                val currentChap = scriptureGateManager.getCurrentChapterIndex(currentBook)
+                                val bookChapters = books.getOrNull(currentBook)?.chapters?.size ?: 1
+                                if (currentChap < bookChapters - 1) {
+                                    scriptureGateManager.setReadingPosition(currentBook, currentChap + 1, 0)
+                                    reloadNonce++
+                                }
+                            }) { Text(">") }
                         }
                     }
                 }

@@ -279,14 +279,22 @@ class ScriptureGateManager(
 
     fun getCurrentBookIndex(): Int = prefs.getInt(KEY_BOOK_INDEX, DEFAULT_BOOK_INDEX).coerceAtLeast(0)
 
-    fun getCurrentChapterIndex(): Int = prefs.getInt(KEY_CHAPTER_INDEX, 0).coerceAtLeast(0)
+    fun getCurrentChapterIndex(bookIndex: Int = getCurrentBookIndex()): Int {
+        val legacy = if (bookIndex == prefs.getInt(KEY_BOOK_INDEX, DEFAULT_BOOK_INDEX)) prefs.getInt(KEY_CHAPTER_INDEX, 0) else 0
+        return prefs.getInt("${KEY_CHAPTER_INDEX}_$bookIndex", legacy).coerceAtLeast(0)
+    }
 
-    fun getCurrentVerseOffset(): Int = prefs.getInt(KEY_VERSE_OFFSET, 0).coerceAtLeast(0)
+    fun getCurrentVerseOffset(bookIndex: Int = getCurrentBookIndex()): Int {
+        val legacy = if (bookIndex == prefs.getInt(KEY_BOOK_INDEX, DEFAULT_BOOK_INDEX)) prefs.getInt(KEY_VERSE_OFFSET, 0) else 0
+        return prefs.getInt("${KEY_VERSE_OFFSET}_$bookIndex", legacy).coerceAtLeast(0)
+    }
 
     @Synchronized
     fun setReadingPosition(bookIndex: Int, chapterIndex: Int, verseOffset: Int = 0) {
         prefs.edit()
             .putInt(KEY_BOOK_INDEX, bookIndex.coerceAtLeast(0))
+            .putInt("${KEY_CHAPTER_INDEX}_$bookIndex", chapterIndex.coerceAtLeast(0))
+            .putInt("${KEY_VERSE_OFFSET}_$bookIndex", verseOffset.coerceAtLeast(0))
             .putInt(KEY_CHAPTER_INDEX, chapterIndex.coerceAtLeast(0))
             .putInt(KEY_VERSE_OFFSET, verseOffset.coerceAtLeast(0))
             .apply()
@@ -301,8 +309,8 @@ class ScriptureGateManager(
         nowMs: Long = System.currentTimeMillis()
     ) {
         val curBook = getCurrentBookIndex()
-        val curChap = getCurrentChapterIndex()
-        val curVerse = getCurrentVerseOffset()
+        val curChap = getCurrentChapterIndex(curBook)
+        val curVerse = getCurrentVerseOffset(curBook)
         val nextVerse = curVerse + versesRead.coerceAtLeast(1)
 
         var nextBook = curBook
@@ -325,6 +333,8 @@ class ScriptureGateManager(
 
         prefs.edit()
             .putInt(KEY_BOOK_INDEX, nextBook)
+            .putInt("${KEY_CHAPTER_INDEX}_$nextBook", nextChap)
+            .putInt("${KEY_VERSE_OFFSET}_$nextBook", finalVerse)
             .putInt(KEY_CHAPTER_INDEX, nextChap)
             .putInt(KEY_VERSE_OFFSET, finalVerse)
             .putLong(KEY_LAST_DAY_BUCKET, todayBucket)

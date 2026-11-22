@@ -584,7 +584,8 @@ class BibleRepository(private val context: Context) {
         fun buildComprehensionChallenge(passage: ScripturePassage): ComprehensionChallenge? {
             if (passage.verses.isEmpty()) return null
             val wordRegex = Regex("[A-Za-z]{5,}")
-            for (verse in passage.verses) {
+            val shuffledVerses = passage.verses.shuffled()
+            for (verse in shuffledVerses) {
                 val candidates = wordRegex.findAll(verse.text)
                     .map { it.value }
                     .filter { word ->
