@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
@@ -78,5 +79,42 @@ class SentinelDashboardInstrumentedTest {
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
+    }
+
+    @Test
+    fun openScriptureReaderFromDashboardLoadsProverbs() {
+        composeTestRule
+            .onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasText("📖 Read Now"))
+
+        composeTestRule
+            .onNodeWithText("📖 Read Now")
+            .performScrollTo()
+            .performClick()
+
+        composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithText("📖 Scripture Gate", substring = true)
+            .assertExists()
+
+        composeTestRule.waitUntil(timeoutMillis = 15_000) {
+            composeTestRule
+                .onAllNodes(hasText("Proverbs", substring = true))
+                .fetchSemanticsNodes()
+                .isNotEmpty() ||
+                composeTestRule
+                    .onAllNodes(hasText("Unable to load Scripture", substring = true))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+        }
+        val errNodes = composeTestRule
+            .onAllNodes(hasText("Unable to load Scripture", substring = true))
+            .fetchSemanticsNodes()
+        if (errNodes.isNotEmpty()) {
+            throw AssertionError("Reader showed error: ${errNodes.first().config}")
+        }
+        composeTestRule
+            .onNodeWithText("Proverbs", substring = true)
+            .assertExists()
     }
 }

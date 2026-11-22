@@ -270,4 +270,21 @@ class ScriptureGateUnitTest {
         assertTrue(esvRes.isFailure)
         assertTrue(esvRes.exceptionOrNull() is IllegalArgumentException)
     }
+
+    @Test
+    fun parseBibleTsvStreamLoadsProverbs() {
+        val tsv = """
+            B	0	gn	Genesis
+            V	0	0	In the beginning.
+            B	19	prv	Proverbs
+            V	19	0	The proverbs of Solomon.
+            V	19	0	To know wisdom and instruction.
+        """.trimIndent()
+        val books = BibleRepository.parseBibleTsvStream(
+            ByteArrayInputStream(tsv.toByteArray(Charsets.UTF_8))
+        )
+        assertEquals(2, books.size)
+        assertEquals("Proverbs", books[1].name)
+        assertEquals(2, books[1].chapters[0].size)
+    }
 }

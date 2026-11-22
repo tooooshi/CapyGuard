@@ -116,17 +116,7 @@ fun SentinelDashboardScreen(
         )
     }
 
-    if (state.scriptureGate.showReaderDialog) {
-        ScriptureReaderDialog(
-            targetPackage = state.scriptureGate.readerTargetPackage,
-            bibleRepository = state.bibleRepository,
-            scriptureGateManager = state.scriptureGateManager,
-            devotionalRepository = state.devotionalRepository,
-            onDismiss = state.scriptureGate::dismissReader,
-            onCompleted = state.scriptureGate::onReaderCompleted
-        )
-    }
-
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         topBar = { DashboardTopBar(isA11yActive = state.isA11yActive) },
         bottomBar = {
@@ -259,5 +249,17 @@ fun SentinelDashboardScreen(
                 }
             }
         }
+    }
+
+    if (state.scriptureGate.showReaderDialog) {
+        ScriptureReaderDialog(
+            targetPackage = state.scriptureGate.readerTargetPackage,
+            bibleRepository = state.bibleRepository,
+            scriptureGateManager = state.scriptureGateManager,
+            devotionalRepository = state.devotionalRepository,
+            onDismiss = state.scriptureGate::dismissReader,
+            onCompleted = state.scriptureGate::onReaderCompleted
+        )
+    }
     }
 }

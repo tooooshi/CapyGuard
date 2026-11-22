@@ -94,14 +94,26 @@ class BibleRepository(private val context: Context) {
         return getBbeBooks()
     }
 
+    @Volatile
+    var lastAssetError: String? = null
+        private set
+
     private fun getBbeBooks(): List<BibleBook> {
         cachedBbeBooks?.let { return it }
         return synchronized(this) {
             cachedBbeBooks?.let { return it }
-            val loaded = context.assets.open(ASSET_BIBLE_GZ).use { raw ->
-                GZIPInputStream(raw).use { gz -> parseBibleJsonStream(gz) }
+            val loaded = try {
+                context.assets.open(ASSET_BIBLE_TSV_GZ).use { raw ->
+                    GZIPInputStream(raw).use { gz -> parseBibleTsvStream(gz) }
+                }
+            } catch (e: Throwable) {
+                lastAssetError = "${e.javaClass.simpleName}: ${e.message}"
+                emptyList()
             }
-            cachedBbeBooks = loaded
+            if (loaded.isNotEmpty()) {
+                lastAssetError = null
+                cachedBbeBooks = loaded
+            }
             loaded
         }
     }
@@ -483,6 +495,7 @@ class BibleRepository(private val context: Context) {
 
     companion object {
         const val ASSET_BIBLE_GZ = "bible_bbe.json.gz"
+        const val ASSET_BIBLE_TSV_GZ = "bible_bbe.bin"
         const val DEFAULT_VERSES_PER_PASSAGE = 6
         const val DEFAULT_BOOK_INDEX_PROVERBS = 19
 
@@ -502,6 +515,42 @@ class BibleRepository(private val context: Context) {
             "wisdom", "strength", "peace", "truth", "light", "grace",
             "honor", "spirit", "mercy", "faith", "justice", "courage"
         )
+
+        fun parseBibleTsvStream(inputStream: InputStream): List<BibleBook> {
+            val bookNames = ArrayList<Triple<Int, String, String>>(66)
+            val bookChapters = HashMap<Int, ArrayList<ArrayList<String>>>()
+            inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                for (line in lines) {
+                    if (line.isEmpty()) continue
+                    val parts = line.split('\t', limit = 4)
+                    if (parts.size < 4) continue
+                    when (parts[0]) {
+                        "B" -> {
+                            val idx = parts[1].toIntOrNull() ?: continue
+                            bookNames.add(Triple(idx, parts[2], parts[3]))
+                            bookChapters[idx] = ArrayList()
+                        }
+                        "V" -> {
+                            val bIdx = parts[1].toIntOrNull() ?: continue
+                            val cIdx = parts[2].toIntOrNull() ?: continue
+                            val chapters = bookChapters[bIdx] ?: continue
+                            while (chapters.size <= cIdx) {
+                                chapters.add(ArrayList())
+                            }
+                            chapters[cIdx].add(parts[3])
+                        }
+                    }
+                }
+            }
+            return bookNames.map { (idx, abbrev, name) ->
+                BibleBook(
+                    index = idx,
+                    name = name,
+                    abbrev = abbrev,
+                    chapters = bookChapters[idx] ?: emptyList()
+                )
+            }
+        }
 
         fun parseBibleJsonStream(inputStream: InputStream): List<BibleBook> {
             val jsonText = inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }

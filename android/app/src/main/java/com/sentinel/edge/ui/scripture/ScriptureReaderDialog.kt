@@ -1,5 +1,6 @@
 package com.sentinel.edge.ui.scripture
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,8 +40,6 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.sentinel.edge.decision.BibleBook
 import com.sentinel.edge.decision.BibleRepository
 import com.sentinel.edge.decision.ComprehensionChallenge
@@ -99,41 +98,52 @@ fun ScriptureReaderDialog(
     var showBookPicker by remember { mutableStateOf(false) }
     var reloadNonce by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(reloadNonce, readingMode) {
-        val packs = withContext(Dispatchers.IO) {
-            devotionalRepository?.getInstalledPacks().orEmpty()
-        }
-        installedPacks = packs
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
 
-        if (readingMode == ScriptureGateManager.MODE_DEVOTIONAL && packs.isNotEmpty()) {
-            val savedId = scriptureGateManager.getSelectedDevotionalId()
-            val chosen = packs.firstOrNull { it.id == savedId } ?: packs.first()
-            activePack = chosen
-            val entryIdx = scriptureGateManager.getDevotionalEntryIndex()
-            val entry = if (chosen.entries.isNotEmpty()) {
-                chosen.entries[entryIdx % chosen.entries.size]
+    LaunchedEffect(reloadNonce, readingMode) {
+        isLoading = true
+        loadError = null
+        try {
+            val packs = withContext(Dispatchers.IO) {
+                devotionalRepository?.getInstalledPacks().orEmpty()
+            }
+            installedPacks = packs
+
+            if (readingMode == ScriptureGateManager.MODE_DEVOTIONAL && packs.isNotEmpty()) {
+                val savedId = scriptureGateManager.getSelectedDevotionalId()
+                val chosen = packs.firstOrNull { it.id == savedId } ?: packs.first()
+                activePack = chosen
+                val entryIdx = scriptureGateManager.getDevotionalEntryIndex()
+                val entry = if (chosen.entries.isNotEmpty()) {
+                    chosen.entries[entryIdx % chosen.entries.size]
+                } else {
+                    null
+                }
+                activeDevotionalEntry = entry
+                passage = null
+                challenge = entry?.let { DevotionalRepository.buildComprehensionChallenge(it) }
             } else {
-                null
+                activePack = null
+                activeDevotionalEntry = null
+                val loadedBooks = withContext(Dispatchers.IO) {
+                    bibleRepository.getBooks(activeTranslationId)
+                }
+                books = loadedBooks
+                val loadedPassage = bibleRepository.getPassageAsync(
+                    bookIndex = scriptureGateManager.getCurrentBookIndex(),
+                    chapterIndex = scriptureGateManager.getCurrentChapterIndex(),
+                    startVerseIndex = scriptureGateManager.getCurrentVerseOffset(),
+                    translationId = activeTranslationId,
+                    esvApiKey = scriptureGateManager.getEsvApiKey()
+                )
+                passage = loadedPassage
+                challenge = loadedPassage?.let { BibleRepository.buildComprehensionChallenge(it) }
             }
-            activeDevotionalEntry = entry
-            passage = null
-            challenge = entry?.let { DevotionalRepository.buildComprehensionChallenge(it) }
-        } else {
-            activePack = null
-            activeDevotionalEntry = null
-            val loadedBooks = withContext(Dispatchers.IO) {
-                bibleRepository.getBooks(activeTranslationId)
-            }
-            books = loadedBooks
-            val loadedPassage = bibleRepository.getPassageAsync(
-                bookIndex = scriptureGateManager.getCurrentBookIndex(),
-                chapterIndex = scriptureGateManager.getCurrentChapterIndex(),
-                startVerseIndex = scriptureGateManager.getCurrentVerseOffset(),
-                translationId = activeTranslationId,
-                esvApiKey = scriptureGateManager.getEsvApiKey()
-            )
-            passage = loadedPassage
-            challenge = loadedPassage?.let { BibleRepository.buildComprehensionChallenge(it) }
+        } catch (e: Throwable) {
+            loadError = "${e.javaClass.simpleName}: ${e.message}"
+        } finally {
+            isLoading = false
         }
         selectedAnswer = null
         answerError = false
@@ -158,14 +168,12 @@ fun ScriptureReaderDialog(
     val challengePassed = challenge == null || selectedAnswer == challenge?.correctWord
     val canUnlock = hasContent && timerDone && challengePassed
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    BackHandler(onBack = onDismiss)
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
-        ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -282,10 +290,16 @@ fun ScriptureReaderDialog(
                 }
 
                 if (!hasContent) {
+                    val err = loadError ?: bibleRepository.lastAssetError
+                    val message = when {
+                        err != null -> "Unable to load Scripture: $err"
+                        !isLoading -> "Unable to load Scripture (books=${books.size})"
+                        else -> "Loading Scripture..."
+                    }
                     Text(
-                        text = "Loading Scripture...",
+                        text = message,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (err != null || !isLoading) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 24.dp)
                     )
                 } else {
@@ -354,9 +368,12 @@ fun ScriptureReaderDialog(
                             }
                             if (!targetPackage.isNullOrBlank()) {
                                 scriptureGateManager.grantUnlockPass(targetPackage)
-                                val launchIntent = context.packageManager.getLaunchIntentForPackage(targetPackage)
-                                if (launchIntent != null) {
-                                    context.startActivity(launchIntent)
+                                try {
+                                    val launchIntent = context.packageManager.getLaunchIntentForPackage(targetPackage)
+                                    if (launchIntent != null) {
+                                        context.startActivity(launchIntent)
+                                    }
+                                } catch (_: Exception) {
                                 }
                             }
                             onCompleted(targetPackage)
@@ -393,7 +410,6 @@ fun ScriptureReaderDialog(
                 }
             }
         }
-    }
 }
 
 @Composable
