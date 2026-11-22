@@ -88,7 +88,7 @@ android {
     }
 
     androidResources {
-        noCompress += listOf("tflite", "gz")
+        noCompress += listOf("tflite", "bin")
     }
 }
 

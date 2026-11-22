@@ -495,7 +495,7 @@ class BibleRepository(private val context: Context) {
 
     companion object {
         const val ASSET_BIBLE_GZ = "bible_bbe.json.gz"
-        const val ASSET_BIBLE_TSV_GZ = "bible_bbe.tsv.gz"
+        const val ASSET_BIBLE_TSV_GZ = "bible_bbe.bin"
         const val DEFAULT_VERSES_PER_PASSAGE = 6
         const val DEFAULT_BOOK_INDEX_PROVERBS = 19
 
