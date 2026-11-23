@@ -6,6 +6,14 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.18.3] - 2026-11-23 (`versionCode = 49`)
+### Fixed
+- **Scripture Gate Immediate Re-Block Loop**:
+  - Converted `ScriptureGateManager` to a process-wide singleton (`getInstance(context)`) so `SentinelAccessibilityService` and Compose UI share state instead of maintaining separate, stale in-memory pass caches.
+  - Switched pass persistence to synchronous commit (`commit()`) and added a 15-second unlock grace window (`UNLOCK_GRACE_WINDOW_MS`) in `isAppCurrentlyUnlocked` immediately upon challenge completion.
+  - Added automatic disk reload fallback (`reloadPassesFromDisk`) in `shouldGatePackage` before triggering an interception overlay.
+  - Cleanly finished the host activity (`(context as? Activity)?.finish()`) after launching the target application from `ScriptureReaderDialog`.
+
 ## [0.18.2] - 2026-11-23 (`versionCode = 48`)
 ### Fixed
 - fix: scripture app gate timer, website blocking & scripture reader enhancements (#15) (#16)
