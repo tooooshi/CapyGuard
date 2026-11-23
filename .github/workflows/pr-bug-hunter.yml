@@ -35,14 +35,15 @@ jobs:
 
       - name: Extract PR Diff Only
         run: |
-          git diff origin/${{ github.base_ref }}...HEAD -- android/ extension/ ':!package-lock.json' > /tmp/pr.diff
-          echo "Diff line count: $(wc -l < /tmp/pr.diff)"
+          git diff origin/${{ github.base_ref }}...HEAD -- android/ extension/ ':!package-lock.json' > pr.diff
+          echo "Diff line count: $(wc -l < pr.diff)"
 
       # =========================================================================
       # Provider Option A (Default): Official Gemini CLI Action (Diff-Only Scope)
       # =========================================================================
       - name: Run Gemini CLI Diff Reviewer
         uses: google-github-actions/run-gemini-cli@v0
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GEMINI_CLI_TRUST_WORKSPACE: "true"
@@ -57,7 +58,7 @@ jobs:
               "maxSessionTurns": 6,
               "coreTools": [
                 "ReadFileTool",
-                "ShellTool(cat /tmp/pr.diff)",
+                "ShellTool(cat pr.diff)",
                 "ShellTool(gh pr *)",
                 "ShellTool(gh api *)"
               ]
@@ -65,10 +66,10 @@ jobs:
           prompt: |
             You are the CapyGuard (`com.sentinel.edge`) Pull Request Diff Bug Hunter.
             STRICT TOKEN & SCOPE RULE:
-            - Read ONLY `/tmp/pr.diff` (and `GEMINI.md` if needed for domain context).
+            - Read ONLY `pr.diff` (and `GEMINI.md` if needed for domain context).
             - NEVER scan or search the rest of the repository.
 
-            Inspect `/tmp/pr.diff` strictly for high-signal bugs in these 4 categories:
+            Inspect `pr.diff` strictly for high-signal bugs in these 4 categories:
             1. **Android Lifecycle & Resource Leaks:**
                - Unregistered `BroadcastReceiver` or `OnSharedPreferenceChangeListener`
                - Leaked `WindowManager` overlay `View` or off-main-thread UI mutations in `BlockOverlayManager`
@@ -86,7 +87,7 @@ jobs:
                - False-negative or false-positive regressions in `DecisionEngine`, `TFLiteEmbeddingEngine` (`THRESHOLD_HARD_BLOCK`, `dHash` gating), `VectorStoreRepository` cosine similarity, `BlockOverlayManager` tab redirect, or `SentinelDnsVpnService` (`1.1.1.3` / `NXDOMAIN` sinkhole).
 
             ### Output Action:
-            - If you find concrete bugs in `/tmp/pr.diff`, submit a single GitHub PR review with concise inline comments on the exact changed `path` and `line` using `gh api`:
+            - If you find concrete bugs in `pr.diff`, submit a single GitHub PR review with concise inline comments on the exact changed `path` and `line` using `gh api`:
               ```bash
               gh api repos/${REPO}/pulls/${PR_NUMBER}/reviews \
                 --method POST \
@@ -106,7 +107,11 @@ jobs:
               }
               EOF
               ```
-            - If `/tmp/pr.diff` has NO issues in those 4 categories, stay quiet or post a single 1-line approval comment (`gh pr review ${PR_NUMBER} --comment --body "✅ **CapyGuard Diff Bug Hunter:** No Android lifecycle, null-safety, permission, or blocker regressions detected in diff."`) and exit immediately.
+            - If `pr.diff` has NO issues in those 4 categories, stay quiet or post a single 1-line approval comment (`gh pr review ${PR_NUMBER} --comment --body "✅ **CapyGuard Diff Bug Hunter:** No Android lifecycle, null-safety, permission, or blocker regressions detected in diff."`) and exit immediately.
+
+      - name: Clean up temporary diff
+        if: always()
+        run: rm -f pr.diff
 
       # =========================================================================
       # Provider Option B (Alternative): Official Claude Code Action

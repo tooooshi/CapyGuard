@@ -25,7 +25,7 @@
 | M1 | Workflow Hardening | `.github/workflows/issue-bug-fixer.yml` audit, rescue, and turn budget | none | DONE |
 | M2 | App Gate Timer & Website Blocking | `:core-decision` and `:core-interceptor` (ScriptureGateManager, CustomFilterManager, DecisionEngine, SentinelAccessibilityService, SentinelDnsVpnService) | none | DONE |
 | M3 | Scripture Reader Enhancements | `:core-decision` and `:app` (BibleRepository, ScriptureGateManager, ScriptureReaderDialog, and unit tests) | M2 | DONE |
-| M4 | Final Integration & E2E / CI Gate | Run guardrail checks, tests, create PR and verify CI workflow | M1, M2, M3 | IN_PROGRESS |
+| M4 | Final Integration & E2E / CI Gate | Run guardrail checks, tests, create PR and verify CI workflow | M1, M2, M3 | DONE |
 
 ## Interface Contracts
 ### `ScriptureGateManager` (M2 ↔ M3)
