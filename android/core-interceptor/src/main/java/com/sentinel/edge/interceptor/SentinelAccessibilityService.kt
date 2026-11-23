@@ -164,7 +164,7 @@ class SentinelAccessibilityService : AccessibilityService() {
             tfliteEngine = TFLiteEmbeddingEngine(applicationContext)
             vectorStore = VectorStoreRepository.create(applicationContext)
             customFilterManager = CustomFilterManager(applicationContext)
-            scriptureGateManager = ScriptureGateManager(applicationContext)
+            scriptureGateManager = ScriptureGateManager.getInstance(applicationContext)
             accountabilityManager = AccountabilityPasscodeManager(applicationContext)
             partnerWebhookManager = PartnerWebhookManager(applicationContext)
             decisionEngine = DecisionEngine(tfliteEngine, vectorStore, customFilterManager)

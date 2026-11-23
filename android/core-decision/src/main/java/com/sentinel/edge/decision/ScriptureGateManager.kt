@@ -133,6 +133,21 @@ class ScriptureGateManager(
             SuggestedDistractionApp("tv.twitch.android.app", "Twitch")
         )
 
+        const val UNLOCK_GRACE_WINDOW_MS = 15_000L
+
+        @Volatile
+        private var instance: ScriptureGateManager? = null
+
+        fun getInstance(context: Context): ScriptureGateManager {
+            return instance ?: synchronized(this) {
+                instance ?: ScriptureGateManager(context.applicationContext).also { instance = it }
+            }
+        }
+
+        fun resetInstanceForTesting(testInstance: ScriptureGateManager? = null) {
+            instance = testInstance
+        }
+
         fun isProtectedPackage(packageName: String): Boolean {
             val normalized = packageName.trim().lowercase(Locale.ROOT)
             return normalized.isEmpty() || normalized in PROTECTED_SYSTEM_PACKAGES
@@ -160,6 +175,12 @@ class ScriptureGateManager(
 
     @Volatile
     private var activeForegroundStartTimeMs: Long = 0L
+
+    @Volatile
+    private var lastUnlockGrantedAtMs: Long = 0L
+
+    @Volatile
+    private var lastUnlockedPackage: String? = null
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
@@ -253,7 +274,15 @@ class ScriptureGateManager(
         if (!isScriptureGateEnabled()) return false
         val cleaned = packageName.trim().lowercase(Locale.ROOT)
         if (isProtectedPackage(cleaned) || cleaned !in getGatedPackages()) return false
+        if (isAppCurrentlyUnlocked(cleaned, nowMs)) return false
+        reloadPassesFromDisk()
         return !isAppCurrentlyUnlocked(cleaned, nowMs)
+    }
+
+    @Synchronized
+    fun reloadPassesFromDisk(): Map<String, AppUnlockPass> {
+        cachedPasses = null
+        return getPassesMap()
     }
 
     private fun getPassesMap(): Map<String, AppUnlockPass> {
@@ -362,6 +391,9 @@ class ScriptureGateManager(
         nowMs: Long = System.currentTimeMillis()
     ): Boolean {
         val cleaned = packageName.trim().lowercase(Locale.ROOT)
+        if (cleaned == lastUnlockedPackage && (nowMs - lastUnlockGrantedAtMs) in 0L..UNLOCK_GRACE_WINDOW_MS) {
+            return true
+        }
         val passes = getPassesMap()
         val pass = passes[cleaned] ?: return false
 
@@ -426,15 +458,18 @@ class ScriptureGateManager(
             .toMutableMap()
         updated[cleaned] = AppUnlockPass(remainingUsageMs = durationMs, grantedAtMs = nowMs)
         savePassesMap(updated)
-        if (activeForegroundPackage == cleaned) {
-            activeForegroundStartTimeMs = nowMs
-        }
+        activeForegroundPackage = cleaned
+        activeForegroundStartTimeMs = nowMs
+        lastUnlockGrantedAtMs = nowMs
+        lastUnlockedPackage = cleaned
     }
 
     @Synchronized
     fun revokeAllPasses() {
         activeForegroundPackage = null
         activeForegroundStartTimeMs = 0L
+        lastUnlockGrantedAtMs = 0L
+        lastUnlockedPackage = null
         savePassesMap(emptyMap())
     }
 
@@ -448,7 +483,7 @@ class ScriptureGateManager(
             }
             obj.put(k, passObj)
         }
-        prefs.edit().putString(KEY_UNLOCK_EXPIRATIONS_JSON, obj.toString()).apply()
+        prefs.edit().putString(KEY_UNLOCK_EXPIRATIONS_JSON, obj.toString()).commit()
     }
 
     // --- Reading Plan Position & Telemetry ---

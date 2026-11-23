@@ -1,5 +1,6 @@
 package com.sentinel.edge.ui.scripture
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -472,6 +473,7 @@ fun ScriptureReaderDialog(
                                     }
                                 } catch (_: Exception) {
                                 }
+                                (context as? Activity)?.finish()
                             }
                             onCompleted(targetPackage)
                         },

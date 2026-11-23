@@ -411,7 +411,7 @@ internal fun rememberDashboardStateHolder(
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val webhookManager = remember(context) { PartnerWebhookManager(context) }
-    val scriptureGateManager = remember(context) { ScriptureGateManager(context) }
+    val scriptureGateManager = remember(context) { ScriptureGateManager.getInstance(context) }
     val bibleRepository = remember(context) { BibleRepository(context.applicationContext) }
     val devotionalRepository = remember(context) { DevotionalRepository(context.applicationContext) }
     return remember(

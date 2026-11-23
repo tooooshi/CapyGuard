@@ -677,6 +677,74 @@ class ScriptureGateUnitTest {
         )
         assertEquals(899, manager.getRemainingUnlockSeconds(app, oneSecondLater))
     }
+
+    @Test
+    fun testSingletonInstancePatternAndReset() {
+        val fakeContext = object : android.content.ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+        }
+        val customManager = createManager()
+        ScriptureGateManager.resetInstanceForTesting(customManager)
+        val resolved = ScriptureGateManager.getInstance(fakeContext)
+        assertEquals(customManager, resolved)
+        ScriptureGateManager.resetInstanceForTesting(null)
+    }
+
+    @Test
+    fun testUnlockGraceWindowGuaranteesImmediateAccess() {
+        val manager = createManager()
+        val now = 1_700_000_000_000L
+        val app = "com.google.android.youtube"
+
+        manager.setScriptureGateEnabled(true)
+        manager.addGatedPackage(app)
+
+        // Initially blocked
+        assertTrue(manager.shouldGatePackage(app, now))
+
+        // Unlock pass granted from Scripture reader dialog
+        manager.grantUnlockPass(app, now)
+
+        // Immediately after unlock (within grace window of 15 seconds)
+        for (offset in listOf(0L, 100L, 1_000L, 5_000L, 14_999L)) {
+            val checkTime = now + offset
+            assertTrue(
+                "App must be unlocked within grace window at offset $offset ms",
+                manager.isAppCurrentlyUnlocked(app, checkTime)
+            )
+            assertFalse(
+                "App must NOT be gated within grace window at offset $offset ms",
+                manager.shouldGatePackage(app, checkTime)
+            )
+        }
+    }
+
+    @Test
+    fun testFallbackReloadPassesFromDiskWhenCacheWasStale() {
+        val sharedPrefs = InMemorySharedPreferences()
+        val fakeContext = object : android.content.ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+        }
+        val serviceManager = ScriptureGateManager(fakeContext, sharedPrefs)
+        val uiManager = ScriptureGateManager(fakeContext, sharedPrefs)
+        val now = 1_700_000_000_000L
+        val app = "com.zhiliaoapp.musically"
+
+        serviceManager.setScriptureGateEnabled(true)
+        serviceManager.addGatedPackage(app)
+
+        // Service checks initially -> app is blocked and empty cache is populated in serviceManager
+        assertTrue(serviceManager.shouldGatePackage(app, now))
+
+        // UI manager grants unlock pass
+        uiManager.grantUnlockPass(app, now)
+
+        // Service manager shouldGatePackage must detect the newly granted pass via reloadPassesFromDisk fallback
+        assertFalse(
+            "serviceManager must not gate app once UI grants unlock pass",
+            serviceManager.shouldGatePackage(app, now + 500L)
+        )
+    }
 }
 
 
