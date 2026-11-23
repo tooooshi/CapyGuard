@@ -11,6 +11,48 @@ data class SuggestedDistractionApp(
     val displayName: String
 )
 
+data class AppUnlockPass(
+    val remainingUsageMs: Long,
+    val grantedAtMs: Long
+) {
+    val absoluteExpiryMs: Long get() = grantedAtMs + ScriptureGateManager.TWENTY_FOUR_HOURS_MS
+    fun isExpired(nowMs: Long): Boolean = remainingUsageMs <= 0L || nowMs >= absoluteExpiryMs
+}
+
+private object BookProgressSerializer {
+    fun parse(raw: String?): Map<Int, Pair<Int, Int>> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return try {
+            val obj = JSONObject(raw)
+            val parsed = HashMap<Int, Pair<Int, Int>>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val bookIdx = k.toIntOrNull() ?: continue
+                val entry = obj.getJSONObject(k)
+                val c = entry.optInt("c", 0)
+                val v = entry.optInt("v", 0)
+                parsed[bookIdx] = Pair(c, v)
+            }
+            parsed
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun serialize(map: Map<Int, Pair<Int, Int>>): String {
+        val obj = JSONObject()
+        for ((b, cv) in map) {
+            val entry = JSONObject().apply {
+                put("c", cv.first)
+                put("v", cv.second)
+            }
+            obj.put(b.toString(), entry)
+        }
+        return obj.toString()
+    }
+}
+
 /**
  * ScriptureGateManager
  *
@@ -33,6 +75,7 @@ class ScriptureGateManager(
         private const val KEY_PASS_DURATION_MIN = "scripture_pass_duration_min"
         private const val KEY_MIN_READ_SECONDS = "scripture_min_read_seconds"
         private const val KEY_UNLOCK_EXPIRATIONS_JSON = "scripture_unlock_expirations_json"
+        private const val KEY_BOOK_PROGRESS_JSON = "scripture_book_progress_json"
 
         private const val KEY_BOOK_INDEX = "scripture_book_index"
         private const val KEY_CHAPTER_INDEX = "scripture_chapter_index"
@@ -62,6 +105,7 @@ class ScriptureGateManager(
 
         private const val MILLIS_PER_MINUTE = 60_000L
         private const val MILLIS_PER_DAY = 86_400_000L
+        const val TWENTY_FOUR_HOURS_MS = MILLIS_PER_DAY
 
         private val PROTECTED_SYSTEM_PACKAGES = setOf(
             "com.sentinel.edge",
@@ -106,12 +150,22 @@ class ScriptureGateManager(
     private var cachedGatedPackages: Set<String>? = null
 
     @Volatile
-    private var cachedExpirations: Map<String, Long>? = null
+    private var cachedPasses: Map<String, AppUnlockPass>? = null
+
+    @Volatile
+    private var cachedBookProgress: Map<Int, Pair<Int, Int>>? = null
+
+    @Volatile
+    private var activeForegroundPackage: String? = null
+
+    @Volatile
+    private var activeForegroundStartTimeMs: Long = 0L
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
             KEY_GATED_PACKAGES -> cachedGatedPackages = null
-            KEY_UNLOCK_EXPIRATIONS_JSON -> cachedExpirations = null
+            KEY_UNLOCK_EXPIRATIONS_JSON -> cachedPasses = null
+            KEY_BOOK_PROGRESS_JSON -> cachedBookProgress = null
         }
     }
 
@@ -188,6 +242,7 @@ class ScriptureGateManager(
 
     fun isPackageGated(packageName: String): Boolean {
         val cleaned = packageName.trim().lowercase(Locale.ROOT)
+        if (isProtectedPackage(cleaned)) return false
         return cleaned in getGatedPackages()
     }
 
@@ -201,49 +256,161 @@ class ScriptureGateManager(
         return !isAppCurrentlyUnlocked(cleaned, nowMs)
     }
 
-    private fun getExpirationsMap(): Map<String, Long> {
-        cachedExpirations?.let { return it }
+    private fun getPassesMap(): Map<String, AppUnlockPass> {
+        cachedPasses?.let { return it }
         return synchronized(this) {
-            cachedExpirations?.let { return it }
+            cachedPasses?.let { return it }
             val raw = prefs.getString(KEY_UNLOCK_EXPIRATIONS_JSON, null)
             val map = if (raw.isNullOrBlank()) {
                 emptyMap()
             } else {
                 try {
                     val obj = JSONObject(raw)
-                    val parsed = HashMap<String, Long>()
+                    val parsed = HashMap<String, AppUnlockPass>()
                     val keys = obj.keys()
                     while (keys.hasNext()) {
                         val k = keys.next()
-                        parsed[k] = obj.optLong(k, 0L)
+                        val passObj = obj.optJSONObject(k)
+                        if (passObj != null) {
+                            val remaining = passObj.optLong("remainingUsageMs", 0L)
+                            val grantedAt = passObj.optLong("grantedAtMs", 0L)
+                            parsed[k] = AppUnlockPass(remainingUsageMs = remaining, grantedAtMs = grantedAt)
+                        } else {
+                            val legacyExpiresAt = obj.optLong(k, 0L)
+                            if (legacyExpiresAt > 0L) {
+                                val remaining = (legacyExpiresAt - System.currentTimeMillis()).coerceAtLeast(0L)
+                                parsed[k] = AppUnlockPass(
+                                    remainingUsageMs = remaining,
+                                    grantedAtMs = System.currentTimeMillis()
+                                )
+                            }
+                        }
                     }
                     parsed
                 } catch (_: Exception) {
                     emptyMap()
                 }
             }
-            cachedExpirations = map
+            cachedPasses = map
             map
         }
     }
 
+    @Synchronized
+    fun onPackageForegrounded(
+        packageName: String,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val cleaned = packageName.trim().lowercase(Locale.ROOT)
+        if (isProtectedPackage(cleaned)) return
+        if (activeForegroundPackage == cleaned) {
+            return
+        }
+
+        val currentActive = activeForegroundPackage
+        if (currentActive != null && currentActive != cleaned) {
+            internalBackgroundPackage(currentActive, nowMs)
+        }
+
+        val passes = getPassesMap()
+        val pass = passes[cleaned]
+        if (pass != null) {
+            if (pass.isExpired(nowMs)) {
+                val updated = passes.toMutableMap()
+                updated.remove(cleaned)
+                savePassesMap(updated)
+                activeForegroundPackage = null
+                activeForegroundStartTimeMs = 0L
+            } else {
+                activeForegroundPackage = cleaned
+                activeForegroundStartTimeMs = nowMs
+            }
+        }
+    }
+
+    @Synchronized
+    fun onPackageBackgrounded(
+        packageName: String,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val cleaned = packageName.trim().lowercase(Locale.ROOT)
+        internalBackgroundPackage(cleaned, nowMs)
+    }
+
+    private fun internalBackgroundPackage(cleaned: String, nowMs: Long) {
+        if (activeForegroundPackage == cleaned) {
+            val elapsed = (nowMs - activeForegroundStartTimeMs).coerceAtLeast(0L)
+            val passes = getPassesMap().toMutableMap()
+            val pass = passes[cleaned]
+            if (pass != null) {
+                val newRemaining = pass.remainingUsageMs - elapsed
+                if (newRemaining <= 0L || nowMs >= pass.absoluteExpiryMs) {
+                    passes.remove(cleaned)
+                } else {
+                    passes[cleaned] = pass.copy(remainingUsageMs = newRemaining)
+                }
+                savePassesMap(passes)
+            }
+            activeForegroundPackage = null
+            activeForegroundStartTimeMs = 0L
+        }
+    }
+
+    @Synchronized
     fun isAppCurrentlyUnlocked(
         packageName: String,
         nowMs: Long = System.currentTimeMillis()
     ): Boolean {
         val cleaned = packageName.trim().lowercase(Locale.ROOT)
-        val expiresAt = getExpirationsMap()[cleaned] ?: return false
-        return nowMs < expiresAt
+        val passes = getPassesMap()
+        val pass = passes[cleaned] ?: return false
+
+        if (nowMs >= pass.absoluteExpiryMs) {
+            val updated = passes.toMutableMap()
+            updated.remove(cleaned)
+            if (activeForegroundPackage == cleaned) {
+                activeForegroundPackage = null
+                activeForegroundStartTimeMs = 0L
+            }
+            savePassesMap(updated)
+            return false
+        }
+
+        return if (activeForegroundPackage == cleaned) {
+            val elapsed = (nowMs - activeForegroundStartTimeMs).coerceAtLeast(0L)
+            val effectiveRemaining = pass.remainingUsageMs - elapsed
+            if (effectiveRemaining <= 0L) {
+                val updated = passes.toMutableMap()
+                updated.remove(cleaned)
+                activeForegroundPackage = null
+                activeForegroundStartTimeMs = 0L
+                savePassesMap(updated)
+                false
+            } else {
+                true
+            }
+        } else {
+            pass.remainingUsageMs > 0L
+        }
     }
 
+    @Synchronized
     fun getRemainingUnlockSeconds(
         packageName: String,
         nowMs: Long = System.currentTimeMillis()
     ): Int {
         val cleaned = packageName.trim().lowercase(Locale.ROOT)
-        val expiresAt = getExpirationsMap()[cleaned] ?: return 0
-        val diff = expiresAt - nowMs
-        return if (diff <= 0L) 0 else ((diff + 999L) / 1000L).toInt()
+        val pass = getPassesMap()[cleaned] ?: return 0
+        if (nowMs >= pass.absoluteExpiryMs) return 0
+
+        val remainingMs = if (activeForegroundPackage == cleaned) {
+            val elapsed = (nowMs - activeForegroundStartTimeMs).coerceAtLeast(0L)
+            (pass.remainingUsageMs - elapsed).coerceAtLeast(0L)
+        } else {
+            pass.remainingUsageMs
+        }
+
+        return if (remainingMs <= 0L) 0 else ((remainingMs + 999L) / 1000L).toInt()
     }
 
     @Synchronized
@@ -254,28 +421,63 @@ class ScriptureGateManager(
         val cleaned = packageName.trim().lowercase(Locale.ROOT)
         if (isProtectedPackage(cleaned)) return
         val durationMs = getPassDurationMinutes().toLong() * MILLIS_PER_MINUTE
-        val updated = getExpirationsMap()
-            .filterValues { it > nowMs }
+        val updated = getPassesMap()
+            .filterValues { !it.isExpired(nowMs) }
             .toMutableMap()
-        updated[cleaned] = nowMs + durationMs
-        saveExpirationsMap(updated)
+        updated[cleaned] = AppUnlockPass(remainingUsageMs = durationMs, grantedAtMs = nowMs)
+        savePassesMap(updated)
+        if (activeForegroundPackage == cleaned) {
+            activeForegroundStartTimeMs = nowMs
+        }
     }
 
     @Synchronized
     fun revokeAllPasses() {
-        saveExpirationsMap(emptyMap())
+        activeForegroundPackage = null
+        activeForegroundStartTimeMs = 0L
+        savePassesMap(emptyMap())
     }
 
-    private fun saveExpirationsMap(map: Map<String, Long>) {
-        cachedExpirations = map
+    private fun savePassesMap(map: Map<String, AppUnlockPass>) {
+        cachedPasses = map
         val obj = JSONObject()
         for ((k, v) in map) {
-            obj.put(k, v)
+            val passObj = JSONObject().apply {
+                put("remainingUsageMs", v.remainingUsageMs)
+                put("grantedAtMs", v.grantedAtMs)
+            }
+            obj.put(k, passObj)
         }
         prefs.edit().putString(KEY_UNLOCK_EXPIRATIONS_JSON, obj.toString()).apply()
     }
 
     // --- Reading Plan Position & Telemetry ---
+
+    private fun loadBookProgressMap(): Map<Int, Pair<Int, Int>> {
+        cachedBookProgress?.let { return it }
+        return synchronized(this) {
+            cachedBookProgress?.let { return it }
+            val raw = prefs.getString(KEY_BOOK_PROGRESS_JSON, null)
+            val map = BookProgressSerializer.parse(raw)
+            cachedBookProgress = map
+            map
+        }
+    }
+
+    fun getBookProgress(bookIndex: Int): Pair<Int, Int> {
+        val progress = loadBookProgressMap()[bookIndex]
+        if (progress != null) return progress
+        if (bookIndex == getCurrentBookIndex()) {
+            return Pair(getCurrentChapterIndex(), getCurrentVerseOffset())
+        }
+        return Pair(0, 0)
+    }
+
+    @Synchronized
+    fun switchToBook(bookIndex: Int) {
+        val (savedChapter, savedVerse) = getBookProgress(bookIndex)
+        setReadingPosition(bookIndex, savedChapter, savedVerse)
+    }
 
     fun getCurrentBookIndex(): Int = prefs.getInt(KEY_BOOK_INDEX, DEFAULT_BOOK_INDEX).coerceAtLeast(0)
 
@@ -285,10 +487,18 @@ class ScriptureGateManager(
 
     @Synchronized
     fun setReadingPosition(bookIndex: Int, chapterIndex: Int, verseOffset: Int = 0) {
+        val safeBook = bookIndex.coerceAtLeast(0)
+        val safeChap = chapterIndex.coerceAtLeast(0)
+        val safeVerse = verseOffset.coerceAtLeast(0)
+
+        val updated = loadBookProgressMap().toMutableMap()
+        updated[safeBook] = Pair(safeChap, safeVerse)
+        cachedBookProgress = updated
         prefs.edit()
-            .putInt(KEY_BOOK_INDEX, bookIndex.coerceAtLeast(0))
-            .putInt(KEY_CHAPTER_INDEX, chapterIndex.coerceAtLeast(0))
-            .putInt(KEY_VERSE_OFFSET, verseOffset.coerceAtLeast(0))
+            .putString(KEY_BOOK_PROGRESS_JSON, BookProgressSerializer.serialize(updated))
+            .putInt(KEY_BOOK_INDEX, safeBook)
+            .putInt(KEY_CHAPTER_INDEX, safeChap)
+            .putInt(KEY_VERSE_OFFSET, safeVerse)
             .apply()
     }
 
@@ -318,12 +528,17 @@ class ScriptureGateManager(
             }
         }
 
+        val updated = loadBookProgressMap().toMutableMap()
+        updated[nextBook] = Pair(nextChap, finalVerse)
+        cachedBookProgress = updated
+
         val todayBucket = nowMs / MILLIS_PER_DAY
         val lastBucket = prefs.getLong(KEY_LAST_DAY_BUCKET, todayBucket)
         val prevToday = if (todayBucket == lastBucket) prefs.getInt(KEY_TODAY_PASSAGES, 0) else 0
         val total = prefs.getInt(KEY_TOTAL_PASSAGES, 0) + 1
 
         prefs.edit()
+            .putString(KEY_BOOK_PROGRESS_JSON, BookProgressSerializer.serialize(updated))
             .putInt(KEY_BOOK_INDEX, nextBook)
             .putInt(KEY_CHAPTER_INDEX, nextChap)
             .putInt(KEY_VERSE_OFFSET, finalVerse)

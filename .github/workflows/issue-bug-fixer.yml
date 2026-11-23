@@ -76,11 +76,20 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+      - name: Capture Initial Issue Comment Count
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          INITIAL_COMMENT_COUNT=$(gh issue view "${ISSUE_NUMBER}" --json comments --jq '.comments | length' 2>/dev/null || echo 0)
+          echo "INITIAL_COMMENT_COUNT=${INITIAL_COMMENT_COUNT}" >> "$GITHUB_ENV"
+
       # =========================================================================
       # Provider Option A (Default): Official Gemini CLI Action
       # Matches GEMINI_API_KEY / @google/genai used in this repository.
       # =========================================================================
-      - name: Run Gemini CLI Bug-Fixing Agent (Max 12 Turns)
+      - name: Run Gemini CLI Bug-Fixing Agent (Max 25 Turns)
+        id: gemini
         uses: google-github-actions/run-gemini-cli@v0
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -94,9 +103,10 @@ jobs:
         with:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
           gemini_model: "${{ vars.GEMINI_MODEL || 'auto' }}"
+          upload_artifacts: "true"
           settings: |
             {
-              "maxSessionTurns": 12,
+              "maxSessionTurns": 25,
               "coreTools": [
                 "ReadFileTool",
                 "WriteFileTool",
@@ -114,7 +124,7 @@ jobs:
           prompt: |
             You are the automated CapyGuard (SentinelEdge) Android bug-fixing agent.
             Read `GEMINI.md` first for the repository architecture, phonetic STT mapping dictionary, and safety rules.
-            You have a strict maximum budget of 12 turns/tool calls. Be direct and token-efficient.
+            You have a maximum budget of 25 turns/tool calls. Be direct and token-efficient.
 
             Context:
             - Issue Number: #${ISSUE_NUMBER}
@@ -163,13 +173,13 @@ jobs:
       # 1. Comment out the "Run Gemini CLI Bug-Fixing Agent" step above.
       # 2. Uncomment the step below and add `ANTHROPIC_API_KEY` to Repository Secrets.
       # =========================================================================
-      # - name: Run Claude Code Bug-Fixing Agent (Max 12 Turns)
+      # - name: Run Claude Code Bug-Fixing Agent (Max 25 Turns)
       #   uses: anthropics/claude-code-action@v1
       #   env:
       #     GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       #   with:
       #     anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
-      #     claude_args: "--max-turns 12 --model claude-sonnet-4-5"
+      #     claude_args: "--max-turns 25 --model claude-sonnet-4-5"
       #     prompt: |
       #       Read CLAUDE.md and fix Issue #${{ github.event.issue.number }}.
       #       1. Check `gh pr list --state open` first; if an open PR already fixes this bug, comment the PR link on the issue and exit.
@@ -193,11 +203,122 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Notify Issue on Agent Failure
-        if: failure()
+      - name: Audit Agent Outcome & Rescue Partial Fix
+        if: always()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          APK_ARTIFACT_NAME: CapyGuard-Issue-${{ github.event.issue.number }}-Debug-APK
+          JOB_STATUS: ${{ job.status }}
         run: |
-          gh issue comment "${ISSUE_NUMBER}" --body "⚠️ **CapyGuard Automated Bug-Fixer failed** on this run. Check the [GitHub Actions log](${RUN_URL}) for details."
+          set -euo pipefail
+
+          if [ -z "${ISSUE_NUMBER:-}" ] || ! [[ "${ISSUE_NUMBER}" =~ ^[0-9]+$ ]]; then
+            echo "Warning: Valid numeric ISSUE_NUMBER required. Skipping audit."
+            exit 0
+          fi
+
+          FIX_BRANCH="fix/issue-${ISSUE_NUMBER}"
+
+          # 1. Rescue Local Fix Branch If Work Was Committed Locally But Not Pushed
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "Staging leftover modified files..."
+            CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
+            if [ "${CURRENT_BRANCH}" != "${FIX_BRANCH}" ]; then
+              if ! git show-ref --verify --quiet "refs/heads/${FIX_BRANCH}"; then
+                git checkout -b "${FIX_BRANCH}" 2>/dev/null || true
+              else
+                git checkout "${FIX_BRANCH}" 2>/dev/null || true
+              fi
+            fi
+            # Ensure rescue commit is never committed to main
+            SAFE_BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
+            if [ "${SAFE_BRANCH}" != "main" ]; then
+              git add -A
+              git commit -m "fix(issue-${ISSUE_NUMBER}): preserve partial work before turn limit" || true
+            else
+              echo "Warning: Cannot commit directly to main. Skipping rescue commit."
+            fi
+          fi
+
+          if git show-ref --verify --quiet "refs/heads/${FIX_BRANCH}"; then
+            COMMITS_AHEAD=$(git rev-list --count "origin/main..${FIX_BRANCH}" 2>/dev/null || echo 0)
+            COMMITS_AHEAD=${COMMITS_AHEAD:-0}
+            if [ "${COMMITS_AHEAD}" -gt 0 ]; then
+              echo "Pushing ${FIX_BRANCH} to origin..."
+              git push -u origin "${FIX_BRANCH}" || true
+            fi
+          fi
+
+          # 2. Job Hard Failure or Cancellation
+          if [ "${JOB_STATUS}" = "failure" ] || [ "${JOB_STATUS}" = "cancelled" ]; then
+            echo "Workflow job status is ${JOB_STATUS}. Notifying issue..."
+            gh issue comment "${ISSUE_NUMBER}" --body "⚠️ **CapyGuard Automated Bug-Fixer failed** on this run (${JOB_STATUS}). Check the [GitHub Actions log](${RUN_URL}) for details."
+            exit 0
+          fi
+
+          # 3. Check if a Pull Request already exists for this fix branch
+          PR_URL=$(gh pr list --head "${FIX_BRANCH}" --state all --json url --jq '.[0].url // empty' 2>/dev/null || echo "")
+
+          if [ -n "${PR_URL}" ]; then
+            echo "PR already exists: ${PR_URL}"
+            # Verify whether the issue was commented with the PR link
+            PR_MENTIONED=$(gh issue view "${ISSUE_NUMBER}" --json comments --jq "[.comments[].body | select(contains(\"${PR_URL}\"))] | length" 2>/dev/null || echo 0)
+            PR_MENTIONED=${PR_MENTIONED:-0}
+            if [ "${PR_MENTIONED}" -eq 0 ]; then
+              echo "Commenting PR link on issue..."
+              COMMENT_BODY="🚀 **CapyGuard Automated Bug-Fixer:** A fix has been implemented in [PR #${PR_URL##*/}](${PR_URL})."$'\n\n'"📱 **Download Test APK:** Testers can download **${APK_ARTIFACT_NAME}** (\`app-debug.apk\`) from the **Artifacts** section at the bottom of the [GitHub Actions Workflow Run](${RUN_URL}) to test the fix on their phone before merging."
+              gh issue comment "${ISSUE_NUMBER}" --body "${COMMENT_BODY}"
+            fi
+            exit 0
+          fi
+
+          # 4. If no PR exists, check if fix branch exists on remote with commits
+          REMOTE_COMMITS=0
+          if git ls-remote --heads origin "${FIX_BRANCH}" 2>/dev/null | grep -q "${FIX_BRANCH}"; then
+            git fetch origin "${FIX_BRANCH}:${FIX_BRANCH}" 2>/dev/null || true
+            REMOTE_COMMITS=$(git rev-list --count "origin/main..${FIX_BRANCH}" 2>/dev/null || echo 0)
+          fi
+          LOCAL_COMMITS=0
+          if git show-ref --verify --quiet "refs/heads/${FIX_BRANCH}"; then
+            LOCAL_COMMITS=$(git rev-list --count "origin/main..${FIX_BRANCH}" 2>/dev/null || echo 0)
+          fi
+          LOCAL_COMMITS=${LOCAL_COMMITS:-0}
+          REMOTE_COMMITS=${REMOTE_COMMITS:-0}
+          TOTAL_COMMITS=$(( REMOTE_COMMITS > LOCAL_COMMITS ? REMOTE_COMMITS : LOCAL_COMMITS ))
+
+          if [ "${TOTAL_COMMITS}" -gt 0 ]; then
+            echo "Fix branch has commits but no PR was opened. Opening PR now..."
+            git push -u origin "${FIX_BRANCH}" || true
+            PR_BODY="Fixes #${ISSUE_NUMBER}"$'\n\n'"### Automated Fix Branch"$'\n'"The automated bug-fixing agent pushed commits to \`${FIX_BRANCH}\`, but reached its turn limit before opening a PR. This PR was automatically opened by the workflow audit gate."$'\n\n'"### 📱 Download Test APK"$'\n'"Testers can download **${APK_ARTIFACT_NAME}** (\`app-debug.apk\`) from the **Artifacts** section at the bottom of the [GitHub Actions Workflow Run](${RUN_URL}) to test this fix on their phone before merging."
+            NEW_PR_URL=$(gh pr create \
+              --base main \
+              --head "${FIX_BRANCH}" \
+              --title "fix: automated fix for issue #${ISSUE_NUMBER} (Fixes #${ISSUE_NUMBER})" \
+              --body "${PR_BODY}" 2>/dev/null || echo "")
+            if [ -n "${NEW_PR_URL}" ]; then
+              echo "Opened PR: ${NEW_PR_URL}"
+              COMMENT_BODY="🚀 **CapyGuard Automated Bug-Fixer:** Fix branch created and Pull Request opened: [PR #${NEW_PR_URL##*/}](${NEW_PR_URL})."$'\n\n'"📱 **Download Test APK:** Testers can download **${APK_ARTIFACT_NAME}** (\`app-debug.apk\`) from the **Artifacts** section at the bottom of the [GitHub Actions Workflow Run](${RUN_URL}) to test the fix on their phone before merging."
+              gh issue comment "${ISSUE_NUMBER}" --body "${COMMENT_BODY}"
+            else
+              echo "Failed to create PR via gh pr create. Notifying issue..."
+              gh issue comment "${ISSUE_NUMBER}" --body "⚠️ **CapyGuard Automated Bug-Fixer:** Fix branch \`${FIX_BRANCH}\` has commits, but automated PR creation failed. Check the [GitHub Actions log](${RUN_URL}) for details."
+            fi
+            exit 0
+          fi
+
+          # 5. No PR and no commits: check if agent posted an update (clarification / duplicate)
+          CURRENT_COMMENTS=$(gh issue view "${ISSUE_NUMBER}" --json comments --jq '.comments | length' 2>/dev/null || echo 0)
+          CURRENT_COMMENTS=${CURRENT_COMMENTS:-0}
+          INITIAL_COMMENTS="${INITIAL_COMMENT_COUNT:-0}"
+          LAST_COMMENT=$(gh issue view "${ISSUE_NUMBER}" --json comments --jq '.comments[-1].body // empty' 2>/dev/null || echo "")
+
+          # If no new comments, OR if the only new comment was an in-progress acknowledgment ("Working on a fix now"):
+          if [ "${CURRENT_COMMENTS}" -le "${INITIAL_COMMENTS}" ] || echo "${LAST_COMMENT}" | grep -q "Working on a fix now"; then
+            echo "Agent finished without PR or commits (turn budget may have been exhausted). Notifying issue..."
+            COMMENT_BODY="⚠️ **CapyGuard Automated Bug-Fixer:** The agent completed its run without opening a Pull Request or completing the fix (turn budget may have been exhausted). Check the [GitHub Actions log](${RUN_URL}) for details."$'\n\n'"You can reply with additional details or comment \`@agent fix\` to retry."
+            gh issue comment "${ISSUE_NUMBER}" --body "${COMMENT_BODY}"
+          else
+            echo "Agent posted an update comment on the issue. No further action needed."
+          fi

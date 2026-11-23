@@ -1100,5 +1100,121 @@ class DecisionEngineUnitTest {
         }
         return vec
     }
+
+    private class InMemoryPrefs : android.content.SharedPreferences {
+        private val data = HashMap<String, Any?>()
+        override fun getAll(): MutableMap<String, *> = data.toMutableMap()
+        override fun getString(key: String?, defValue: String?): String? = data[key] as? String ?: defValue
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? {
+            @Suppress("UNCHECKED_CAST")
+            return (data[key] as? Set<String>)?.toMutableSet() ?: defValues
+        }
+        override fun getInt(key: String?, defValue: Int): Int = data[key] as? Int ?: defValue
+        override fun getLong(key: String?, defValue: Long): Long = data[key] as? Long ?: defValue
+        override fun getFloat(key: String?, defValue: Float): Float = data[key] as? Float ?: defValue
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean = data[key] as? Boolean ?: defValue
+        override fun contains(key: String?): Boolean = data.containsKey(key)
+        override fun edit(): android.content.SharedPreferences.Editor = object : android.content.SharedPreferences.Editor {
+            private val pending = HashMap<String, Any?>()
+            private var clearAll = false
+            override fun putString(key: String?, value: String?) = apply { if (key != null) pending[key] = value }
+            override fun putStringSet(key: String?, values: MutableSet<String>?) =
+                apply { if (key != null) pending[key] = values?.toSet() }
+            override fun putInt(key: String?, value: Int) = apply { if (key != null) pending[key] = value }
+            override fun putLong(key: String?, value: Long) = apply { if (key != null) pending[key] = value }
+            override fun putFloat(key: String?, value: Float) = apply { if (key != null) pending[key] = value }
+            override fun putBoolean(key: String?, value: Boolean) = apply { if (key != null) pending[key] = value }
+            override fun remove(key: String?) = apply { if (key != null) pending[key] = null }
+            override fun clear() = apply { clearAll = true }
+            override fun commit(): Boolean { apply(); return true }
+            override fun apply() {
+                if (clearAll) data.clear()
+                for ((k, v) in pending) {
+                    if (v == null) data.remove(k) else data[k] = v
+                }
+            }
+        }
+        override fun registerOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
+    }
+
+    @Test
+    fun testWebsiteDomainBlocking() {
+        val fakeContext = object : android.content.ContextWrapper(null) {
+            override fun getApplicationContext(): android.content.Context = this
+        }
+        val customFilter = CustomFilterManager(fakeContext, InMemoryPrefs())
+
+        // Add domain with scheme and trailing slash
+        customFilter.addCustomBlockedTerm("https://reddit.com/")
+        // Add bare domain
+        customFilter.addCustomBlockedTerm("twitter.com")
+
+        // Verify normalization
+        val blockedDomains = customFilter.getCustomBlockedDomains()
+        assertTrue("reddit.com should be in normalized domains", blockedDomains.contains("reddit.com"))
+        assertTrue("twitter.com should be in normalized domains", blockedDomains.contains("twitter.com"))
+        assertFalse("Raw scheme https://reddit.com/ should not be in normalized domains", blockedDomains.contains("https://reddit.com/"))
+
+        // 1. Matches on browser address bar URLs (e.g. https://m.reddit.com/r/all)
+        val mobileRedditMatch = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Some page content",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://m.reddit.com/r/all",
+            customFilterManager = customFilter
+        )
+        assertTrue("m.reddit.com on address bar must be matched", mobileRedditMatch.isMatched)
+        assertEquals("Custom Blocked Website: reddit.com", mobileRedditMatch.reason)
+        assertEquals("reddit.com", mobileRedditMatch.matchedKeyword)
+
+        // 2. Subdomain matching: foo.reddit.com
+        val fooRedditMatch = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Some page content",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://foo.reddit.com/feed",
+            customFilterManager = customFilter
+        )
+        assertTrue("foo.reddit.com subdomain must be matched", fooRedditMatch.isMatched)
+        assertEquals("Custom Blocked Website: reddit.com", fooRedditMatch.reason)
+
+        // 3. Exact domain matching: twitter.com
+        val twitterMatch = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Timeline tweets",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://twitter.com/home",
+            customFilterManager = customFilter
+        )
+        assertTrue("twitter.com must be matched", twitterMatch.isMatched)
+        assertEquals("Custom Blocked Website: twitter.com", twitterMatch.reason)
+
+        // 4. Does not trigger on unrelated body text mentioning reddit.com on another site (e.g. Wikipedia)
+        val wikiPageAboutReddit = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Reddit is an American social news aggregation, content rating, and discussion website. Visit reddit.com for more information.",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://en.wikipedia.org/wiki/Reddit",
+            customFilterManager = customFilter
+        )
+        assertFalse("Wikipedia article discussing reddit.com must NOT trigger website block", wikiPageAboutReddit.isMatched)
+
+        // 5. Does not trigger on unrelated domain
+        val googleSearch = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Search results for reddit",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://www.google.com/search?q=reddit",
+            customFilterManager = customFilter
+        )
+        assertFalse("Google search page must NOT trigger website block for reddit.com", googleSearch.isMatched)
+
+        // 6. Non-domain keyword blocking still works on text payload
+        customFilter.addCustomBlockedTerm("gambling")
+        val gamblingPage = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Online gambling games and bets",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://example.com/games",
+            customFilterManager = customFilter
+        )
+        assertTrue("Non-domain keyword rule must trigger on text payload", gamblingPage.isMatched)
+        assertEquals("Custom Block Rule: gambling", gamblingPage.reason)
+    }
 }
 

@@ -93,12 +93,28 @@ class SentinelAccessibilityService : AccessibilityService() {
     private lateinit var remediator: InterceptionRemediator
 
     private var isPackageReceiverRegistered = false
+    private var isScreenReceiverRegistered = false
+    private var lastTrackedForegroundPackage: String? = null
 
     private val packageChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             serviceScope.launch(Dispatchers.IO) {
                 val discovered = BlockOverlayManager.refreshInstalledBrowsers(applicationContext)
                 Log.i(TAG, "Updated installed browser registry (${discovered.size} browsers).")
+            }
+        }
+    }
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                val curPkg = lastTrackedForegroundPackage
+                if (curPkg != null) {
+                    if (::scriptureGateManager.isInitialized) {
+                        scriptureGateManager.onPackageBackgrounded(curPkg, System.currentTimeMillis())
+                    }
+                    lastTrackedForegroundPackage = null
+                }
             }
         }
     }
@@ -182,6 +198,7 @@ class SentinelAccessibilityService : AccessibilityService() {
             }
 
             registerBrowserPackageReceiver()
+            registerScreenReceiver()
         } catch (t: Throwable) {
             Log.e(TAG, "Error during onServiceConnected", t)
         }
@@ -206,6 +223,21 @@ class SentinelAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun registerScreenReceiver() {
+        if (isScreenReceiverRegistered) return
+        try {
+            val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(screenReceiver, filter)
+            }
+            isScreenReceiverRegistered = true
+        } catch (t: Throwable) {
+            Log.w(TAG, "Unable to register screen receiver", t)
+        }
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || !isPipelineReady()) return
 
@@ -215,6 +247,8 @@ class SentinelAccessibilityService : AccessibilityService() {
             val now = throttle.now()
             val eventType = event.eventType
             val sourcePackage = resolveSourcePackage(event)
+
+            trackForegroundPackageChange(sourcePackage, eventType, System.currentTimeMillis())
 
             if (handleIgnoredOrSystemPackage(sourcePackage, eventType)) return
             if (!isSupportedEventType(eventType)) return
@@ -254,6 +288,25 @@ class SentinelAccessibilityService : AccessibilityService() {
         } catch (t: Throwable) {
             Log.e(TAG, "Unhandled error in onAccessibilityEvent", t)
             screenshotPipeline.releaseFrameSlot()
+        }
+    }
+
+    private fun trackForegroundPackageChange(
+        sourcePackage: String,
+        eventType: Int,
+        nowWallClockMs: Long = System.currentTimeMillis()
+    ) {
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && sourcePackage.isNotBlank()) {
+            val prevPkg = lastTrackedForegroundPackage
+            if (prevPkg != sourcePackage) {
+                if (prevPkg != null && ::scriptureGateManager.isInitialized) {
+                    scriptureGateManager.onPackageBackgrounded(prevPkg, nowWallClockMs)
+                }
+                lastTrackedForegroundPackage = sourcePackage
+                if (::scriptureGateManager.isInitialized) {
+                    scriptureGateManager.onPackageForegrounded(sourcePackage, nowWallClockMs)
+                }
+            }
         }
     }
 
@@ -585,6 +638,13 @@ class SentinelAccessibilityService : AccessibilityService() {
             } catch (_: Throwable) {
             }
             isPackageReceiverRegistered = false
+        }
+        if (isScreenReceiverRegistered) {
+            try {
+                unregisterReceiver(screenReceiver)
+            } catch (_: Throwable) {
+            }
+            isScreenReceiverRegistered = false
         }
         serviceScope.cancel()
         if (::screenshotPipeline.isInitialized) screenshotPipeline.shutdown()
