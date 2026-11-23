@@ -6,6 +6,10 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.18.2] - 2026-11-23 (`versionCode = 48`)
+### Fixed
+- fix: scripture app gate timer, website blocking & scripture reader enhancements (#15) (#16)
+
 ## [0.18.1] - 2026-11-21 (`versionCode = 47`)
 ### Fixed
 - **Scripture Reader Launch Crash & Asset Loading**:
