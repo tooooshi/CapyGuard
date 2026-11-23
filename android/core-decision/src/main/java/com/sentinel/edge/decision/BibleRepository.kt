@@ -581,10 +581,13 @@ class BibleRepository(private val context: Context) {
         fun parseEsvPassageResponse(rawJson: String): List<String>? =
             ScriptureRemoteParsers.parseEsvPassageResponse(rawJson)
 
-        fun buildComprehensionChallenge(passage: ScripturePassage): ComprehensionChallenge? {
+        fun buildComprehensionChallenge(
+            passage: ScripturePassage,
+            random: kotlin.random.Random = kotlin.random.Random.Default
+        ): ComprehensionChallenge? {
             if (passage.verses.isEmpty()) return null
             val wordRegex = Regex("[A-Za-z]{5,}")
-            for (verse in passage.verses) {
+            val eligible = passage.verses.mapNotNull { verse ->
                 val candidates = wordRegex.findAll(verse.text)
                     .map { it.value }
                     .filter { word ->
@@ -592,21 +595,21 @@ class BibleRepository(private val context: Context) {
                         lower !in STOP_WORDS && word.first().isLowerCase()
                     }
                     .toList()
-                if (candidates.isNotEmpty()) {
-                    val chosen = candidates[candidates.size / 2]
-                    val chosenLower = chosen.lowercase(Locale.ROOT)
-                    val blanked = verse.text.replaceFirst(chosen, "______")
-                    val distractors = FALLBACK_DISTRACTORS.filter { it != chosenLower }.take(3)
-                    val options = (listOf(chosenLower) + distractors).sortedBy { it.hashCode() }
-                    return ComprehensionChallenge(
-                        verseNumber = verse.number,
-                        promptWithBlank = blanked,
-                        correctWord = chosenLower,
-                        options = options
-                    )
-                }
+                if (candidates.isNotEmpty()) verse to candidates else null
             }
-            return null
+            if (eligible.isEmpty()) return null
+            val (chosenVerse, candidates) = eligible.random(random)
+            val chosen = candidates[candidates.size / 2]
+            val chosenLower = chosen.lowercase(Locale.ROOT)
+            val blanked = chosenVerse.text.replaceFirst(chosen, "______")
+            val distractors = FALLBACK_DISTRACTORS.filter { it != chosenLower }.take(3)
+            val options = (listOf(chosenLower) + distractors).sortedBy { it.hashCode() }
+            return ComprehensionChallenge(
+                verseNumber = chosenVerse.number,
+                promptWithBlank = blanked,
+                correctWord = chosenLower,
+                options = options
+            )
         }
     }
 }

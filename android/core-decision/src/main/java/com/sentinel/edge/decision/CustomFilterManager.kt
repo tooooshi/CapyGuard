@@ -6,6 +6,7 @@ import com.sentinel.edge.common.EncryptedPrefsStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
+import java.util.Locale
 
 /**
  * CustomFilterManager
@@ -60,12 +61,37 @@ class CustomFilterManager(
             }
         }
 
+        fun normalizeDomain(raw: String): String {
+            var s = raw.trim().lowercase(Locale.ROOT)
+            if (s.startsWith("http://")) s = s.removePrefix("http://")
+            else if (s.startsWith("https://")) s = s.removePrefix("https://")
+            val slashIdx = s.indexOf('/')
+            if (slashIdx != -1) s = s.substring(0, slashIdx)
+            val colonIdx = s.indexOf(':')
+            if (colonIdx != -1) s = s.substring(0, colonIdx)
+            val qIdx = s.indexOf('?')
+            if (qIdx != -1) s = s.substring(0, qIdx)
+            val hashIdx = s.indexOf('#')
+            if (hashIdx != -1) s = s.substring(0, hashIdx)
+            s = s.removePrefix("www.").trimEnd('.')
+            return s
+        }
+
+        fun isDomainFormat(term: String): Boolean {
+            val normalized = normalizeDomain(term)
+            if (normalized.isEmpty() || normalized.contains(" ") || !normalized.contains('.')) return false
+            val parts = normalized.split('.')
+            if (parts.size < 2 || parts.any { it.isEmpty() }) return false
+            val tld = parts.last()
+            if (tld.length < 2 || !tld.all { it in 'a'..'z' || it in '0'..'9' }) return false
+            return parts.all { part ->
+                part.all { it in 'a'..'z' || it in '0'..'9' || it == '-' } &&
+                    !part.startsWith('-') && !part.endsWith('-')
+            }
+        }
+
         private fun normalizeWhitelistDomain(domain: String): String {
-            return domain.trim().lowercase()
-                .removePrefix("https://")
-                .removePrefix("http://")
-                .removePrefix("www.")
-                .trimEnd('/')
+            return normalizeDomain(domain)
         }
 
         fun serializePolicyJson(
@@ -351,9 +377,24 @@ class CustomFilterManager(
         }
     }
 
+    fun getCustomBlockedDomains(): Set<String> {
+        return getCustomBlockedTerms()
+            .mapNotNull { term ->
+                val norm = normalizeDomain(term)
+                if (isDomainFormat(norm)) norm else null
+            }
+            .toSet()
+    }
+
     @Synchronized
     fun addCustomBlockedTerm(term: String) {
-        val cleaned = term.trim().lowercase()
+        val trimmed = term.trim().lowercase(Locale.ROOT)
+        if (trimmed.isEmpty()) return
+        val cleaned = if (isDomainFormat(trimmed)) {
+            normalizeDomain(trimmed)
+        } else {
+            trimmed
+        }
         if (cleaned.isEmpty()) return
         val current = prefs.getStringSet(KEY_CUSTOM_BLOCKED, emptySet())?.toMutableSet() ?: mutableSetOf()
         current.add(cleaned)
@@ -363,11 +404,14 @@ class CustomFilterManager(
 
     @Synchronized
     fun removeCustomBlockedTerm(term: String) {
-        val cleaned = term.trim().lowercase()
+        val trimmed = term.trim().lowercase(Locale.ROOT)
+        val cleaned = if (isDomainFormat(trimmed)) normalizeDomain(trimmed) else trimmed
         val current = prefs.getStringSet(KEY_CUSTOM_BLOCKED, emptySet())?.toMutableSet() ?: return
-        current.remove(cleaned)
-        cachedBlockedTerms = null
-        prefs.edit().putStringSet(KEY_CUSTOM_BLOCKED, current).apply()
+        val removed = current.remove(cleaned) || current.remove(trimmed)
+        if (removed) {
+            cachedBlockedTerms = null
+            prefs.edit().putStringSet(KEY_CUSTOM_BLOCKED, current).apply()
+        }
     }
 
     fun getWhitelistedDomains(): List<String> {

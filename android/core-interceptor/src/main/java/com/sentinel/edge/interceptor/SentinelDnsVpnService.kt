@@ -87,8 +87,8 @@ class SentinelDnsVpnService : VpnService() {
             }
 
             // 2. Check user custom blocklist (in-memory cached in CustomFilterManager)
-            val customBlocked = customFilterManager?.getCustomBlockedTerms().orEmpty()
-            if (customBlocked.any { term -> term.isNotEmpty() && clean.contains(term) }) {
+            val customDomains = customFilterManager?.getCustomBlockedDomains().orEmpty()
+            if (customDomains.any { blockedDomain -> clean == blockedDomain || clean.endsWith(".$blockedDomain") }) {
                 return true
             }
 

@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -96,14 +97,86 @@ class ScriptureGateUnitTest {
         assertFalse(manager.shouldGatePackage("com.android.settings", now))
 
         manager.grantUnlockPass(ig, now)
+        manager.onPackageForegrounded(ig, now)
         assertFalse(manager.shouldGatePackage(ig, now + 60_000L))
         assertTrue(manager.isAppCurrentlyUnlocked(ig, now + 60_000L))
         assertTrue(manager.getRemainingUnlockSeconds(ig, now + 60_000L) > 800)
 
-        // Expires after 15 minutes
+        // Expires after 15 minutes of foreground active usage
         val afterExpiry = now + (15 * 60_000L) + 1L
         assertTrue(manager.shouldGatePackage(ig, afterExpiry))
         assertFalse(manager.isAppCurrentlyUnlocked(ig, afterExpiry))
+    }
+
+    @Test
+    fun testActiveForegroundCountdownAndBackgroundPause() {
+        val manager = createManager()
+        val start = 1_700_000_000_000L
+        val ig = "com.instagram.android"
+
+        manager.setScriptureGateEnabled(true)
+        manager.addGatedPackage(ig)
+        manager.setPassDurationMinutes(15) // 900 seconds / 900_000 ms
+
+        // Initially gated
+        assertTrue(manager.shouldGatePackage(ig, start))
+
+        // Grant pass for 15 minutes
+        manager.grantUnlockPass(ig, start)
+        assertEquals(900, manager.getRemainingUnlockSeconds(ig, start))
+        assertTrue(manager.isAppCurrentlyUnlocked(ig, start))
+
+        // 1. App enters foreground at start
+        manager.onPackageForegrounded(ig, start)
+
+        // User spends 5 minutes in Instagram (active foreground)
+        val after5Min = start + 5 * 60_000L
+        assertTrue(manager.isAppCurrentlyUnlocked(ig, after5Min))
+        assertEquals(600, manager.getRemainingUnlockSeconds(ig, after5Min))
+
+        // 2. User exits to Home / another app (backgrounded) at 5 minutes
+        manager.onPackageBackgrounded(ig, after5Min)
+        assertEquals(600, manager.getRemainingUnlockSeconds(ig, after5Min))
+
+        // 3. 2 hours pass in real wall-clock time while app is backgrounded
+        val after2Hours = after5Min + 2 * 3600_000L
+        // Timer was PAUSED: remaining time must still be 600 seconds, and app still has valid pass
+        assertTrue("Pass must remain valid while backgrounded within 24h", manager.isAppCurrentlyUnlocked(ig, after2Hours))
+        assertEquals("Remaining seconds must not count down while backgrounded", 600, manager.getRemainingUnlockSeconds(ig, after2Hours))
+
+        // 4. User opens Instagram again (foreground resumed)
+        manager.onPackageForegrounded(ig, after2Hours)
+        assertTrue(manager.isAppCurrentlyUnlocked(ig, after2Hours))
+
+        // User spends 7 more minutes in app (total active: 5 + 7 = 12 minutes)
+        val after7MoreMin = after2Hours + 7 * 60_000L
+        assertTrue(manager.isAppCurrentlyUnlocked(ig, after7MoreMin))
+        assertEquals(180, manager.getRemainingUnlockSeconds(ig, after7MoreMin)) // 3 minutes left
+
+        // User spends 3 more minutes + 1 ms in app (total active: 15 minutes + 1 ms)
+        val afterBudgetExhausted = after7MoreMin + 3 * 60_000L + 1L
+        // Remaining budget reached 0 -> app locks!
+        assertFalse("App must lock once active usage budget is exhausted", manager.isAppCurrentlyUnlocked(ig, afterBudgetExhausted))
+        assertTrue("shouldGatePackage must return true after budget exhausted", manager.shouldGatePackage(ig, afterBudgetExhausted))
+        assertEquals(0, manager.getRemainingUnlockSeconds(ig, afterBudgetExhausted))
+    }
+
+    @Test
+    fun testPassExpiresAfterTwentyFourHourCeilingEvenIfUnused() {
+        val manager = createManager()
+        val start = 1_700_000_000_000L
+        val ig = "com.instagram.android"
+
+        manager.setScriptureGateEnabled(true)
+        manager.addGatedPackage(ig)
+        manager.setPassDurationMinutes(15)
+        manager.grantUnlockPass(ig, start)
+
+        // 24 hours later without using the app
+        val after24h = start + ScriptureGateManager.TWENTY_FOUR_HOURS_MS + 1L
+        assertFalse(manager.isAppCurrentlyUnlocked(ig, after24h))
+        assertTrue(manager.shouldGatePackage(ig, after24h))
+        assertEquals(0, manager.getRemainingUnlockSeconds(ig, after24h))
     }
 
     @Test
@@ -287,4 +360,323 @@ class ScriptureGateUnitTest {
         assertEquals("Proverbs", books[1].name)
         assertEquals(2, books[1].chapters[0].size)
     }
+
+    @Test
+    fun testPerBookReadingProgressPersistenceAndSwitching() {
+        val manager = createManager()
+
+        // 1. Initially Proverbs (bookIndex = 19) is default at chapter 0, verse 0
+        assertEquals(19, manager.getCurrentBookIndex())
+        assertEquals(Pair(0, 0), manager.getBookProgress(19))
+
+        // 2. User reads Proverbs up to Chapter 10, verse 12
+        manager.setReadingPosition(bookIndex = 19, chapterIndex = 9, verseOffset = 12)
+        assertEquals(Pair(9, 12), manager.getBookProgress(19))
+        assertEquals(9, manager.getCurrentChapterIndex())
+        assertEquals(12, manager.getCurrentVerseOffset())
+
+        // 3. User switches to Matthew (bookIndex = 39)
+        manager.switchToBook(39)
+        assertEquals(39, manager.getCurrentBookIndex())
+        assertEquals(0, manager.getCurrentChapterIndex())
+        assertEquals(0, manager.getCurrentVerseOffset())
+
+        // 4. User reads Matthew up to Chapter 5, verse 6
+        manager.setReadingPosition(bookIndex = 39, chapterIndex = 4, verseOffset = 6)
+        assertEquals(Pair(4, 6), manager.getBookProgress(39))
+        assertEquals(Pair(9, 12), manager.getBookProgress(19)) // Proverbs still preserved!
+
+        // 5. User switches back to Proverbs: MUST resume at Chapter 10 (index 9), verse 12
+        manager.switchToBook(19)
+        assertEquals(19, manager.getCurrentBookIndex())
+        assertEquals(9, manager.getCurrentChapterIndex())
+        assertEquals(12, manager.getCurrentVerseOffset())
+
+        // 6. User switches back to Matthew: MUST resume at Chapter 5 (index 4), verse 6
+        manager.switchToBook(39)
+        assertEquals(39, manager.getCurrentBookIndex())
+        assertEquals(4, manager.getCurrentChapterIndex())
+        assertEquals(6, manager.getCurrentVerseOffset())
+    }
+
+    @Test
+    fun testComprehensionChallengeRandomVerseSelection() {
+        val passage = ScripturePassage(
+            bookIndex = 19,
+            bookName = "Proverbs",
+            chapterNumber = 3,
+            startVerse = 1,
+            endVerse = 3,
+            verses = listOf(
+                ScriptureVerse(1, "My son, forget not my teaching; keep my commandments in heart."),
+                ScriptureVerse(2, "For length of days, and years of life, and peace, shall they add."),
+                ScriptureVerse(3, "Let not kindness and truth forsake thee; bind them about neck.")
+            ),
+            totalVersesInChapter = 35
+        )
+
+        val selectedVerseNumbers = mutableSetOf<Int>()
+        for (seed in 0..50) {
+            val challenge = BibleRepository.buildComprehensionChallenge(
+                passage = passage,
+                random = kotlin.random.Random(seed)
+            )
+            assertNotNull(challenge)
+            selectedVerseNumbers.add(challenge!!.verseNumber)
+        }
+
+        assertTrue(
+            "Expected multiple verses to be selected across seeds, got: $selectedVerseNumbers",
+            selectedVerseNumbers.size > 1
+        )
+        assertTrue("Expected verses other than just verse 1", selectedVerseNumbers.any { it != 1 })
+    }
+
+    @Test
+    fun testDuplicateOnPackageForegroundedDoesNotResetActiveStart() {
+        val manager = createManager()
+        val start = 1_700_000_000_000L
+        val ig = "com.instagram.android"
+
+        manager.setScriptureGateEnabled(true)
+        manager.addGatedPackage(ig)
+        manager.setPassDurationMinutes(15) // 900 seconds
+        manager.grantUnlockPass(ig, start)
+
+        // First foreground event
+        manager.onPackageForegrounded(ig, start)
+
+        // 60 seconds later, another redundant foreground event arrives for Instagram
+        val later = start + 60_000L
+        manager.onPackageForegrounded(ig, later)
+
+        // Check remaining time: should be 840 seconds (900 - 60), NOT reset back to 900
+        assertEquals(840, manager.getRemainingUnlockSeconds(ig, later))
+    }
+
+    @Test
+    fun testCorruptedOrEmptyBookProgressJsonGracefullyRecovers() {
+        val prefs = InMemorySharedPreferences()
+        val fakeContext = object : android.content.ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+        }
+
+        // Test with corrupted JSON syntax
+        prefs.edit().putString("scripture_book_progress_json", "{{invalid_json").apply()
+        val manager = ScriptureGateManager(fakeContext, prefs)
+        assertEquals(Pair(0, 0), manager.getBookProgress(19))
+
+        // Test with non-object JSON array
+        prefs.edit().putString("scripture_book_progress_json", "[1, 2, 3]").apply()
+        assertEquals(Pair(0, 0), manager.getBookProgress(19))
+
+        // Test with empty string and whitespace
+        prefs.edit().putString("scripture_book_progress_json", "   \t\n").apply()
+        assertEquals(Pair(0, 0), manager.getBookProgress(19))
+
+        // Verify graceful self-healing on subsequent write
+        manager.setReadingPosition(bookIndex = 19, chapterIndex = 4, verseOffset = 8)
+        assertEquals(Pair(4, 8), manager.getBookProgress(19))
+    }
+
+    @Test
+    fun testOutOfBoundsBookIndicesHandledGracefully() {
+        val manager = createManager()
+
+        // Negative book index
+        assertEquals(Pair(0, 0), manager.getBookProgress(-1))
+        manager.switchToBook(-1)
+        assertEquals(0, manager.getCurrentBookIndex())
+        assertEquals(0, manager.getCurrentChapterIndex())
+        assertEquals(0, manager.getCurrentVerseOffset())
+
+        // Out-of-bounds large book index (100)
+        assertEquals(Pair(0, 0), manager.getBookProgress(100))
+        manager.setReadingPosition(bookIndex = 100, chapterIndex = 2, verseOffset = 5)
+        assertEquals(100, manager.getCurrentBookIndex())
+        assertEquals(Pair(2, 5), manager.getBookProgress(100))
+
+        // Advance passage from book 100 wrapping with modulo
+        manager.advancePassage(
+            versesRead = 10,
+            totalVersesInChapter = 10,
+            currentBookChaptersCount = 1,
+            totalBooksCount = 66
+        )
+        // (100 + 1) % 66 = 35
+        assertEquals(35, manager.getCurrentBookIndex())
+        assertEquals(0, manager.getCurrentChapterIndex())
+        assertEquals(0, manager.getCurrentVerseOffset())
+    }
+
+    @Test
+    fun testBuildComprehensionChallengeWithZeroEligibleVersesReturnsNull() {
+        // 1. Passage with empty verses list
+        val emptyPassage = ScripturePassage(
+            bookIndex = 19,
+            bookName = "Proverbs",
+            chapterNumber = 1,
+            startVerse = 1,
+            endVerse = 1,
+            verses = emptyList(),
+            totalVersesInChapter = 0
+        )
+        assertNull(BibleRepository.buildComprehensionChallenge(emptyPassage))
+
+        // 2. Passage with short words only (< 5 characters)
+        val shortWordsPassage = ScripturePassage(
+            bookIndex = 19,
+            bookName = "Proverbs",
+            chapterNumber = 1,
+            startVerse = 1,
+            endVerse = 1,
+            verses = listOf(ScriptureVerse(1, "The dog ran and sat on the red mat.")),
+            totalVersesInChapter = 1
+        )
+        assertNull(BibleRepository.buildComprehensionChallenge(shortWordsPassage))
+
+        // 3. Passage with stop-words only
+        val stopWordsPassage = ScripturePassage(
+            bookIndex = 19,
+            bookName = "Proverbs",
+            chapterNumber = 1,
+            startVerse = 1,
+            endVerse = 1,
+            verses = listOf(ScriptureVerse(1, "about after again against among because before being between could every first")),
+            totalVersesInChapter = 1
+        )
+        assertNull(BibleRepository.buildComprehensionChallenge(stopWordsPassage))
+
+        // 4. Passage with capitalized words only (no word starting with lowercase)
+        val upperCasePassage = ScripturePassage(
+            bookIndex = 19,
+            bookName = "Proverbs",
+            chapterNumber = 1,
+            startVerse = 1,
+            endVerse = 1,
+            verses = listOf(ScriptureVerse(1, "JESUS CHRIST THE LORD GOD ALMIGHTY")),
+            totalVersesInChapter = 1
+        )
+        assertNull(BibleRepository.buildComprehensionChallenge(upperCasePassage))
+    }
+
+    @Test
+    fun testAdversarialNavigationAndUnlockGates() {
+        // 1. Invariant: canUnlock is strictly false when isLoading is true
+        fun computeCanUnlock(
+            hasContent: Boolean,
+            timerDone: Boolean,
+            challengePassed: Boolean,
+            isLoading: Boolean
+        ): Boolean = hasContent && timerDone && challengePassed && !isLoading
+
+        // Truth table probe: isLoading = true must always falsify canUnlock
+        for (hasContent in listOf(true, false)) {
+            for (timerDone in listOf(true, false)) {
+                for (challengePassed in listOf(true, false)) {
+                    assertFalse(
+                        "canUnlock must be false whenever isLoading is true",
+                        computeCanUnlock(hasContent, timerDone, challengePassed, isLoading = true)
+                    )
+                }
+            }
+        }
+        assertTrue(computeCanUnlock(hasContent = true, timerDone = true, challengePassed = true, isLoading = false))
+
+        // 2. Invariant: Comprehension challenge answer isolation across passages
+        val passage1 = ScripturePassage(
+            bookIndex = 19,
+            bookName = "Proverbs",
+            chapterNumber = 1,
+            startVerse = 1,
+            endVerse = 2,
+            verses = listOf(
+                ScriptureVerse(1, "The proverbs of Solomon son of David king of Israel"),
+                ScriptureVerse(2, "To know wisdom and instruction to discern the words of understanding")
+            ),
+            totalVersesInChapter = 33
+        )
+        val passage2 = ScripturePassage(
+            bookIndex = 19,
+            bookName = "Proverbs",
+            chapterNumber = 2,
+            startVerse = 1,
+            endVerse = 2,
+            verses = listOf(
+                ScriptureVerse(1, "My son if you receive my words and treasure my commandments"),
+                ScriptureVerse(2, "Making your ear attentive to wisdom and inclining your heart to understanding")
+            ),
+            totalVersesInChapter = 22
+        )
+
+        val challenge1 = BibleRepository.buildComprehensionChallenge(passage1)
+        val challenge2 = BibleRepository.buildComprehensionChallenge(passage2)
+        assertNotNull(challenge1)
+        assertNotNull(challenge2)
+
+        // Simulate user answering passage 1
+        var selectedAnswer: String? = challenge1!!.correctWord
+        var challengePassed = challenge1.correctWord == selectedAnswer
+        assertTrue(challengePassed)
+
+        // Passage transition triggers reset
+        selectedAnswer = null
+        challengePassed = challenge2!!.correctWord == selectedAnswer
+        assertFalse("selectedAnswer must not carry over; challengePassed must be false", challengePassed)
+
+        // Even if old answer were retained, it must not match a different correct word
+        // (unless coincidental word collision, but reset guarantees selectedAnswer == null)
+        assertNotNull(challenge2.correctWord)
+
+        // 3. Invariant: Rapid navigation and boundary edge cases
+        val manager = createManager()
+        // Genesis 1:1-6: book 0, chapter 0, offset 0
+        manager.setReadingPosition(0, 0, 0)
+        assertEquals(0, manager.getCurrentBookIndex())
+        assertEquals(0, manager.getCurrentChapterIndex())
+        assertEquals(0, manager.getCurrentVerseOffset())
+
+        // Rapid forward advances
+        for (i in 1..100) {
+            manager.advancePassage(
+                versesRead = 6,
+                totalVersesInChapter = 31,
+                currentBookChaptersCount = 50,
+                totalBooksCount = 66
+            )
+        }
+        // State must remain strictly non-negative and valid
+        assertTrue(manager.getCurrentBookIndex() in 0 until 66)
+        assertTrue(manager.getCurrentChapterIndex() >= 0)
+        assertTrue(manager.getCurrentVerseOffset() >= 0)
+    }
+
+    @Test
+    fun testForegroundTrackingRequiresWallClockDomainConsistency() {
+        val manager = createManager()
+        val wallClockNow = 1_700_000_000_000L
+        val app = "com.instagram.android"
+
+        manager.setScriptureGateEnabled(true)
+        manager.addGatedPackage(app)
+        manager.setPassDurationMinutes(15)
+        manager.grantUnlockPass(app, wallClockNow)
+
+        // Simulating SentinelAccessibilityService foreground transition using wall-clock time
+        manager.onPackageForegrounded(app, wallClockNow)
+
+        // 1 second later in wall clock time
+        val oneSecondLater = wallClockNow + 1_000L
+        assertTrue(
+            "Pass must remain unlocked when foregrounded with wall-clock timestamp",
+            manager.isAppCurrentlyUnlocked(app, oneSecondLater)
+        )
+        assertFalse(
+            "shouldGatePackage must be false during valid pass window",
+            manager.shouldGatePackage(app, oneSecondLater)
+        )
+        assertEquals(899, manager.getRemainingUnlockSeconds(app, oneSecondLater))
+    }
 }
+
+

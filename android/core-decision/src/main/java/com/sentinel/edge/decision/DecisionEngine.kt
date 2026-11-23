@@ -210,10 +210,25 @@ class DecisionEngine(
                     CONVERSATIONAL_FILTER_CONTEXT.matcher(lowerTextPayload).find() &&
                     (!hasUrlBar || !EXPLICIT_KEYWORDS.matcher(lowerUrlBar).find())
 
-            // 0. Check user-defined custom blocked terms (checked against URL bar or non-meta content)
+            // 0. Check user-defined custom blocked rules
             if (!isConversationalFilterDiscussion) {
-                customFilterManager?.getCustomBlockedTerms()?.forEach { term ->
-                    if (term.isNotEmpty() && lowerPayload.contains(term)) {
+                // 0A. Evaluate domain rules against parsed urlHosts
+                val blockedDomains = customFilterManager?.getCustomBlockedDomains().orEmpty()
+                for (domain in blockedDomains) {
+                    if (domain.isNotEmpty() && urlHosts.any { host -> host == domain || host.endsWith(".$domain") }) {
+                        Log.w(TAG, "Custom blocked website matched: $domain ($currentPackage)")
+                        return FastPathResult(
+                            isMatched = true,
+                            reason = "Custom Blocked Website: $domain",
+                            matchedKeyword = domain
+                        )
+                    }
+                }
+
+                // 0B. For non-domain keyword rules, retain text payload matching
+                val allTerms = customFilterManager?.getCustomBlockedTerms().orEmpty()
+                for (term in allTerms) {
+                    if (term.isNotEmpty() && !CustomFilterManager.isDomainFormat(CustomFilterManager.normalizeDomain(term)) && lowerPayload.contains(term)) {
                         Log.w(TAG, "Custom blocklist term matched: $term ($currentPackage)")
                         return FastPathResult(isMatched = true, reason = "Custom Block Rule: $term", matchedKeyword = term)
                     }
