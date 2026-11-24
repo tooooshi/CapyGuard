@@ -19,6 +19,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var customFilterManager: CustomFilterManager
     private var showFeedbackState by mutableStateOf(false)
     private var scriptureGatePackageState by mutableStateOf<String?>(null)
+    private var scriptureGateWebsiteState by mutableStateOf<String?>(null)
     private var scriptureGateTriggerNonce by mutableStateOf(0)
     private var resumeTrigger by mutableStateOf(0)
 
@@ -39,6 +40,7 @@ class MainActivity : ComponentActivity() {
                     customFilterManager = customFilterManager,
                     initialShowFeedback = showFeedbackState,
                     initialScripturePackage = scriptureGatePackageState,
+                    initialScriptureWebsite = scriptureGateWebsiteState,
                     scriptureGateTriggerNonce = scriptureGateTriggerNonce,
                     resumeKey = resumeTrigger
                 )
@@ -65,6 +67,7 @@ class MainActivity : ComponentActivity() {
             }
             "com.sentinel.edge.ACTION_SCRIPTURE_GATE" -> {
                 scriptureGatePackageState = intent.getStringExtra("extra_gated_package")
+                scriptureGateWebsiteState = intent.getStringExtra("extra_gated_website")
                 scriptureGateTriggerNonce++
             }
         }

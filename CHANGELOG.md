@@ -6,6 +6,14 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.19.0] - 2026-11-24 (`versionCode = 50`)
+### Added
+- **Scripture Gate Website Selection (`:core-decision`, `:core-interceptor`, `:app`)**:
+  - Added support for selecting and gating distracting websites in addition to apps (`ScriptureGateManager`), with suggested presets (Reddit, X/Twitter, Instagram, YouTube, TikTok, Facebook, Twitch, etc.) and custom domain entry.
+  - Implemented domain normalization, subdomain matching, search query bypass protection, and independent time-boxed website unlock passes.
+  - Integrated browser omnibox inspection in `SentinelAccessibilityService` and safe redirection (`https://www.google.com`) in `BlockOverlayManager` to prevent re-interception loops.
+  - Added segmented `Apps` / `Websites` UI in `ScriptureGateCard`, Accountability Partner PIN lock protection for modifying or un-gating protected websites, and deep-link browser return upon completing the scripture challenge.
+
 ## [0.18.3] - 2026-11-23 (`versionCode = 49`)
 ### Fixed
 - **Scripture Gate Immediate Re-Block Loop**:

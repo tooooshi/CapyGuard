@@ -270,6 +270,7 @@ class SentinelAccessibilityService : AccessibilityService() {
 
             val rawInspection = collectWindowInspection(sourcePackage, isPrimaryVisualPkg, event)
             val inspection = resolveEffectiveInspection(sourcePackage, isBrowserPkg, rawInspection, now)
+            if (isBrowserPkg && tryHandleScriptureGateWebsite(sourcePackage, inspection.urlBarText, now)) return
             if (isSettingsPkg) {
                 remediator.handleSettingsSelfDefense(inspection, now)
                 return
@@ -324,6 +325,31 @@ class SentinelAccessibilityService : AccessibilityService() {
             passDurationMinutes = scriptureGateManager.getPassDurationMinutes(),
             minReadSeconds = scriptureGateManager.getMinReadSeconds(),
             onBeforeTransition = { throttle.markInterception(throttle.now()) }
+        )
+        return true
+    }
+
+    private fun tryHandleScriptureGateWebsite(
+        sourcePackage: String,
+        urlBarText: String,
+        now: Long
+    ): Boolean {
+        if (urlBarText.isBlank() || !::scriptureGateManager.isInitialized || !scriptureGateManager.isScriptureGateEnabled()) {
+            return false
+        }
+        if (throttle.isInInterceptionCooldown(now)) return false
+        val matched = scriptureGateManager.findMatchingGatedWebsite(urlBarText) ?: return false
+        if (!scriptureGateManager.shouldGateWebsite(matched, System.currentTimeMillis())) {
+            return false
+        }
+        throttle.cancelMediaPulses()
+        throttle.markInterception(now)
+        overlayManager.showScriptureGateOverlay(
+            sourcePackage = sourcePackage,
+            passDurationMinutes = scriptureGateManager.getPassDurationMinutes(),
+            minReadSeconds = scriptureGateManager.getMinReadSeconds(),
+            onBeforeTransition = { throttle.markInterception(throttle.now()) },
+            targetWebsite = matched
         )
         return true
     }
@@ -477,6 +503,7 @@ class SentinelAccessibilityService : AccessibilityService() {
                 inspection = rawInspection,
                 now = now
             )
+            if (tryHandleScriptureGateWebsite(sourcePackage, inspection.urlBarText, now)) return
             if (remediator.evaluateInspectionBlocking(decisionEngine, sourcePackage, inspection, now)) return
 
             if (customFilterManager.isIncognitoGuardEnabled() &&

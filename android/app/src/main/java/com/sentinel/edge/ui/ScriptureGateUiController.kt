@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.sentinel.edge.decision.BibleRepository
+import com.sentinel.edge.decision.CustomFilterManager
 import com.sentinel.edge.decision.DevotionalRepository
 import com.sentinel.edge.decision.ScriptureGateManager
 import com.sentinel.edge.decision.ScriptureTranslationCatalog
@@ -32,12 +33,14 @@ internal class ScriptureGateUiController(
 ) {
     var enabled by mutableStateOf(scriptureGateManager.isScriptureGateEnabled())
     var gatedPackages by mutableStateOf(scriptureGateManager.getGatedPackages())
+    var gatedWebsites by mutableStateOf(scriptureGateManager.getGatedWebsites())
     var passDurationMinutes by mutableStateOf(scriptureGateManager.getPassDurationMinutes())
     var minReadSeconds by mutableStateOf(scriptureGateManager.getMinReadSeconds())
     var todayPassages by mutableIntStateOf(scriptureGateManager.getTodayPassagesCompleted())
     var totalPassages by mutableIntStateOf(scriptureGateManager.getTotalPassagesCompleted())
     var showReaderDialog by mutableStateOf(false)
     var readerTargetPackage by mutableStateOf<String?>(null)
+    var readerTargetWebsite by mutableStateOf<String?>(null)
 
     var selectedTranslationId by mutableStateOf(scriptureGateManager.getSelectedTranslationId())
     var downloadedTranslations by mutableStateOf(bibleRepository.getDownloadedTranslationIds())
@@ -53,6 +56,7 @@ internal class ScriptureGateUiController(
     fun refresh() {
         enabled = scriptureGateManager.isScriptureGateEnabled()
         gatedPackages = scriptureGateManager.getGatedPackages()
+        gatedWebsites = scriptureGateManager.getGatedWebsites()
         passDurationMinutes = scriptureGateManager.getPassDurationMinutes()
         minReadSeconds = scriptureGateManager.getMinReadSeconds()
         todayPassages = scriptureGateManager.getTodayPassagesCompleted()
@@ -87,6 +91,22 @@ internal class ScriptureGateUiController(
                 scriptureGateManager.removeGatedPackage(packageName)
             }
             gatedPackages = scriptureGateManager.getGatedPackages()
+        }
+    }
+
+    fun toggleGatedWebsite(domain: String, wantGated: Boolean) {
+        val normalized = CustomFilterManager.normalizeDomain(domain)
+        if (normalized.isBlank()) return
+        requirePartnerUnlockOrRun(
+            !wantGated,
+            "Locked by ${getPartnerName()}! Partner PIN required to un-gate a website."
+        ) {
+            if (wantGated) {
+                scriptureGateManager.addGatedWebsite(normalized)
+            } else {
+                scriptureGateManager.removeGatedWebsite(normalized)
+            }
+            gatedWebsites = scriptureGateManager.getGatedWebsites()
         }
     }
 
@@ -243,26 +263,30 @@ internal class ScriptureGateUiController(
         showStatus("Removed devotional pack.")
     }
 
-    fun openReader(targetPackage: String? = null) {
+    fun openReader(targetPackage: String? = null, targetWebsite: String? = null) {
         readerTargetPackage = targetPackage
+        readerTargetWebsite = targetWebsite
         showReaderDialog = true
     }
 
     fun dismissReader() {
         showReaderDialog = false
         readerTargetPackage = null
+        readerTargetWebsite = null
         esvCachedVerses = bibleRepository.getEsvCachedVerseCount()
     }
 
-    fun onReaderCompleted(unlockedPackage: String?) {
+    fun onReaderCompleted(unlockedTarget: String?) {
         showReaderDialog = false
         readerTargetPackage = null
+        readerTargetWebsite = null
         todayPassages = scriptureGateManager.getTodayPassagesCompleted()
         totalPassages = scriptureGateManager.getTotalPassagesCompleted()
         gatedPackages = scriptureGateManager.getGatedPackages()
+        gatedWebsites = scriptureGateManager.getGatedWebsites()
         esvCachedVerses = bibleRepository.getEsvCachedVerseCount()
         readingMode = scriptureGateManager.getReadingMode()
-        if (!unlockedPackage.isNullOrBlank()) {
+        if (!unlockedTarget.isNullOrBlank()) {
             showStatus("Passage completed! Unlocked for $passDurationMinutes min.")
         } else {
             showStatus("Scripture reading completed!")

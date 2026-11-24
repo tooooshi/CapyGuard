@@ -50,6 +50,7 @@ fun SentinelDashboardScreen(
     customFilterManager: CustomFilterManager,
     initialShowFeedback: Boolean = false,
     initialScripturePackage: String? = null,
+    initialScriptureWebsite: String? = null,
     scriptureGateTriggerNonce: Int = 0,
     resumeKey: Int = 0
 ) {
@@ -80,7 +81,7 @@ fun SentinelDashboardScreen(
 
     LaunchedEffect(scriptureGateTriggerNonce) {
         if (scriptureGateTriggerNonce > 0) {
-            state.scriptureGate.openReader(initialScripturePackage)
+            state.scriptureGate.openReader(initialScripturePackage, initialScriptureWebsite)
         }
     }
 
@@ -159,6 +160,7 @@ fun SentinelDashboardScreen(
                         lastBlocked = state.lastBlocked,
                         scriptureGateEnabled = state.scriptureGate.enabled,
                         scriptureGatedPackages = state.scriptureGate.gatedPackages,
+                        scriptureGatedWebsites = state.scriptureGate.gatedWebsites,
                         scripturePassDurationMinutes = state.scriptureGate.passDurationMinutes,
                         scriptureMinReadSeconds = state.scriptureGate.minReadSeconds,
                         scriptureTodayPassages = state.scriptureGate.todayPassages,
@@ -170,6 +172,7 @@ fun SentinelDashboardScreen(
                         onToggleNightOwlMode = state::toggleNightOwlMode,
                         onToggleScriptureGate = state.scriptureGate::toggleEnabled,
                         onToggleScriptureGatedPackage = state.scriptureGate::toggleGatedPackage,
+                        onToggleScriptureGatedWebsite = state.scriptureGate::toggleGatedWebsite,
                         onSelectScripturePassDuration = state.scriptureGate::selectPassDuration,
                         onSelectScriptureMinReadSeconds = state.scriptureGate::selectMinReadSeconds,
                         onOpenScriptureReader = { state.scriptureGate.openReader(null) },
@@ -254,6 +257,7 @@ fun SentinelDashboardScreen(
     if (state.scriptureGate.showReaderDialog) {
         ScriptureReaderDialog(
             targetPackage = state.scriptureGate.readerTargetPackage,
+            targetWebsite = state.scriptureGate.readerTargetWebsite,
             bibleRepository = state.bibleRepository,
             scriptureGateManager = state.scriptureGateManager,
             devotionalRepository = state.devotionalRepository,

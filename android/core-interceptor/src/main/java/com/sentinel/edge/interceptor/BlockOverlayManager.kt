@@ -249,13 +249,14 @@ class BlockOverlayManager(
         sourcePackage: String,
         passDurationMinutes: Int,
         minReadSeconds: Int,
-        onBeforeTransition: () -> Unit
+        onBeforeTransition: () -> Unit,
+        targetWebsite: String? = null
     ) {
         mainHandler.post {
             elementCoverController.dismissAllElementCoversImmediate()
             if (isOverlayShowing) return@post
 
-            val appLabel = resolveAppLabel(service, sourcePackage)
+            val appLabel = targetWebsite ?: resolveAppLabel(service, sourcePackage)
 
             val view = ScriptureGateOverlayViewFactory.createScriptureGateView(
                 context = service,
@@ -268,6 +269,9 @@ class BlockOverlayManager(
                     val intent = Intent("com.sentinel.edge.ACTION_SCRIPTURE_GATE").apply {
                         setPackage(service.packageName)
                         putExtra("extra_gated_package", sourcePackage)
+                        if (targetWebsite != null) {
+                            putExtra("extra_gated_website", targetWebsite)
+                        }
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                             Intent.FLAG_ACTIVITY_CLEAR_TOP or
                             Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -281,6 +285,10 @@ class BlockOverlayManager(
                 onReturnHome = {
                     onBeforeTransition()
                     dismissOverlay()
+                    val isBrowser = targetWebsite != null || isBrowserPackage(sourcePackage)
+                    if (isBrowser) {
+                        redirectBrowserTabToSafePage(sourcePackage)
+                    }
                     service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
                 }
             )

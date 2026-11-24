@@ -745,6 +745,168 @@ class ScriptureGateUnitTest {
             serviceManager.shouldGatePackage(app, now + 500L)
         )
     }
+
+    @Test
+    fun testAddAndRemoveGatedWebsites() {
+        val manager = createManager()
+        manager.setScriptureGateEnabled(true)
+
+        manager.addGatedWebsite("reddit.com")
+        manager.addGatedWebsite("x.com")
+
+        assertTrue(manager.isWebsiteGated("reddit.com"))
+        assertTrue(manager.isWebsiteGated("x.com"))
+        assertEquals(setOf("reddit.com", "x.com"), manager.getGatedWebsites())
+
+        manager.removeGatedWebsite("reddit.com")
+        assertFalse(manager.isWebsiteGated("reddit.com"))
+        assertTrue(manager.isWebsiteGated("x.com"))
+        assertEquals(setOf("x.com"), manager.getGatedWebsites())
+    }
+
+    @Test
+    fun testWebsiteDomainNormalizationAndProtectedDomains() {
+        val manager = createManager()
+        manager.setScriptureGateEnabled(true)
+
+        // Normalization of protocol, path, port, uppercase, www
+        manager.addGatedWebsite("https://www.instagram.com/explore/tags")
+        manager.addGatedWebsite("http://TIKTOK.COM:8080/feed")
+
+        assertTrue(manager.isWebsiteGated("instagram.com"))
+        assertTrue(manager.isWebsiteGated("https://www.instagram.com"))
+        assertTrue(manager.isWebsiteGated("tiktok.com"))
+
+        // Protected system & search domains must be rejected
+        manager.addGatedWebsite("google.com")
+        manager.addGatedWebsite("https://www.google.com/search")
+        manager.addGatedWebsite("duckduckgo.com")
+        manager.addGatedWebsite("bing.com")
+        manager.addGatedWebsite("sentinel.edge")
+
+        assertFalse(manager.isWebsiteGated("google.com"))
+        assertFalse(manager.isWebsiteGated("duckduckgo.com"))
+        assertFalse(manager.isWebsiteGated("bing.com"))
+        assertFalse(manager.isWebsiteGated("sentinel.edge"))
+
+        // Invalid domain formats must be rejected
+        manager.addGatedWebsite("")
+        manager.addGatedWebsite("   ")
+        manager.addGatedWebsite("not a domain")
+        manager.addGatedWebsite("-invalid-.com")
+
+        assertEquals(setOf("instagram.com", "tiktok.com"), manager.getGatedWebsites())
+    }
+
+    @Test
+    fun testFindMatchingGatedWebsiteAndSubdomains() {
+        val manager = createManager()
+        manager.setScriptureGateEnabled(true)
+        manager.addGatedWebsite("reddit.com")
+        manager.addGatedWebsite("twitch.tv")
+
+        // Exact and subdomain matching
+        assertEquals("reddit.com", manager.findMatchingGatedWebsite("reddit.com"))
+        assertEquals("reddit.com", manager.findMatchingGatedWebsite("www.reddit.com"))
+        assertEquals("reddit.com", manager.findMatchingGatedWebsite("https://old.reddit.com/r/technology"))
+        assertEquals("reddit.com", manager.findMatchingGatedWebsite("m.reddit.com"))
+        assertEquals("twitch.tv", manager.findMatchingGatedWebsite("https://www.twitch.tv/directory"))
+
+        // Suffix collision that isn't a subdomain
+        assertNull(manager.findMatchingGatedWebsite("notreddit.com"))
+        assertNull(manager.findMatchingGatedWebsite("fake-twitch.tv"))
+        assertNull(manager.findMatchingGatedWebsite("https://example.com"))
+        assertNull(manager.findMatchingGatedWebsite(""))
+    }
+
+    @Test
+    fun testSearchEngineQueryBypass() {
+        val manager = createManager()
+        val now = 1_700_000_000_000L
+        manager.setScriptureGateEnabled(true)
+        manager.addGatedWebsite("reddit.com")
+
+        // Querying reddit on Google / Bing / DuckDuckGo must NOT trigger gating
+        val googleSearchUrl = "https://www.google.com/search?q=reddit.com+login"
+        val duckSearchUrl = "https://duckduckgo.com/?q=reddit+technology"
+        val bingSearchUrl = "https://www.bing.com/search?q=reddit"
+
+        assertNull(manager.findMatchingGatedWebsite(googleSearchUrl))
+        assertNull(manager.findMatchingGatedWebsite(duckSearchUrl))
+        assertNull(manager.findMatchingGatedWebsite(bingSearchUrl))
+
+        assertFalse(manager.shouldGateWebsite(googleSearchUrl, now))
+        assertFalse(manager.shouldGateWebsite(duckSearchUrl, now))
+        assertFalse(manager.shouldGateWebsite(bingSearchUrl, now))
+
+        // But actually visiting reddit.com must gate
+        assertEquals("reddit.com", manager.findMatchingGatedWebsite("https://www.reddit.com/r/technology"))
+        assertTrue(manager.shouldGateWebsite("https://www.reddit.com/r/technology", now))
+    }
+
+    @Test
+    fun testWebsitePassGrantingExpirationAndRemainingSeconds() {
+        val manager = createManager()
+        val now = 1_700_000_000_000L
+        val site = "twitter.com"
+
+        manager.setScriptureGateEnabled(true)
+        manager.addGatedWebsite(site)
+        manager.setPassDurationMinutes(15)
+
+        // Gated initially
+        assertTrue(manager.shouldGateWebsite(site, now))
+        assertFalse(manager.isWebsiteCurrentlyUnlocked(site, now))
+        assertEquals(0L, manager.getRemainingWebsiteUnlockSeconds(site, now))
+
+        // Grant unlock pass (15 minutes = 900 seconds)
+        manager.grantWebsiteUnlockPass(site, now)
+
+        assertTrue(manager.isWebsiteCurrentlyUnlocked(site, now))
+        assertFalse(manager.shouldGateWebsite(site, now))
+        assertFalse(manager.shouldGateWebsite("https://mobile.twitter.com/home", now))
+        assertEquals(900L, manager.getRemainingWebsiteUnlockSeconds(site, now))
+
+        // After 10 minutes (600s elapsed, 300s remaining)
+        val tenMinutesLater = now + 10 * 60_000L
+        assertTrue(manager.isWebsiteCurrentlyUnlocked(site, tenMinutesLater))
+        assertFalse(manager.shouldGateWebsite(site, tenMinutesLater))
+        assertEquals(300L, manager.getRemainingWebsiteUnlockSeconds(site, tenMinutesLater))
+
+        // After 15 minutes + 1 ms (expired)
+        val expiredTime = now + 15 * 60_000L + 1L
+        assertFalse(manager.isWebsiteCurrentlyUnlocked(site, expiredTime))
+        assertTrue(manager.shouldGateWebsite(site, expiredTime))
+        assertEquals(0L, manager.getRemainingWebsiteUnlockSeconds(site, expiredTime))
+    }
+
+    @Test
+    fun testRevokeAllPassesWipesBothAppsAndWebsites() {
+        val manager = createManager()
+        val now = 1_700_000_000_000L
+        val app = "com.reddit.frontpage"
+        val site = "reddit.com"
+
+        manager.setScriptureGateEnabled(true)
+        manager.addGatedPackage(app)
+        manager.addGatedWebsite(site)
+
+        manager.grantUnlockPass(app, now)
+        manager.grantWebsiteUnlockPass(site, now)
+
+        assertTrue(manager.isAppCurrentlyUnlocked(app, now))
+        assertTrue(manager.isWebsiteCurrentlyUnlocked(site, now))
+        assertFalse(manager.shouldGatePackage(app, now))
+        assertFalse(manager.shouldGateWebsite(site, now))
+
+        // Revoke all passes
+        manager.revokeAllPasses()
+
+        assertFalse(manager.isAppCurrentlyUnlocked(app, now))
+        assertFalse(manager.isWebsiteCurrentlyUnlocked(site, now))
+        assertTrue(manager.shouldGatePackage(app, now))
+        assertTrue(manager.shouldGateWebsite(site, now))
+    }
 }
 
 

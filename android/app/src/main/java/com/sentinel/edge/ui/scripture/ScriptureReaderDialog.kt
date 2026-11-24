@@ -1,6 +1,8 @@
 package com.sentinel.edge.ui.scripture
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -64,11 +66,12 @@ import kotlinx.coroutines.withContext
 @Composable
 fun ScriptureReaderDialog(
     targetPackage: String?,
+    targetWebsite: String? = null,
     bibleRepository: BibleRepository,
     scriptureGateManager: ScriptureGateManager,
     devotionalRepository: DevotionalRepository? = null,
     onDismiss: () -> Unit,
-    onCompleted: (unlockedPackage: String?) -> Unit
+    onCompleted: (unlockedTarget: String?) -> Unit
 ) {
     val context = LocalContext.current
     val minReadSeconds = remember { scriptureGateManager.getMinReadSeconds() }
@@ -78,16 +81,18 @@ fun ScriptureReaderDialog(
         ScriptureTranslationCatalog.findById(activeTranslationId)
     }
 
-    val targetAppLabel = remember(targetPackage) {
-        if (targetPackage.isNullOrBlank()) {
-            null
-        } else {
+    val targetAppLabel = remember(targetPackage, targetWebsite) {
+        if (!targetWebsite.isNullOrBlank()) {
+            targetWebsite
+        } else if (!targetPackage.isNullOrBlank()) {
             try {
                 val pm = context.packageManager
                 pm.getApplicationLabel(pm.getApplicationInfo(targetPackage, 0)).toString()
             } catch (_: Exception) {
                 targetPackage
             }
+        } else {
+            null
         }
     }
 
@@ -464,7 +469,21 @@ fun ScriptureReaderDialog(
                                     )
                                 }
                             }
-                            if (!targetPackage.isNullOrBlank()) {
+                            if (!targetWebsite.isNullOrBlank()) {
+                                scriptureGateManager.grantWebsiteUnlockPass(targetWebsite)
+                                try {
+                                    val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://$targetWebsite")).apply {
+                                        if (!targetPackage.isNullOrBlank()) {
+                                            setPackage(targetPackage)
+                                        }
+                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                    }
+                                    context.startActivity(browserIntent)
+                                } catch (_: Exception) {
+                                }
+                                (context as? Activity)?.finish()
+                                onCompleted(targetWebsite)
+                            } else if (!targetPackage.isNullOrBlank()) {
                                 scriptureGateManager.grantUnlockPass(targetPackage)
                                 try {
                                     val launchIntent = context.packageManager.getLaunchIntentForPackage(targetPackage)
@@ -474,8 +493,10 @@ fun ScriptureReaderDialog(
                                 } catch (_: Exception) {
                                 }
                                 (context as? Activity)?.finish()
+                                onCompleted(targetPackage)
+                            } else {
+                                onCompleted(null)
                             }
-                            onCompleted(targetPackage)
                         },
                         enabled = canUnlock,
                         colors = ButtonDefaults.buttonColors(
@@ -496,7 +517,7 @@ fun ScriptureReaderDialog(
                         Text(btnLabel, fontWeight = FontWeight.Bold)
                     }
 
-                    if (!targetPackage.isNullOrBlank()) {
+                    if (!targetPackage.isNullOrBlank() || !targetWebsite.isNullOrBlank()) {
                         Spacer(modifier = Modifier.height(6.dp))
                         OutlinedButton(
                             onClick = onDismiss,

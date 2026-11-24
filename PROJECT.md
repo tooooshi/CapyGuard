@@ -1,56 +1,84 @@
-# Project: CapyGuard (Antidegen) — Issue #15 Features & Workflow Hardening
+# Project: CapyGuard Scripture App Gate Website Selection
 
 ## Architecture
-- **CI / Automation**: `.github/workflows/issue-bug-fixer.yml` automates bug fixing using Gemini CLI, unit testing, APK build, and PR creation.
-- **Decision Engine & Policy (`:core-decision`, `:core-policy`)**: `ScriptureGateManager.kt`, `CustomFilterManager.kt`, `DecisionEngine.kt`, and `BibleRepository.kt` manage app gate timers, active usage budgets, custom blocked domains/terms, Bible reading positions, and comprehension challenge generation.
-- **Interceptor & Network (`:core-interceptor`)**: `SentinelAccessibilityService.kt`, `AccessibilityTreeInspector.kt`, `BlockOverlayManager.kt`, and `SentinelDnsVpnService.kt` intercept foreground apps, inspect browser omnibox URLs, enforce website blocking overlays, and route DNS sinkholing.
-- **UI (`:app`)**: `ScriptureReaderDialog.kt` provides Jetpack Compose UI for Bible reading, chapter selection, navigation arrows, comprehension quiz, and unlock trigger.
+CapyGuard (`com.sentinel.edge`) enforces on-device digital wellbeing and accountability across Android and browser extension.
+This feature extends the Scripture App Gate (which currently intercepts distraction app launches until a scripture passage is read) to support selecting distraction websites (e.g., `reddit.com`, `x.com`, `youtube.com`, `instagram.com`).
+
+### Component Flow
+1. **Decision & Persistence Layer (`:core-decision`)**:
+   - `ScriptureGateManager` manages storage of `scripture_gated_websites`, domain normalization, matching rules (`host == domain || host.endsWith(".$domain")`), suggested distraction websites, and website unlock passes with expiration tracking (`scripture_website_unlock_expirations_json`).
+2. **Interception & Overlay Layer (`:core-interceptor`)**:
+   - `SentinelAccessibilityService` inspects the foreground browser's URL omnibox/search node via `AccessibilityTreeInspector` and `InspectionThrottleController`.
+   - When a foreground URL matches a gated website, `SentinelAccessibilityService` invokes `BlockOverlayManager.showScriptureGateOverlay(sourcePackage, targetWebsite = domain)`.
+   - `BlockOverlayManager` renders the scripture gate overlay, displaying the website domain. If the user dismisses / returns home, `redirectBrowserTabToSafePage` redirects the tab to `https://www.google.com` to prevent re-interception loops.
+   - When the user taps "Read Scripture to Unlock", an intent is sent to `MainActivity` with `extra_gated_website`.
+3. **UI & Accountability Layer (`:app`)**:
+   - `ScriptureGateCard.kt` adds a segmented sub-tab selector (`Apps` vs `Websites`), suggested distraction website chips, custom website input with domain normalization, and custom website chips.
+   - `ScriptureGateUiController.kt` exposes `gatedWebsites` and guards website un-gating with Partner PIN verification (`requirePartnerUnlockOrRun`).
+   - `MainActivity.kt` and `ScriptureReaderDialog.kt` handle `extra_gated_website`. Upon successful reading, `ScriptureGateManager.grantWebsiteUnlockPass(domain)` unlocks the site, and the browser is re-launched to the target website.
 
 ## Feature Inventory
 | # | Feature | Description | Milestone | Source |
 |---|---------|-------------|-----------|--------|
-| 1 | Workflow Turn Limit & Artifacts | Increase Gemini CLI turn budget from 12 to 25 and enable session artifact logging | M1 | Survey (Explorer 1) |
-| 2 | Workflow Audit & Rescue Step | Always-run step verifying commit/PR/comment status, pushing partial branches, creating PRs, or alerting issue on budget exhaustion | M1 | Survey (Explorer 1) |
-| 3 | App Gate Active Usage Timer | Replace absolute wall-clock deadline with foreground usage countdown and background pause hooks | M2 | Survey (Explorer 2) |
-| 4 | Website Domain Blocking Normalization | Normalize custom blocked domains (strip schemes, www, slashes) and match against parsed urlHosts in DecisionEngine and DNS sinkhole | M2 | Survey (Explorer 2) |
-| 5 | Scripture Reader Chapter Selection | Chapter selection dialog/dropdown allowing users to choose any chapter (1..N) of a Bible book | M3 | Survey (Explorer 3) |
-| 6 | Scripture Question Verse Randomization | Randomize comprehension question verse across all eligible verses in passage rather than defaulting to verse 1 | M3 | Survey (Explorer 3) |
-| 7 | Chapter/Section Navigation Arrows | Bidirectional navigation arrows (◀ / ▶) to browse chapters/sections without prematurely granting unlock passes | M3 | Survey (Explorer 3) |
-| 8 | Reading Progress Persistence Per Book | Save chapter and verse progress per book so switching books and returning preserves reading position | M3 | Survey (Explorer 3) |
-| 9 | Multi-Change Verification & CI Gate | Full test suite verification (`npm run lint && npm test && npm run test:e2e && npm run build` + CI checks) | M4 | AGENTS.md & GEMINI.md |
+| 1 | Website Persistence & Pass Lifecycle | Storage, normalization, matching, passes in `ScriptureGateManager` | M1 | Survey 1, 3 |
+| 2 | Browser URL Interception & Safe Overlay | Omnibox detection, overlay display, safe redirect on return home | M1 | Survey 1, 3 |
+| 3 | Compose UI & Partner PIN Protection | Segmented tabs, chips, domain input, partner lock in `ScriptureGateCard` & `UiController` | M1 | Survey 2 |
+| 4 | Reader Dialog Unlock & Browser Resumption | Target website display, granting unlock pass, redirecting to browser | M1 | Survey 1, 2, 3 |
+| 5 | Unit Tests & Architectural Guardrails | Comprehensive tests in `:core-decision`, `:core-interceptor`, `:app`, detekt & guardrails | M1 | Survey 1, 2, 3 |
 
 ## Milestones
 | # | Name | Scope | Dependencies | Status |
 |---|------|-------|-------------|--------|
-| M1 | Workflow Hardening | `.github/workflows/issue-bug-fixer.yml` audit, rescue, and turn budget | none | DONE |
-| M2 | App Gate Timer & Website Blocking | `:core-decision` and `:core-interceptor` (ScriptureGateManager, CustomFilterManager, DecisionEngine, SentinelAccessibilityService, SentinelDnsVpnService) | none | DONE |
-| M3 | Scripture Reader Enhancements | `:core-decision` and `:app` (BibleRepository, ScriptureGateManager, ScriptureReaderDialog, and unit tests) | M2 | DONE |
-| M4 | Final Integration & E2E / CI Gate | Run guardrail checks, tests, create PR and verify CI workflow | M1, M2, M3 | DONE |
+| 1 | Scripture Gate Website Selection | Full end-to-end integration across core-decision, core-interceptor, app UI, and tests | None | DONE |
+
+### Milestone 1 Key Outputs
+- Modified Files:
+  - `android/core-decision/src/main/java/com/sentinel/edge/decision/ScriptureGateManager.kt`
+  - `android/core-decision/src/test/java/com/sentinel/edge/decision/ScriptureGateUnitTest.kt`
+  - `android/core-interceptor/src/main/java/com/sentinel/edge/interceptor/SentinelAccessibilityService.kt`
+  - `android/core-interceptor/src/main/java/com/sentinel/edge/interceptor/BlockOverlayManager.kt`
+  - `android/app/src/main/java/com/sentinel/edge/ui/screens/ScriptureGateCard.kt`
+  - `android/app/src/main/java/com/sentinel/edge/ui/screens/ShieldTab.kt`
+  - `android/app/src/main/java/com/sentinel/edge/ui/SentinelDashboardScreen.kt`
+  - `android/app/src/main/java/com/sentinel/edge/ui/ScriptureGateUiController.kt`
+  - `android/app/src/main/java/com/sentinel/edge/ui/MainActivity.kt`
+  - `android/app/src/main/java/com/sentinel/edge/ui/scripture/ScriptureReaderDialog.kt`
+- Test & Verification Results:
+  - Unit tests: 28/28 passed (`./gradlew testDebugUnitTest`)
+  - Detekt static analysis: 0 code smells, 0 violations (`./gradlew detekt`)
+  - Architectural guardrails: 100% compliant (`npm run check:guardrails`)
+  - Debug APK built: `android/app/build/outputs/apk/debug/app-debug.apk`
+  - Gate verdicts: Reviewer 1 (APPROVE), Reviewer 2 (APPROVE), Challenger 1 (APPROVE), Challenger 2 (APPROVE), Auditor 1 (CLEAN).
 
 ## Interface Contracts
-### `ScriptureGateManager` (M2 ↔ M3)
-- `grantUnlockPass(packageName: String, nowMs: Long)`: grants active usage budget (e.g. 15 minutes active).
-- `onPackageForegrounded(packageName: String, nowMs: Long)` / `onPackageBackgrounded(packageName: String, nowMs: Long)`: manages active countdown vs pause.
-- `setReadingPosition(bookIndex: Int, chapterIndex: Int, verseOffset: Int)` / `switchToBook(bookIndex: Int)`: updates and retrieves per-book reading position.
-- `KEY_BOOK_PROGRESS_JSON`: JSON map storing `bookIndex -> {chapterIndex, verseOffset}`.
+### `:core-decision` (`ScriptureGateManager`)
+- `getGatedWebsites(): Set<String>`
+- `addGatedWebsite(domain: String)`
+- `removeGatedWebsite(domain: String)`
+- `isWebsiteGated(domain: String): Boolean`
+- `findMatchingGatedWebsite(urlOrHost: String): String?`
+- `shouldGateWebsite(urlOrHost: String, nowMs: Long = System.currentTimeMillis()): Boolean`
+- `grantWebsiteUnlockPass(domain: String, nowMs: Long = System.currentTimeMillis())`
+- `isWebsiteCurrentlyUnlocked(domain: String, nowMs: Long = System.currentTimeMillis()): Boolean`
+- `getRemainingWebsiteUnlockSeconds(domain: String, nowMs: Long = System.currentTimeMillis()): Long`
+- `SUGGESTED_DISTRACTION_WEBSITES: List<SuggestedDistractionWebsite>`
 
-### `BibleRepository` (M3)
-- `buildComprehensionChallenge(passage: ScripturePassage, random: Random = Random.Default): ComprehensionChallenge?`: randomly picks from all candidate verses in the passage.
+### `:core-interceptor` (`BlockOverlayManager`)
+- `showScriptureGateOverlay(sourcePackage: String, passDurationMinutes: Int, minReadSeconds: Int, targetWebsite: String? = null, onBeforeTransition: () -> Unit)`
 
-### `CustomFilterManager` & `DecisionEngine` (M2)
-- Normalized domain host rules: domain matches against extracted `urlHosts` (`host == domain || host.endsWith(".$domain")`).
+### `:app` (`ScriptureGateUiController` & UI)
+- `gatedWebsites: Set<String>`
+- `toggleGatedWebsite(domain: String, wantGated: Boolean)` (enforces partner PIN unlock on remove)
+- `EXTRA_GATED_WEBSITE = "extra_gated_website"` in `MainActivity` and `ScriptureReaderDialog`
 
 ## Code Layout
-- Workflow: `.github/workflows/issue-bug-fixer.yml`
-- Core Decision:
-  - `android/core-decision/src/main/java/com/sentinel/edge/decision/ScriptureGateManager.kt`
-  - `android/core-decision/src/main/java/com/sentinel/edge/decision/BibleRepository.kt`
-  - `android/core-decision/src/main/java/com/sentinel/edge/decision/CustomFilterManager.kt`
-  - `android/core-decision/src/main/java/com/sentinel/edge/decision/DecisionEngine.kt`
-  - `android/core-decision/src/test/java/com/sentinel/edge/decision/ScriptureGateUnitTest.kt`
-  - `android/core-decision/src/test/java/com/sentinel/edge/decision/DecisionEngineUnitTest.kt`
-- Core Interceptor:
-  - `android/core-interceptor/src/main/java/com/sentinel/edge/interceptor/SentinelAccessibilityService.kt`
-  - `android/core-interceptor/src/main/java/com/sentinel/edge/interceptor/SentinelDnsVpnService.kt`
-- App UI:
-  - `android/app/src/main/java/com/sentinel/edge/ui/scripture/ScriptureReaderDialog.kt`
+- `android/core-decision/src/main/java/com/sentinel/edge/decision/ScriptureGateManager.kt`
+- `android/core-decision/src/test/java/com/sentinel/edge/decision/ScriptureGateUnitTest.kt`
+- `android/core-interceptor/src/main/java/com/sentinel/edge/interceptor/SentinelAccessibilityService.kt`
+- `android/core-interceptor/src/main/java/com/sentinel/edge/interceptor/BlockOverlayManager.kt`
+- `android/app/src/main/java/com/sentinel/edge/ui/screens/ScriptureGateCard.kt`
+- `android/app/src/main/java/com/sentinel/edge/ui/screens/ShieldTab.kt`
+- `android/app/src/main/java/com/sentinel/edge/ui/SentinelDashboardScreen.kt`
+- `android/app/src/main/java/com/sentinel/edge/ui/ScriptureGateUiController.kt`
+- `android/app/src/main/java/com/sentinel/edge/ui/MainActivity.kt`
+- `android/app/src/main/java/com/sentinel/edge/ui/scripture/ScriptureReaderDialog.kt`

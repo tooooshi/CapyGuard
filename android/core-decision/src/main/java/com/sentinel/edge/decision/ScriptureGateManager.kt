@@ -11,6 +11,11 @@ data class SuggestedDistractionApp(
     val displayName: String
 )
 
+data class SuggestedDistractionWebsite(
+    val domain: String,
+    val displayName: String
+)
+
 data class AppUnlockPass(
     val remainingUsageMs: Long,
     val grantedAtMs: Long
@@ -72,9 +77,11 @@ class ScriptureGateManager(
 
         private const val KEY_GATE_ENABLED = "scripture_gate_enabled"
         private const val KEY_GATED_PACKAGES = "scripture_gated_packages"
+        private const val KEY_GATED_WEBSITES = "scripture_gated_websites"
         private const val KEY_PASS_DURATION_MIN = "scripture_pass_duration_min"
         private const val KEY_MIN_READ_SECONDS = "scripture_min_read_seconds"
         private const val KEY_UNLOCK_EXPIRATIONS_JSON = "scripture_unlock_expirations_json"
+        private const val KEY_WEBSITE_UNLOCK_EXPIRATIONS_JSON = "scripture_website_unlock_expirations_json"
         private const val KEY_BOOK_PROGRESS_JSON = "scripture_book_progress_json"
 
         private const val KEY_BOOK_INDEX = "scripture_book_index"
@@ -133,6 +140,26 @@ class ScriptureGateManager(
             SuggestedDistractionApp("tv.twitch.android.app", "Twitch")
         )
 
+        val SUGGESTED_DISTRACTION_WEBSITES = listOf(
+            SuggestedDistractionWebsite("reddit.com", "Reddit"),
+            SuggestedDistractionWebsite("x.com", "X"),
+            SuggestedDistractionWebsite("twitter.com", "Twitter"),
+            SuggestedDistractionWebsite("instagram.com", "Instagram"),
+            SuggestedDistractionWebsite("tiktok.com", "TikTok"),
+            SuggestedDistractionWebsite("youtube.com", "YouTube"),
+            SuggestedDistractionWebsite("twitch.tv", "Twitch"),
+            SuggestedDistractionWebsite("facebook.com", "Facebook"),
+            SuggestedDistractionWebsite("threads.net", "Threads"),
+            SuggestedDistractionWebsite("discord.com", "Discord")
+        )
+
+        private val PROTECTED_SYSTEM_DOMAINS = setOf(
+            "google.com",
+            "bing.com",
+            "duckduckgo.com",
+            "sentinel.edge"
+        )
+
         const val UNLOCK_GRACE_WINDOW_MS = 15_000L
 
         @Volatile
@@ -152,6 +179,14 @@ class ScriptureGateManager(
             val normalized = packageName.trim().lowercase(Locale.ROOT)
             return normalized.isEmpty() || normalized in PROTECTED_SYSTEM_PACKAGES
         }
+
+        fun isProtectedWebsite(domain: String): Boolean {
+            val normalized = CustomFilterManager.normalizeDomain(domain)
+            if (normalized.isEmpty()) return true
+            return PROTECTED_SYSTEM_DOMAINS.any { protected ->
+                normalized == protected || normalized.endsWith(".$protected")
+            }
+        }
     }
 
     private val prefs: SharedPreferences = prefsOverride
@@ -165,7 +200,13 @@ class ScriptureGateManager(
     private var cachedGatedPackages: Set<String>? = null
 
     @Volatile
+    private var cachedGatedWebsites: Set<String>? = null
+
+    @Volatile
     private var cachedPasses: Map<String, AppUnlockPass>? = null
+
+    @Volatile
+    private var cachedWebsitePasses: Map<String, AppUnlockPass>? = null
 
     @Volatile
     private var cachedBookProgress: Map<Int, Pair<Int, Int>>? = null
@@ -182,10 +223,18 @@ class ScriptureGateManager(
     @Volatile
     private var lastUnlockedPackage: String? = null
 
+    @Volatile
+    private var lastUnlockedWebsite: String? = null
+
+    @Volatile
+    private var lastWebsiteUnlockGrantedAtMs: Long = 0L
+
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
             KEY_GATED_PACKAGES -> cachedGatedPackages = null
+            KEY_GATED_WEBSITES -> cachedGatedWebsites = null
             KEY_UNLOCK_EXPIRATIONS_JSON -> cachedPasses = null
+            KEY_WEBSITE_UNLOCK_EXPIRATIONS_JSON -> cachedWebsitePasses = null
             KEY_BOOK_PROGRESS_JSON -> cachedBookProgress = null
         }
     }
@@ -277,6 +326,77 @@ class ScriptureGateManager(
         if (isAppCurrentlyUnlocked(cleaned, nowMs)) return false
         reloadPassesFromDisk()
         return !isAppCurrentlyUnlocked(cleaned, nowMs)
+    }
+
+    fun getGatedWebsites(): Set<String> {
+        cachedGatedWebsites?.let { return it }
+        return synchronized(this) {
+            cachedGatedWebsites?.let { return it }
+            val loaded = (prefs.getStringSet(KEY_GATED_WEBSITES, emptySet()) ?: emptySet())
+                .map { CustomFilterManager.normalizeDomain(it) }
+                .filter { !isProtectedWebsite(it) && CustomFilterManager.isDomainFormat(it) }
+                .toSet()
+            cachedGatedWebsites = loaded
+            loaded
+        }
+    }
+
+    @Synchronized
+    fun addGatedWebsite(domain: String) {
+        val cleaned = CustomFilterManager.normalizeDomain(domain)
+        if (isProtectedWebsite(cleaned) || !CustomFilterManager.isDomainFormat(cleaned)) return
+        val updated = getGatedWebsites().toMutableSet().apply { add(cleaned) }
+        cachedGatedWebsites = updated
+        prefs.edit().putStringSet(KEY_GATED_WEBSITES, updated).apply()
+    }
+
+    @Synchronized
+    fun removeGatedWebsite(domain: String) {
+        val cleaned = CustomFilterManager.normalizeDomain(domain)
+        val updated = getGatedWebsites().toMutableSet().apply { remove(cleaned) }
+        cachedGatedWebsites = updated
+        prefs.edit().putStringSet(KEY_GATED_WEBSITES, updated).apply()
+    }
+
+    fun isWebsiteGated(domain: String): Boolean {
+        val cleaned = CustomFilterManager.normalizeDomain(domain)
+        if (isProtectedWebsite(cleaned) || !CustomFilterManager.isDomainFormat(cleaned)) return false
+        return cleaned in getGatedWebsites()
+    }
+
+    fun findMatchingGatedWebsite(urlOrHost: String): String? {
+        if (urlOrHost.isBlank()) return null
+        if (DecisionPatterns.isSearchEngineQueryOrMediaUrl(urlOrHost)) return null
+        val gated = getGatedWebsites()
+        if (gated.isEmpty()) return null
+
+        val rawHosts = DecisionPatterns.extractHostsFromText(urlOrHost)
+        val directHost = CustomFilterManager.normalizeDomain(urlOrHost)
+        val candidateHosts = LinkedHashSet<String>().apply {
+            addAll(rawHosts)
+            if (directHost.isNotEmpty()) add(directHost)
+        }
+
+        for (host in candidateHosts) {
+            val cleanHost = host.removePrefix("www.").trimEnd('.')
+            val matched = gated.firstOrNull { domain ->
+                cleanHost == domain || cleanHost.endsWith(".$domain") || host == domain || host.endsWith(".$domain")
+            }
+            if (matched != null) return matched
+        }
+        return null
+    }
+
+    fun shouldGateWebsite(
+        urlOrHost: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (!isScriptureGateEnabled()) return false
+        val matched = findMatchingGatedWebsite(urlOrHost) ?: return false
+        if (isProtectedWebsite(matched)) return false
+        if (isWebsiteCurrentlyUnlocked(matched, nowMs)) return false
+        reloadWebsitePassesFromDisk()
+        return !isWebsiteCurrentlyUnlocked(matched, nowMs)
     }
 
     @Synchronized
@@ -471,6 +591,10 @@ class ScriptureGateManager(
         lastUnlockGrantedAtMs = 0L
         lastUnlockedPackage = null
         savePassesMap(emptyMap())
+
+        lastWebsiteUnlockGrantedAtMs = 0L
+        lastUnlockedWebsite = null
+        saveWebsitePassesMap(emptyMap())
     }
 
     private fun savePassesMap(map: Map<String, AppUnlockPass>) {
@@ -484,6 +608,121 @@ class ScriptureGateManager(
             obj.put(k, passObj)
         }
         prefs.edit().putString(KEY_UNLOCK_EXPIRATIONS_JSON, obj.toString()).commit()
+    }
+
+    @Synchronized
+    fun reloadWebsitePassesFromDisk(): Map<String, AppUnlockPass> {
+        cachedWebsitePasses = null
+        return getWebsitePassesMap()
+    }
+
+    private fun getWebsitePassesMap(): Map<String, AppUnlockPass> {
+        cachedWebsitePasses?.let { return it }
+        return synchronized(this) {
+            cachedWebsitePasses?.let { return it }
+            val raw = prefs.getString(KEY_WEBSITE_UNLOCK_EXPIRATIONS_JSON, null)
+            val map = if (raw.isNullOrBlank()) {
+                emptyMap()
+            } else {
+                try {
+                    val obj = JSONObject(raw)
+                    val parsed = HashMap<String, AppUnlockPass>()
+                    val keys = obj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val passObj = obj.optJSONObject(k)
+                        if (passObj != null) {
+                            val remaining = passObj.optLong("remainingUsageMs", 0L)
+                            val grantedAt = passObj.optLong("grantedAtMs", 0L)
+                            parsed[k] = AppUnlockPass(remainingUsageMs = remaining, grantedAtMs = grantedAt)
+                        }
+                    }
+                    parsed
+                } catch (_: Exception) {
+                    emptyMap()
+                }
+            }
+            cachedWebsitePasses = map
+            map
+        }
+    }
+
+    private fun saveWebsitePassesMap(map: Map<String, AppUnlockPass>) {
+        cachedWebsitePasses = map
+        val obj = JSONObject()
+        for ((k, v) in map) {
+            val passObj = JSONObject().apply {
+                put("remainingUsageMs", v.remainingUsageMs)
+                put("grantedAtMs", v.grantedAtMs)
+            }
+            obj.put(k, passObj)
+        }
+        prefs.edit().putString(KEY_WEBSITE_UNLOCK_EXPIRATIONS_JSON, obj.toString()).commit()
+    }
+
+    @Synchronized
+    fun isWebsiteCurrentlyUnlocked(
+        domain: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        val cleaned = CustomFilterManager.normalizeDomain(domain)
+        if (cleaned.isEmpty()) return false
+        if (cleaned == lastUnlockedWebsite && (nowMs - lastWebsiteUnlockGrantedAtMs) in 0L..UNLOCK_GRACE_WINDOW_MS) {
+            return true
+        }
+        val passes = getWebsitePassesMap()
+        val pass = passes[cleaned] ?: return false
+
+        if (nowMs >= pass.absoluteExpiryMs) {
+            val updated = passes.toMutableMap()
+            updated.remove(cleaned)
+            saveWebsitePassesMap(updated)
+            return false
+        }
+
+        val wallClockExpiryMs = pass.grantedAtMs + pass.remainingUsageMs
+        return if (nowMs >= wallClockExpiryMs) {
+            val updated = passes.toMutableMap()
+            updated.remove(cleaned)
+            saveWebsitePassesMap(updated)
+            false
+        } else {
+            true
+        }
+    }
+
+    @Synchronized
+    fun getRemainingWebsiteUnlockSeconds(
+        domain: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Long {
+        val cleaned = CustomFilterManager.normalizeDomain(domain)
+        val pass = getWebsitePassesMap()[cleaned] ?: return 0L
+        if (nowMs >= pass.absoluteExpiryMs) return 0L
+
+        val wallClockExpiryMs = pass.grantedAtMs + pass.remainingUsageMs
+        val remainingMs = (wallClockExpiryMs - nowMs).coerceAtLeast(0L)
+        return if (remainingMs <= 0L) 0L else (remainingMs + 999L) / 1000L
+    }
+
+    @Synchronized
+    fun grantWebsiteUnlockPass(
+        domain: String,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val cleaned = CustomFilterManager.normalizeDomain(domain)
+        if (isProtectedWebsite(cleaned)) return
+        val durationMs = getPassDurationMinutes().toLong() * MILLIS_PER_MINUTE
+        val updated = getWebsitePassesMap()
+            .filterValues { pass ->
+                val expiry = pass.grantedAtMs + pass.remainingUsageMs
+                nowMs < expiry && nowMs < pass.absoluteExpiryMs
+            }
+            .toMutableMap()
+        updated[cleaned] = AppUnlockPass(remainingUsageMs = durationMs, grantedAtMs = nowMs)
+        saveWebsitePassesMap(updated)
+        lastWebsiteUnlockGrantedAtMs = nowMs
+        lastUnlockedWebsite = cleaned
     }
 
     // --- Reading Plan Position & Telemetry ---
