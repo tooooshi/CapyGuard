@@ -1,7 +1,8 @@
 # CapyGuard Android Distribution Guide & Evaluation
 
-**Current Version:** `v0.15.3` (`versionCode = 38`, `applicationId = "com.sentinel.edge"`, `minSdk = 31`, `targetSdk = 34`)  
-**License:** MIT (Zero trackers, zero analytics, zero GMS/Firebase SDKs)
+**Current Version:** `v0.19.1` (`versionCode = 51`, `applicationId = "com.sentinel.edge"`, `minSdk = 31`, `targetSdk = 34`)  
+**License:** MIT (Zero trackers, zero analytics, zero GMS/Firebase SDKs)  
+**Tester Guide:** For consumer onboarding and step-by-step installation, see [`docs/INSTALLATION.md`](./INSTALLATION.md).
 
 This document evaluates CapyGuard's four Android distribution tracks and records the exact technical, policy, and CI/CD requirements for each.
 
