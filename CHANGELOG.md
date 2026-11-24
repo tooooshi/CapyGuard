@@ -6,6 +6,20 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.19.1] - 2026-11-24 (`versionCode = 51`)
+### Added
+- **Comprehensive Beta Tester Onboarding & Installation Manual (`docs/INSTALLATION.md`)**:
+  - Created a friend-facing beta testing guide covering 2-minute sideloading and Obtainium installation with auto-updates.
+  - Documented the "Big 3" permission setup (Accessibility Service, Unrestricted Battery, and Local DNS VPN).
+  - Added dedicated step-by-step instructions for bypassing Android 13/14/15's "Restricted setting" dialog on sideloaded accessibility apps.
+  - Added testing checklists for Scripture App & Website Gating, Social Feed Bikini Shield, in-overlay false-positive training, and 6-Point Self-Tests.
+- **Revamped README.md**:
+  - Restyled project overview with quick-install cards, Obtainium deep links, feature breakdowns, and friendly bug reporting guidelines.
+
+### Fixed
+- **E2E Playwright Browser Test Harness (`e2e/extension.spec.ts`)**:
+  - Enhanced Playwright browser launch to prioritize bundled Chromium when available before falling back to system binaries, resolving headless MV3 extension service-worker connection timeouts.
+
 ## [0.19.0] - 2026-11-24 (`versionCode = 50`)
 ### Added
 - **Scripture Gate Website Selection (`:core-decision`, `:core-interceptor`, `:app`)**:

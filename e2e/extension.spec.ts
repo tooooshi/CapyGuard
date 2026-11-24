@@ -64,7 +64,7 @@ test.describe('CapyGuard MV3 Browser Extension E2E', () => {
 
     const context = await chromium.launchPersistentContext(userDataDir, {
       headless: false,
-      executablePath: SYSTEM_CHROMIUM,
+      executablePath: fs.existsSync(chromium.executablePath()) ? undefined : SYSTEM_CHROMIUM,
       args: [
         '--headless=new',
         '--no-sandbox',
