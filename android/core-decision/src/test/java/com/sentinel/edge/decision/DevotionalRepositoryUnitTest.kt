@@ -129,4 +129,33 @@ class DevotionalRepositoryUnitTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun downloadCuratedPackLoadsAndCachesAllCuratedPacks() = runBlocking {
+        val (repo, tempDir) = createRepoWithTempFilesDir()
+        try {
+            val catalogIds = DevotionalRepository.CURATED_CATALOG.map { it.id }
+            for (packId in catalogIds) {
+                assertFalse(repo.isPackDownloaded(packId))
+                val res = repo.downloadCuratedPack(packId)
+                assertTrue("Expected download success for $packId", res.isSuccess)
+                val pack = res.getOrThrow()
+                assertEquals(packId, pack.id)
+                assertFalse(pack.isCustom)
+                assertEquals(366, pack.entries.size)
+                assertTrue(repo.isPackDownloaded(packId))
+
+                val entry = repo.getEntry(packId, 0)
+                assertNotNull("Entry should not be null for $packId", entry)
+                val challenge = DevotionalRepository.buildComprehensionChallenge(entry!!)
+                assertNotNull("Comprehension challenge should not be null for $packId", challenge)
+                assertTrue(challenge!!.options.contains(challenge.correctWord))
+            }
+
+            val installed = repo.getInstalledPacks()
+            assertEquals(4, installed.size)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }

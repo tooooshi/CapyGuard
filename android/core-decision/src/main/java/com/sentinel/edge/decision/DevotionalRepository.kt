@@ -113,6 +113,8 @@ class DevotionalRepository(private val context: Context) {
                 connectTimeout = HTTP_TIMEOUT_MS
                 readTimeout = HTTP_TIMEOUT_MS
                 setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", HTTP_USER_AGENT)
+                instanceFollowRedirects = true
             }
             val code = conn.responseCode
             if (code !in 200..299) {
@@ -149,29 +151,84 @@ class DevotionalRepository(private val context: Context) {
         val item = CURATED_CATALOG.firstOrNull { it.id == packId }
             ?: return@withContext Result.failure(IllegalArgumentException("Unknown devotional pack: $packId"))
         var conn: HttpURLConnection? = null
+        var networkFailure: Exception? = null
         try {
             conn = (URL(item.downloadUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = HTTP_TIMEOUT_MS
                 readTimeout = HTTP_TIMEOUT_MS
                 setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", HTTP_USER_AGENT)
+                instanceFollowRedirects = true
             }
-            if (conn.responseCode !in 200..299) {
-                return@withContext Result.failure(
-                    IllegalStateException("Pack unavailable (HTTP ${conn.responseCode})")
-                )
+            if (conn.responseCode in 200..299) {
+                val rawJson = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val pack = parseAndValidatePackJson(rawJson, forceCustom = false)
+                savePack(pack)
+                return@withContext Result.success(pack)
+            } else {
+                networkFailure = IllegalStateException("Pack unavailable (HTTP ${conn.responseCode})")
             }
-            val rawJson = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val pack = parseAndValidatePackJson(rawJson, forceCustom = false)
-            savePack(pack)
-            Result.success(pack)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Result.failure(e)
+            networkFailure = e
         } finally {
             conn?.disconnect()
         }
+
+        // Gracefully fallback to bundled offline asset if network download failed or is offline
+        val bundled = loadBundledCuratedPack(packId)
+        if (bundled != null) {
+            savePack(bundled)
+            return@withContext Result.success(bundled)
+        }
+
+        Result.failure(networkFailure ?: IllegalStateException("Pack unavailable offline"))
+    }
+
+    fun loadBundledCuratedPack(packId: String): DevotionalPack? {
+        val sanitized = sanitizePackId(packId)
+        // 1. Try reading from Android application assets
+        try {
+            val assetStream = context.assets?.open("devotionals/$sanitized.json")
+            if (assetStream != null) {
+                val rawJson = assetStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                return parseAndValidatePackJson(rawJson, forceCustom = false)
+            }
+        } catch (_: Throwable) {
+            // Asset not found or context does not have an AssetManager
+        }
+
+        // 2. Try ClassLoader resources
+        try {
+            val resStream = javaClass.classLoader?.getResourceAsStream("assets/devotionals/$sanitized.json")
+                ?: javaClass.classLoader?.getResourceAsStream("devotionals/$sanitized.json")
+            if (resStream != null) {
+                val rawJson = resStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                return parseAndValidatePackJson(rawJson, forceCustom = false)
+            }
+        } catch (_: Throwable) {
+            // Resource not found
+        }
+
+        // 3. Try local repository / test asset candidates
+        try {
+            val localCandidates = listOf(
+                File("src/main/assets/devotionals/$sanitized.json"),
+                File("../core-decision/src/main/assets/devotionals/$sanitized.json"),
+                File("../../assets/devotionals/$sanitized.json"),
+                File("assets/devotionals/$sanitized.json")
+            )
+            val match = localCandidates.firstOrNull { it.exists() && it.isFile }
+            if (match != null) {
+                return parseAndValidatePackJson(match.readText(Charsets.UTF_8), forceCustom = false)
+            }
+        } catch (_: Throwable) {
+            // Local file lookup failed
+        }
+
+        return null
     }
 
     fun removePack(packId: String): Boolean {
@@ -212,6 +269,7 @@ class DevotionalRepository(private val context: Context) {
     companion object {
         private const val DEVOTIONALS_DIR_NAME = "devotionals"
         private const val HTTP_TIMEOUT_MS = 15_000
+        private const val HTTP_USER_AGENT = "CapyGuard-Android"
         private const val MAX_PACK_CHARS = 5 * 1024 * 1024
         private const val CURATED_CDN_BASE =
             "https://raw.githubusercontent.com/tooooshi/Antidegen/main/assets/devotionals"
