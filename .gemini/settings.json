@@ -1,0 +1,17 @@
+{
+  "maxSessionTurns": 25,
+  "coreTools": [
+    "ReadFileTool",
+    "WriteFileTool",
+    "EditTool",
+    "GlobTool",
+    "GrepTool",
+    "ShellTool(git *)",
+    "ShellTool(gh issue *)",
+    "ShellTool(gh pr *)",
+    "ShellTool(./gradlew *)",
+    "ShellTool(gradle *)",
+    "ShellTool(npm run check:guardrails)"
+  ]
+}
+
