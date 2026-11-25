@@ -6,6 +6,10 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.19.5] - 2026-11-25 (`versionCode = 55`)
+### Fixed
+- fix: resolve devotional downloads HTTP error (Fixes #22) (#25)
+
 ## [0.19.4] - 2026-11-25 (`versionCode = 54`)
 ### Fixed
 - ci: fix gh auth login --with-token in issue-bug-fixer workflow (#23)

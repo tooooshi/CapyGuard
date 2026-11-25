@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "CapyGuard — On-Device Zen Shield",
   "short_name": "CapyGuard",
-  "version": "0.19.4",
+  "version": "0.19.5",
   "description": "100% on-device content blocker, 3-channel semantic & perceptual guard, k-NN vector memory, and offline Partner Accountability lock.",
   "permissions": [
     "storage",
