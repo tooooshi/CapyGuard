@@ -70,14 +70,14 @@ jobs:
 
       - name: Prepare Environment & Git Identity
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_LOGIN_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [ -f android/gradlew ]; then
             chmod +x android/gradlew
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          printf '%s\n' "${GH_TOKEN}" | gh auth login --with-token
+          printf '%s\n' "${GH_LOGIN_TOKEN}" | env -u GH_TOKEN -u GITHUB_TOKEN gh auth login --with-token
           echo "sdk.dir=${ANDROID_HOME:-/usr/local/lib/android/sdk}" > android/local.properties
 
       - name: Capture Initial Issue Comment Count
