@@ -6,6 +6,10 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.19.3] - 2026-11-25 (`versionCode = 53`)
+### Fixed
+- fix: resolve Issue #19 whitelist unlearn, search-bar tightening & bot repair (Fixes #19) (#21)
+
 ## [0.19.2] - 2026-11-25 (`versionCode = 52`)
 ### Fixed
 - **Issue #19 Safe Whitelist & Body-Text Explicit Domain Handling (`:core-decision`, `:app`, `extension/src/core/`)**:
