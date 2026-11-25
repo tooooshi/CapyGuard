@@ -261,6 +261,11 @@ fun BlockedContentFeedbackDialog(
                                         }
                                         feedbackStatus = msg
                                         onFeedbackProcessed(msg)
+                                    } else if (domainCandidate != null) {
+                                        onWhitelistDomain(domainCandidate)
+                                        val msg = "Whitelisted '$domainCandidate'."
+                                        feedbackStatus = msg
+                                        onFeedbackProcessed(msg)
                                     } else {
                                         feedbackStatus = "Fast-path text rule triggered this block."
                                         onFeedbackProcessed("Fast-path text rule noted.")
