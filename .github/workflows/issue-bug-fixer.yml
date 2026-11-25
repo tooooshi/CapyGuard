@@ -25,7 +25,7 @@ jobs:
     # 2. Whitelist Gate: Only run for the repository owner OR trusted tester GitHub usernames
     #    configured via the repository variable `vars.TRUSTED_TESTERS` (JSON array).
     # 3. Trigger Gate: Run on newly opened issues, or any comment on an open non-PR issue
-    #    (plus explicit `@agent fix` comments even on closed issues).
+    #    (plus explicit `/fix` comments even on closed issues).
     if: >-
       !endsWith(github.actor, '[bot]') &&
       github.actor != 'github-actions[bot]' &&
@@ -40,7 +40,7 @@ jobs:
           !github.event.issue.pull_request &&
           (
             github.event.issue.state == 'open' ||
-            contains(github.event.comment.body, '@agent fix')
+            contains(github.event.comment.body, '/fix')
           )
         )
       )
@@ -322,7 +322,7 @@ jobs:
           # If no new comments, OR if the only new comment was an in-progress acknowledgment ("Working on a fix now"):
           if [ "${CURRENT_COMMENTS}" -le "${INITIAL_COMMENTS}" ] || echo "${LAST_COMMENT}" | grep -q "Working on a fix now"; then
             echo "Agent finished without PR or commits (turn budget may have been exhausted). Notifying issue..."
-            COMMENT_BODY="⚠️ **CapyGuard Automated Bug-Fixer:** The agent completed its run without opening a Pull Request or completing the fix (turn budget may have been exhausted). Check the [GitHub Actions log](${RUN_URL}) for details."$'\n\n'"You can reply with additional details or comment \`@agent fix\` to retry."
+            COMMENT_BODY="⚠️ **CapyGuard Automated Bug-Fixer:** The agent completed its run without opening a Pull Request or completing the fix (turn budget may have been exhausted). Check the [GitHub Actions log](${RUN_URL}) for details."$'\n\n'"You can reply with additional details or comment \`/fix\` to retry."
             gh issue comment "${ISSUE_NUMBER}" --body "${COMMENT_BODY}"
           else
             echo "Agent posted an update comment on the issue. No further action needed."
