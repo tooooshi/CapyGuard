@@ -437,7 +437,7 @@ class CustomFilterManager(
         val current = getWhitelistedDomains().toMutableSet()
         current.add(cleaned)
         cachedWhitelistedDomains = null
-        prefs.edit().putStringSet(KEY_WHITELISTED, current).apply()
+        prefs.edit().putStringSet(KEY_WHITELISTED, current).commit()
     }
 
     @Synchronized
@@ -446,7 +446,7 @@ class CustomFilterManager(
         val current = getWhitelistedDomains().toMutableSet()
         current.remove(cleaned)
         cachedWhitelistedDomains = null
-        prefs.edit().putStringSet(KEY_WHITELISTED, current).apply()
+        prefs.edit().putStringSet(KEY_WHITELISTED, current).commit()
     }
 
     @Synchronized

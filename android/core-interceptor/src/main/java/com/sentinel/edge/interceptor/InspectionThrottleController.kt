@@ -252,7 +252,10 @@ internal class InspectionThrottleController(
         } else {
             MIN_TREE_INSPECT_INTERVAL_MS
         }
-        if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+        val isDebounceableEvent = eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+            eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+
+        if (isDebounceableEvent &&
             lastTreeInspectTimeMs > 0L &&
             now - lastTreeInspectTimeMs < treeDebounceMs
         ) {
@@ -330,5 +333,13 @@ internal class InspectionThrottleController(
     fun cancelAll() {
         cancelTrailingBrowserInspection()
         cancelMediaPulses()
+    }
+
+    fun hasPendingTrailingBrowserInspection(): Boolean = pendingTrailingBrowserPkg != null
+
+    fun getPendingTrailingBrowserPackage(): String? = pendingTrailingBrowserPkg
+
+    fun triggerTrailingBrowserInspectionForTest() {
+        trailingBrowserInspectRunnable.run()
     }
 }

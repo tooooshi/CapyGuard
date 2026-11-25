@@ -20,7 +20,7 @@ export const REVEALING_THRESHOLD_DEFAULT = 0.68;
 
 // Explicit Fast-Path regex rules matching SentinelAccessibilityService
 const EXPLICIT_DOMAINS_REGEX = /(pornhub|xvideos|xnxx|redtube|xhamster|onlyfans|chaturbate|erome|rule34|nhentai|spankbang|youporn|beeg)\.(com|net|org|xxx|tv|to|cc)/i;
-const EXPLICIT_KEYWORDS_REGEX = /\b(nsfw|hardcore|gangbang|hentai|pornography|fetish|milf|xxx|incest|erotic)\b/i;
+const EXPLICIT_KEYWORDS_REGEX = /\b(nsfw|porn|hardcore|gangbang|hentai|pornography|fetish|milf|xxx|incest|erotic)\b/i;
 const SOCIAL_SUBPATHS_REGEX = /(\/r\/nsfw|\/r\/gonewild|\/r\/realgirls|\/r\/porn|nsfw_sub|nsfw_content)/i;
 const REDDIT_NSFW_PATTERNS_REGEX = /(\/r\/[a-z0-9_]*(?:nsfw|gonewild|porn|hentai|rule34|leaks?|boobs|tits|nude|erotic|milf|fetish|xxx|onlyfans|baddies)[a-z0-9_]*|[?&](?:include_over_18|over18|nsfw)=1\b|\b(?:you must be 18\+ to view this community|this subreddit is marked as nsfw|yes,\s*view adult content)\b)/i;
 
@@ -576,15 +576,52 @@ export function evaluateSimulatorFrame(
 
   // 1. Fast-Path URL and Context-Aware Keyword matching
   const urlPart = scenario.url || '';
-  const isConversationalFilterDiscussion = /\b(filter|filters|filtering|false\s+positive|false\s+positives|blocker|capyguard|sentineledge|in\s+the\s+chat|written\s+in|explain|explaining|regex|fast-path|whitelist|blocklist)\b/i.test(customText) &&
-    !EXPLICIT_DOMAINS_REGEX.test(customText);
+  const urlHosts = urlPart.trim()
+    ? urlPart
+        .trim()
+        .split(/\s+/)
+        .map((t) => extractHostFromToken(t))
+        .filter((h): h is string => h !== null)
+    : [];
+  const lowerPayload = textPayload.toLowerCase();
+  const isWhitelistedDomain = urlPart.trim()
+    ? !isSearchEngineQueryUrl(urlPart) &&
+      whitelistedDomains.some((raw) => {
+        const domain = raw.trim().toLowerCase();
+        return domain.length > 0 && urlHosts.some((host) => host === domain || host.endsWith(`.${domain}`));
+      })
+    : whitelistedDomains.some((raw) => {
+        const domain = raw.trim().toLowerCase();
+        return domain.length > 0 && lowerPayload.includes(domain);
+      });
 
-  if (EXPLICIT_DOMAINS_REGEX.test(textPayload)) {
-    const matched = textPayload.match(EXPLICIT_DOMAINS_REGEX)?.[0] || 'explicit domain';
+  const matchedUrlExplicitDomain = urlPart.match(EXPLICIT_DOMAINS_REGEX)?.[0];
+  const matchedBodyExplicitDomain = customText.match(EXPLICIT_DOMAINS_REGEX)?.[0];
+
+  const isConversationalFilterDiscussion =
+    /\b(filter|filters|filtering|false\s+positive|false\s+positives|blocker|capyguard|sentineledge|in\s+the\s+chat|written\s+in|explain|explaining|regex|fast-path|whitelist|blocklist)\b/i.test(customText) &&
+    !matchedUrlExplicitDomain &&
+    !matchedBodyExplicitDomain;
+
+  if (matchedUrlExplicitDomain) {
     return {
       shouldBlock: true,
       trigger: 'FAST_PATH_TEXT',
-      reason: `Fast-Path Explicit Domain Detected: "${matched}"`,
+      reason: `Fast-Path Explicit Domain Detected: "${matchedUrlExplicitDomain}"`,
+      zone: 'HARD_BLOCK',
+      probabilities: scenario.mockProbabilities,
+      embedding: customVector || generateSeededEmbedding(scenario.embeddingClusterKey),
+      similarityScore: 0,
+      evaluatedInMs: Math.round((performance.now() - start + 0.8) * 10) / 10,
+      sourcePackage: scenario.appPackage
+    };
+  }
+
+  if (matchedBodyExplicitDomain && !isWhitelistedDomain) {
+    return {
+      shouldBlock: true,
+      trigger: 'FAST_PATH_TEXT',
+      reason: `Fast-Path Explicit Domain Detected: "${matchedBodyExplicitDomain}"`,
       zone: 'HARD_BLOCK',
       probabilities: scenario.mockProbabilities,
       embedding: customVector || generateSeededEmbedding(scenario.embeddingClusterKey),
@@ -623,25 +660,6 @@ export function evaluateSimulatorFrame(
       sourcePackage: scenario.appPackage
     };
   }
-
-  const urlHosts = urlPart.trim()
-    ? urlPart
-        .trim()
-        .split(/\s+/)
-        .map((t) => extractHostFromToken(t))
-        .filter((h): h is string => h !== null)
-    : [];
-  const lowerPayload = textPayload.toLowerCase();
-  const isWhitelistedDomain = urlPart.trim()
-    ? !isSearchEngineQueryUrl(urlPart) &&
-      whitelistedDomains.some((raw) => {
-        const domain = raw.trim().toLowerCase();
-        return domain.length > 0 && urlHosts.some((host) => host === domain || host.endsWith(`.${domain}`));
-      })
-    : whitelistedDomains.some((raw) => {
-        const domain = raw.trim().toLowerCase();
-        return domain.length > 0 && lowerPayload.includes(domain);
-      });
 
   const highConfidenceAdultPhrase = /\b(free\s+porn\s+videos|hd\s+porn|watch\s+porn|porn\s+tube|xxx\s+videos|hardcore\s+sex\s+videos|live\s+sex\s+cams|onlyfans\s+leaks?|leaked\s+nudes)\b/i;
   if (!isWhitelistedDomain && !isConversationalFilterDiscussion && (EXPLICIT_KEYWORDS_REGEX.test(urlPart) || highConfidenceAdultPhrase.test(customText))) {

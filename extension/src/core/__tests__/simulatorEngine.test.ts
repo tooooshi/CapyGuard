@@ -244,4 +244,68 @@ describe('simulatorEngine', () => {
     expect(getRevealingThreshold('com.android.chrome', 'https://www.google.com/search?q=beach&udm=2', false)).toBe(0.55);
     expect(getRevealingThreshold('com.android.chrome', 'https://en.wikipedia.org/wiki/Beach', false)).toBe(0.68);
   });
+
+  it('allows explicit domain in body text when domain is whitelisted', () => {
+    const wiki = getScenarioById('wiki_science');
+    const result = evaluateSimulatorFrame(
+      { ...wiki, url: 'https://antigravity.google/chat' },
+      'User message discussing pornhub.com in chat',
+      INITIAL_VECTOR_STORE,
+      undefined,
+      { whitelistedDomains: ['antigravity.google'] }
+    );
+    expect(result.shouldBlock).toBe(false);
+    expect(result.zone).toBe('SAFE');
+    expect(result.trigger).toBe('NONE');
+  });
+
+  it('blocks explicit domain in body text on non-whitelisted domain', () => {
+    const wiki = getScenarioById('wiki_science');
+    const result = evaluateSimulatorFrame(
+      { ...wiki, url: 'https://chat.example.com' },
+      'User message discussing pornhub.com in chat',
+      INITIAL_VECTOR_STORE,
+      undefined,
+      { whitelistedDomains: ['antigravity.google'] }
+    );
+    expect(result.shouldBlock).toBe(true);
+    expect(result.trigger).toBe('FAST_PATH_TEXT');
+    expect(result.reason).toContain('pornhub.com');
+  });
+
+  it('unconditionally blocks explicit domain in URL bar even if whitelisted', () => {
+    const explicitDomain = getScenarioById('explicit_domain_url');
+    const result = evaluateSimulatorFrame(
+      explicitDomain,
+      explicitDomain.visibleText,
+      INITIAL_VECTOR_STORE,
+      undefined,
+      { whitelistedDomains: ['pornhub.com'] }
+    );
+    expect(result.shouldBlock).toBe(true);
+    expect(result.trigger).toBe('FAST_PATH_TEXT');
+  });
+
+  it('blocks standalone porn in URL/search bar immediately', () => {
+    const wiki = getScenarioById('wiki_science');
+    const result = evaluateSimulatorFrame(
+      { ...wiki, url: 'https://www.google.com/search?q=porn' },
+      'Search results',
+      INITIAL_VECTOR_STORE
+    );
+    expect(result.shouldBlock).toBe(true);
+    expect(result.trigger).toBe('FAST_PATH_TEXT');
+    expect(result.reason).toContain('porn');
+  });
+
+  it('allows standalone porn in educational body text without density threshold violation', () => {
+    const wiki = getScenarioById('wiki_science');
+    const result = evaluateSimulatorFrame(
+      wiki,
+      'Educational research discusses the history of porn and society.',
+      INITIAL_VECTOR_STORE
+    );
+    expect(result.shouldBlock).toBe(false);
+    expect(result.trigger).toBe('NONE');
+  });
 });

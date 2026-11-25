@@ -26,7 +26,7 @@ object DecisionPatterns {
     }
 
     val EXPLICIT_KEYWORDS: Pattern = Pattern.compile(
-        """(?i)\b(nsfw|hardcore|gangbang|hentai|pornography|fetish|milf|xxx|incest|erotic)\b"""
+        """(?i)\b(nsfw|porn|hardcore|gangbang|hentai|pornography|fetish|milf|xxx|incest|erotic)\b"""
     )
 
     // Multi-word adult tube / cam / leak phrases that indicate an actual adult page rather than a single word in chat
@@ -643,7 +643,11 @@ object DecisionPatterns {
         return tld.length >= 2 && tld.any { it in 'a'..'z' }
     }
 
-    fun extractWhitelistDomainCandidate(urlOrDomain: String?, reason: String): String? =
-        urlOrDomain?.takeIf { it.isNotBlank() }?.let { extractHostsFromText(it).firstOrNull(::isValidDomainHostname) }
-            ?: extractHostsFromText(reason).firstOrNull(::isValidDomainHostname)
+    fun extractWhitelistDomainCandidate(urlOrDomain: String?, reason: String): String? {
+        val isEligibleCandidate = { host: String ->
+            isValidDomainHostname(host) && findExplicitDomainMatch(host, listOf(host)) == null
+        }
+        return urlOrDomain?.takeIf { it.isNotBlank() }?.let { extractHostsFromText(it).firstOrNull(isEligibleCandidate) }
+            ?: extractHostsFromText(reason).firstOrNull(isEligibleCandidate)
+    }
 }

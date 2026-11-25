@@ -6,6 +6,20 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.19.2] - 2026-11-25 (`versionCode = 52`)
+### Fixed
+- **Issue #19 Safe Whitelist & Body-Text Explicit Domain Handling (`:core-decision`, `:app`, `extension/src/core/`)**:
+  - Differentiated URL-bar explicit domain navigation from body-text mentions in `DecisionEngine` and `simulatorEngine.ts`. When the active URL host is whitelisted (e.g., safe AI chat or developer tool), explicit domains in page body text are allowed while URL-bar navigation to explicit domains remains strictly blocked.
+  - Added safe "Unlearn" domain candidate extraction (`extractWhitelistDomainCandidate`) in `BlockedContentFeedbackDialog.kt`: when unlearning a fast-path block, safe non-explicit host domains are whitelisted with user notification, while explicit adult domains are rejected.
+  - Enforced synchronous `.commit()` persistence in `CustomFilterManager` for `addWhitelistedDomain` and `removeWhitelistedDomain` to eliminate asynchronous SharedPreferences write races.
+- **Browser Search-Bar Tightening (`:core-decision`, `:core-interceptor`, `extension/src/core/`)**:
+  - Added standalone `\bporn\b` to `EXPLICIT_KEYWORDS` regex in both Android and TypeScript cores to immediately intercept omnibox search queries while typing.
+  - Subscribed to `typeViewTextChanged` in `accessibility_service_config.xml` and `SentinelAccessibilityService.kt`, strictly scoped to browser packages (`isBrowserPkg`) to ensure zero overhead in messaging/notes apps.
+  - Added debounced trailing inspection in `InspectionThrottleController` for mid-typing text changes so rapid keystrokes never drop the final search term.
+- **GitHub Automated Issue Bug-Fixer Workflow & Repo Hygiene (`.github/`, `.gitignore`)**:
+  - Hardened `.github/workflows/issue-bug-fixer.yml` with `gh auth login --with-token`, automated `android/local.properties` SDK path initialization, bumped turn budget to 35 (25m timeout), and guaranteed clean rescue commits.
+  - Added `.gemini/` and `android/local.properties` to `.gitignore`.
+
 ## [0.19.1] - 2026-11-24 (`versionCode = 51`)
 ### Added
 - **Comprehensive Beta Tester Onboarding & Installation Manual (`docs/INSTALLATION.md`)**:

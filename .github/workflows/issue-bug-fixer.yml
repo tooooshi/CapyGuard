@@ -19,7 +19,7 @@ jobs:
   voice-bug-fixer:
     name: STT Triage & Automated Bug Fix
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     # Security, Anti-Loop & Cost Gates:
     # 1. Bot Loop Guard: Ignore all bots so agent status comments never re-trigger the workflow.
     # 2. Whitelist Gate: Only run for the repository owner OR trusted tester GitHub usernames
@@ -69,12 +69,16 @@ jobs:
           cache: "npm"
 
       - name: Prepare Environment & Git Identity
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [ -f android/gradlew ]; then
             chmod +x android/gradlew
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          printf '%s\n' "${GH_TOKEN}" | gh auth login --with-token
+          echo "sdk.dir=${ANDROID_HOME:-/usr/local/lib/android/sdk}" > android/local.properties
 
       - name: Capture Initial Issue Comment Count
         env:
@@ -88,7 +92,7 @@ jobs:
       # Provider Option A (Default): Official Gemini CLI Action
       # Matches GEMINI_API_KEY / @google/genai used in this repository.
       # =========================================================================
-      - name: Run Gemini CLI Bug-Fixing Agent (Max 25 Turns)
+      - name: Run Gemini CLI Bug-Fixing Agent (Max 35 Turns)
         id: gemini
         uses: google-github-actions/run-gemini-cli@v0
         env:
@@ -106,7 +110,7 @@ jobs:
           upload_artifacts: "true"
           settings: |
             {
-              "maxSessionTurns": 25,
+              "maxSessionTurns": 35,
               "coreTools": [
                 "ReadFileTool",
                 "WriteFileTool",
@@ -124,7 +128,7 @@ jobs:
           prompt: |
             You are the automated CapyGuard (SentinelEdge) Android bug-fixing agent.
             Read `GEMINI.md` first for the repository architecture, phonetic STT mapping dictionary, and safety rules.
-            You have a maximum budget of 25 turns/tool calls. Be direct and token-efficient.
+            You have a maximum budget of 35 turns/tool calls. Be direct and token-efficient.
 
             Context:
             - Issue Number: #${ISSUE_NUMBER}
@@ -222,6 +226,7 @@ jobs:
           FIX_BRANCH="fix/issue-${ISSUE_NUMBER}"
 
           # 1. Rescue Local Fix Branch If Work Was Committed Locally But Not Pushed
+          rm -rf .gemini/ android/local.properties local.properties
           if [ -n "$(git status --porcelain)" ]; then
             echo "Staging leftover modified files..."
             CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")

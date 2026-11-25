@@ -260,6 +260,8 @@ class SentinelAccessibilityService : AccessibilityService() {
             val isBrowserPkg = !isSettingsPkg && BlockOverlayManager.isBrowserPackage(sourcePackage)
             val isPrimaryVisualPkg = !isSettingsPkg && isMonitoredVisualPackage(sourcePackage)
 
+            if (eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && !isBrowserPkg) return
+
             if (isBrowserPkg && remediator.handleBrowserPreChecks(sourcePackage, event, eventType, now)) return
 
             if (shouldSkipPackageInspection(isSettingsPkg, isPrimaryVisualPkg, eventType, now)) return
@@ -649,7 +651,8 @@ class SentinelAccessibilityService : AccessibilityService() {
             eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED ||
             eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
-            eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+            eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
+            eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
 
     override fun onInterrupt() {
         Log.w(TAG, "CapyGuard Zen Shield interrupted.")
