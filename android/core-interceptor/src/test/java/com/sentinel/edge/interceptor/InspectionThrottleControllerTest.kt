@@ -260,4 +260,77 @@ class InspectionThrottleControllerTest {
         assertFalse(controller.isSafeFrameBackedOff(isPrimaryVisualPkg = true))
         assertTrue(controller.canCaptureFrame(isPrimaryVisualPkg = true))
     }
+
+    @Test
+    fun viewTextChanged_debouncesRapidKeystrokesAndSchedulesTrailingInspectionInBrowser() {
+        var nowMs = 10_000L
+        var trailingInspectedPkg: String? = null
+        val controller = InspectionThrottleController(
+            onTrailingBrowserInspect = { pkg -> trailingInspectedPkg = pkg },
+            clockMs = { nowMs }
+        )
+
+        // Initial keystroke passes immediately
+        assertFalse(
+            controller.shouldDebounceTreeInspection(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                isBrowserPkg = true,
+                sourcePackage = "com.android.chrome"
+            )
+        )
+        assertFalse(controller.hasPendingTrailingBrowserInspection())
+
+        // Keystroke 50ms later is debounced and schedules trailing inspection
+        nowMs += 50L
+        assertTrue(
+            controller.shouldDebounceTreeInspection(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                isBrowserPkg = true,
+                sourcePackage = "com.android.chrome"
+            )
+        )
+        assertTrue(controller.hasPendingTrailingBrowserInspection())
+        assertEquals("com.android.chrome", controller.getPendingTrailingBrowserPackage())
+
+        // Execute trailing inspection runnable
+        controller.triggerTrailingBrowserInspectionForTest()
+        assertEquals("com.android.chrome", trailingInspectedPkg)
+        assertFalse(controller.hasPendingTrailingBrowserInspection())
+
+        // Keystroke after debounce interval passes immediately
+        nowMs += InspectionThrottleController.MIN_TREE_INSPECT_INTERVAL_MS
+        assertFalse(
+            controller.shouldDebounceTreeInspection(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                isBrowserPkg = true,
+                sourcePackage = "com.android.chrome"
+            )
+        )
+    }
+
+    @Test
+    fun viewTextChanged_inNonBrowser_debouncesWithoutSchedulingTrailingInspection() {
+        var nowMs = 15_000L
+        val controller = InspectionThrottleController(clockMs = { nowMs })
+
+        // First inspect
+        assertFalse(
+            controller.shouldDebounceTreeInspection(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                isBrowserPkg = false,
+                sourcePackage = "com.whatsapp"
+            )
+        )
+
+        // Second inspect within interval is debounced, but does NOT schedule trailing browser inspection
+        nowMs += 50L
+        assertTrue(
+            controller.shouldDebounceTreeInspection(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                isBrowserPkg = false,
+                sourcePackage = "com.whatsapp"
+            )
+        )
+        assertFalse(controller.hasPendingTrailingBrowserInspection())
+    }
 }

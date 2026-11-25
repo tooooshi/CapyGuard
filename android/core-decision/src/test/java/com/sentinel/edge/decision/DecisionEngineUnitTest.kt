@@ -1072,13 +1072,14 @@ class DecisionEngineUnitTest {
         assertNull(
             DecisionPatterns.extractWhitelistDomainCandidate(null, "Social Feed Shield (Instagram): bikini")
         )
-        assertEquals(
-            "pornhub.com",
+        assertNull(
             DecisionPatterns.extractWhitelistDomainCandidate(null, "Explicit domain blocked: pornhub.com")
         )
-        assertEquals(
-            "pornhub.com",
+        assertNull(
             DecisionPatterns.extractWhitelistDomainCandidate("about:blank", "Explicit domain blocked: pornhub.com")
+        )
+        assertNull(
+            DecisionPatterns.extractWhitelistDomainCandidate("https://pornhub.com/video", "Explicit domain blocked: pornhub.com")
         )
     }
 
@@ -1215,6 +1216,101 @@ class DecisionEngineUnitTest {
         )
         assertTrue("Non-domain keyword rule must trigger on text payload", gamblingPage.isMatched)
         assertEquals("Custom Block Rule: gambling", gamblingPage.reason)
+    }
+
+    @Test
+    fun testFastPath_whitelistedDomain_allowsExplicitDomainInBodyText() {
+        val fakeContext = object : android.content.ContextWrapper(null) {
+            override fun getApplicationContext(): android.content.Context = this
+        }
+        val customFilter = CustomFilterManager(fakeContext, InMemoryPrefs())
+        customFilter.addWhitelistedDomain("antigravity.google")
+
+        val result = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Mentioning pornhub.com in whitelisted chat",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://antigravity.google/chat",
+            customFilterManager = customFilter
+        )
+        assertFalse("Whitelisted domain must allow explicit domain text in body", result.isMatched)
+    }
+
+    @Test
+    fun testFastPath_nonWhitelistedDomain_blocksExplicitDomainInBodyText() {
+        val fakeContext = object : android.content.ContextWrapper(null) {
+            override fun getApplicationContext(): android.content.Context = this
+        }
+        val customFilter = CustomFilterManager(fakeContext, InMemoryPrefs())
+        customFilter.addWhitelistedDomain("antigravity.google")
+
+        val result = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Mentioning pornhub.com here",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://untrusted-chat.com/room",
+            customFilterManager = customFilter
+        )
+        assertTrue("Non-whitelisted domain must block explicit domain in body", result.isMatched)
+        assertEquals("Explicit Domain: pornhub.com", result.reason)
+    }
+
+    @Test
+    fun testFastPath_whitelistedDomain_urlExplicitDomainUnconditionallyBlocked() {
+        val fakeContext = object : android.content.ContextWrapper(null) {
+            override fun getApplicationContext(): android.content.Context = this
+        }
+        val customFilter = CustomFilterManager(fakeContext, InMemoryPrefs())
+        customFilter.addWhitelistedDomain("pornhub.com")
+
+        val result = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Video page",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://pornhub.com/video",
+            customFilterManager = customFilter
+        )
+        assertTrue("Explicit domain in URL bar must be unconditionally blocked", result.isMatched)
+        assertEquals("Explicit Domain: pornhub.com", result.reason)
+    }
+
+    @Test
+    fun testFastPath_whitelistedDomain_searchQueryWithExplicitDomainStillBlocked() {
+        val fakeContext = object : android.content.ContextWrapper(null) {
+            override fun getApplicationContext(): android.content.Context = this
+        }
+        val customFilter = CustomFilterManager(fakeContext, InMemoryPrefs())
+        customFilter.addWhitelistedDomain("google.com")
+
+        val result = DecisionEngine.evaluateFastPathCore(
+            textPayload = "pornhub.com results",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://www.google.com/search?q=pornhub.com",
+            customFilterManager = customFilter
+        )
+        assertTrue("Search query with explicit domain must still be blocked", result.isMatched)
+    }
+
+    @Test
+    fun testFastPath_standalonePornKeyword_triggersInUrlBar_butNotInBodyTextDensity() {
+        val fakeContext = object : android.content.ContextWrapper(null) {
+            override fun getApplicationContext(): android.content.Context = this
+        }
+        val customFilter = CustomFilterManager(fakeContext, InMemoryPrefs())
+
+        val urlResult = DecisionEngine.evaluateFastPathCore(
+            textPayload = "Search results",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://www.google.com/search?q=porn",
+            customFilterManager = customFilter
+        )
+        assertTrue("Standalone porn in URL/search bar must trigger fast path", urlResult.isMatched)
+        assertEquals("Explicit Search/URL: porn", urlResult.reason)
+
+        val bodyResult = DecisionEngine.evaluateFastPathCore(
+            textPayload = "The word porn appears once in this long Wikipedia article about digital history.",
+            currentPackage = "com.android.chrome",
+            urlBarText = "https://en.wikipedia.org/wiki/Test",
+            customFilterManager = customFilter
+        )
+        assertFalse("Standalone porn in body text without density threshold violation must not trigger", bodyResult.isMatched)
     }
 }
 

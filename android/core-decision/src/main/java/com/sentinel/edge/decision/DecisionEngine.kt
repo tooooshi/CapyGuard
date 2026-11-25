@@ -195,18 +195,29 @@ class DecisionEngine(
             val lowerPayload = if (hasUrlBar) "$lowerUrlBar $lowerTextPayload" else lowerTextPayload
 
             val urlHosts = if (hasUrlBar) DecisionPatterns.extractHostsFromText(lowerUrlBar, isLowercase = true) else emptyList()
-            val payloadHosts = if (hasTextPayload) {
-                val textHosts = DecisionPatterns.extractHostsFromText(lowerTextPayload, isLowercase = true)
-                if (urlHosts.isEmpty()) textHosts else if (textHosts.isEmpty()) urlHosts else urlHosts + textHosts
-            } else {
-                urlHosts
-            }
+            val textHosts = if (hasTextPayload) DecisionPatterns.extractHostsFromText(lowerTextPayload, isLowercase = true) else emptyList()
+            val payloadHosts = if (urlHosts.isEmpty()) textHosts else if (textHosts.isEmpty()) urlHosts else urlHosts + textHosts
 
             val isSocialApp = DecisionPatterns.isSocialMediaContext(currentPackage, lowerUrlBar, hasEmbeddedWebOrAd, urlHosts)
-            val matchedExplicitDomain = DecisionPatterns.findExplicitDomainMatch(lowerPayload, payloadHosts)
+            val matchedUrlExplicitDomain = if (hasUrlBar) DecisionPatterns.findExplicitDomainMatch(lowerUrlBar, urlHosts) else null
+            val matchedBodyExplicitDomain = if (hasTextPayload) DecisionPatterns.findExplicitDomainMatch(lowerTextPayload, textHosts) else null
+
+            // Check if current page is on a user-whitelisted safe domain (host-based against urlBarText;
+            // search engine query/media URLs never bypass fast-path checks via default/user whitelist)
+            val hasSearchHost = hasUrlBar && DecisionPatterns.hasSearchEngineHost(lowerUrlBar, urlHosts)
+            val isSearchQueryOrMedia = hasSearchHost && DecisionPatterns.isSearchEngineQueryOrMediaUrl(lowerUrlBar, urlHosts)
+            val whitelistedDomains = customFilterManager?.getWhitelistedDomains().orEmpty()
+            val isWhitelistedDomain = if (hasUrlBar) {
+                !isSearchQueryOrMedia && whitelistedDomains.any { domain ->
+                    domain.isNotEmpty() && urlHosts.any { host -> host == domain || host.endsWith(".$domain") }
+                }
+            } else {
+                whitelistedDomains.any { domain -> domain.isNotEmpty() && lowerPayload.contains(domain) }
+            }
 
             // Check if the screen is a benign technical/conversational chat discussing filters (e.g. "NSFW" in chat)
-            val isConversationalFilterDiscussion = matchedExplicitDomain == null &&
+            val isConversationalFilterDiscussion = matchedUrlExplicitDomain == null &&
+                    matchedBodyExplicitDomain == null &&
                     CONVERSATIONAL_FILTER_CONTEXT.matcher(lowerTextPayload).find() &&
                     (!hasUrlBar || !EXPLICIT_KEYWORDS.matcher(lowerUrlBar).find())
 
@@ -235,13 +246,22 @@ class DecisionEngine(
                 }
             }
 
-            // 1. Check known explicit domains (e.g. pornhub.com, xvideos.com — always blocked)
-            if (matchedExplicitDomain != null) {
-                Log.w(TAG, "Fast-path domain violation detected: $matchedExplicitDomain ($currentPackage)")
+            // 1. Check known explicit domains (URL bar explicit domains are unconditionally blocked;
+            // body text explicit domains are allowed ONLY when the current URL host is whitelisted)
+            if (matchedUrlExplicitDomain != null) {
+                Log.w(TAG, "Fast-path URL domain violation detected: $matchedUrlExplicitDomain ($currentPackage)")
                 return FastPathResult(
                     isMatched = true,
-                    reason = "Explicit Domain: $matchedExplicitDomain",
-                    matchedKeyword = matchedExplicitDomain
+                    reason = "Explicit Domain: $matchedUrlExplicitDomain",
+                    matchedKeyword = matchedUrlExplicitDomain
+                )
+            }
+            if (matchedBodyExplicitDomain != null && !isWhitelistedDomain) {
+                Log.w(TAG, "Fast-path body explicit domain violation detected: $matchedBodyExplicitDomain ($currentPackage)")
+                return FastPathResult(
+                    isMatched = true,
+                    reason = "Explicit Domain: $matchedBodyExplicitDomain",
+                    matchedKeyword = matchedBodyExplicitDomain
                 )
             }
 
@@ -260,20 +280,6 @@ class DecisionEngine(
                     Log.w(TAG, "Fast-path Reddit NSFW pattern matched: $matched")
                     return FastPathResult(isMatched = true, reason = "Reddit NSFW Guard: $matched", matchedKeyword = matched)
                 }
-            }
-
-            val hasSearchHost = hasUrlBar && DecisionPatterns.hasSearchEngineHost(lowerUrlBar, urlHosts)
-            val isSearchQueryOrMedia = hasSearchHost && DecisionPatterns.isSearchEngineQueryOrMediaUrl(lowerUrlBar, urlHosts)
-
-            // Check if current page is on a user-whitelisted safe domain (host-based against urlBarText;
-            // search engine query/media URLs never bypass fast-path checks via default/user whitelist)
-            val whitelistedDomains = customFilterManager?.getWhitelistedDomains().orEmpty()
-            val isWhitelistedDomain = if (hasUrlBar) {
-                !isSearchQueryOrMedia && whitelistedDomains.any { domain ->
-                    domain.isNotEmpty() && urlHosts.any { host -> host == domain || host.endsWith(".$domain") }
-                }
-            } else {
-                whitelistedDomains.any { domain -> domain.isNotEmpty() && lowerPayload.contains(domain) }
             }
 
             if (!isWhitelistedDomain && !isConversationalFilterDiscussion) {

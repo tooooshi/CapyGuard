@@ -17,3 +17,6 @@ extension/dist/
 keystore.properties
 __pycache__/
 *.py[cod]
+.gemini/
+android/local.properties
+local.properties
