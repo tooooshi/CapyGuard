@@ -266,32 +266,52 @@ class SentinelAccessibilityService : AccessibilityService() {
 
             if (shouldSkipPackageInspection(isSettingsPkg, isPrimaryVisualPkg, eventType, now)) return
 
-            val isScrollOrNavEvent = throttle.recordScrollOrNav(eventType, sourcePackage, isBrowserPkg, now)
-            throttle.recordPassiveContentChange(eventType, isBrowserPkg || isPrimaryVisualPkg, now)
-            if (throttle.shouldDebounceTreeInspection(eventType, isBrowserPkg, sourcePackage, now)) return
-
-            val rawInspection = collectWindowInspection(sourcePackage, isPrimaryVisualPkg, event)
-            val inspection = resolveEffectiveInspection(sourcePackage, isBrowserPkg, rawInspection, now)
-            if (isBrowserPkg && tryHandleScriptureGateWebsite(sourcePackage, inspection.urlBarText, now)) return
-            if (isSettingsPkg) {
-                remediator.handleSettingsSelfDefense(inspection, now)
-                return
-            }
-
-            if (!isPrimaryVisualPkg && !inspection.hasEmbeddedWebOrAd) {
-                throttle.cancelMediaPulses()
-                return
-            }
-
-            if (throttle.isInAllowGrace(now) || throttle.isInInterceptionCooldown(now)) return
-            if (remediator.evaluateInspectionBlocking(decisionEngine, sourcePackage, inspection, now)) return
-
-            updateMediaPulseSchedule(isScrollOrNavEvent, sourcePackage, inspection)
-            dispatchVisualEvaluation(sourcePackage, isBrowserPkg, isPrimaryVisualPkg, inspection, now)
+            processWindowInspection(
+                event = event,
+                eventType = eventType,
+                sourcePackage = sourcePackage,
+                isSettingsPkg = isSettingsPkg,
+                isBrowserPkg = isBrowserPkg,
+                isPrimaryVisualPkg = isPrimaryVisualPkg,
+                now = now
+            )
         } catch (t: Throwable) {
             Log.e(TAG, "Unhandled error in onAccessibilityEvent", t)
             screenshotPipeline.releaseFrameSlot()
         }
+    }
+
+    private fun processWindowInspection(
+        event: AccessibilityEvent,
+        eventType: Int,
+        sourcePackage: String,
+        isSettingsPkg: Boolean,
+        isBrowserPkg: Boolean,
+        isPrimaryVisualPkg: Boolean,
+        now: Long
+    ) {
+        val isScrollOrNavEvent = throttle.recordScrollOrNav(eventType, sourcePackage, isBrowserPkg, now)
+        throttle.recordPassiveContentChange(eventType, isBrowserPkg || isPrimaryVisualPkg, now)
+        if (throttle.shouldDebounceTreeInspection(eventType, isBrowserPkg, sourcePackage, now)) return
+
+        val rawInspection = collectWindowInspection(sourcePackage, isPrimaryVisualPkg, event)
+        val inspection = resolveEffectiveInspection(sourcePackage, isBrowserPkg, rawInspection, now)
+        if (isBrowserPkg && tryHandleScriptureGateWebsite(sourcePackage, inspection.urlBarText, now)) return
+        if (isSettingsPkg) {
+            remediator.handleSettingsSelfDefense(inspection, now)
+            return
+        }
+
+        if (!isPrimaryVisualPkg && !inspection.hasEmbeddedWebOrAd) {
+            throttle.cancelMediaPulses()
+            return
+        }
+
+        if (throttle.isInAllowGrace(now) || throttle.isInInterceptionCooldown(now)) return
+        if (remediator.evaluateInspectionBlocking(decisionEngine, sourcePackage, inspection, now)) return
+
+        updateMediaPulseSchedule(isScrollOrNavEvent, sourcePackage, inspection)
+        dispatchVisualEvaluation(sourcePackage, isBrowserPkg, isPrimaryVisualPkg, inspection, now)
     }
 
     private fun trackForegroundPackageChange(
