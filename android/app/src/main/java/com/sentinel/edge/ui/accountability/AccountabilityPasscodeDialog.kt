@@ -3,6 +3,7 @@ package com.sentinel.edge.ui.accountability
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,6 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +44,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -65,16 +68,20 @@ fun AccountabilityPasscodeDialog(
 ) {
     val context = LocalContext.current
     var passcodeInput by remember { mutableStateOf("") }
+    var confirmPasscodeInput by remember { mutableStateOf("") }
+    var showPin by remember { mutableStateOf(false) }
     var partnerNameInput by remember {
         mutableStateOf(if (isSettingNewPasscode) "Trusted Partner" else accountabilityManager.getPartnerName())
     }
     var remoteSecretInput by remember { mutableStateOf("") }
+    var secretSavedConfirmed by remember { mutableStateOf(false) }
     var useOfflineTokenMode by remember { mutableStateOf(false) }
     var challengeCode by remember { mutableStateOf(AccountabilityPasscodeManager.generateChallenge()) }
     var tokenInput by remember { mutableStateOf("") }
     var statusInfo by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val hasRemoteSecret = remember { accountabilityManager.hasRemoteSecret() }
+    val pinVisualTransformation = if (showPin) VisualTransformation.None else PasswordVisualTransformation()
 
     val textFieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -110,9 +117,9 @@ fun AccountabilityPasscodeDialog(
 
                 Text(
                     text = if (isSettingNewPasscode) {
-                        "Have a trusted friend, spouse, or mentor set a 4–6 digit PIN (and optional remote secret for offline Partner Portal unlock tokens)."
+                        "Have a trusted friend, spouse, or mentor set a 4–6 digit PIN (and optional remote secret for offline unlock tokens)."
                     } else {
-                        "This device is locked by ${accountabilityManager.getPartnerName()}. Enter their PIN or an offline Partner Portal unlock token."
+                        "This device is locked by ${accountabilityManager.getPartnerName()}. Enter their PIN${if (hasRemoteSecret) " or an offline unlock token" else ""}."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -133,11 +140,39 @@ fun AccountabilityPasscodeDialog(
 
                     OutlinedTextField(
                         value = passcodeInput,
-                        onValueChange = { if (it.length <= 8) passcodeInput = it },
+                        onValueChange = { raw ->
+                            passcodeInput = raw.filter(Char::isDigit).take(6)
+                            errorMessage = null
+                        },
                         label = { Text("Set 4–6 Digit PIN") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = pinVisualTransformation,
+                        trailingIcon = {
+                            TextButton(onClick = { showPin = !showPin }) {
+                                Text(
+                                    text = if (showPin) "Hide" else "Show",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = CapyGuardColors.WarningLight
+                                )
+                            }
+                        },
+                        colors = textFieldColors,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedTextField(
+                        value = confirmPasscodeInput,
+                        onValueChange = { raw ->
+                            confirmPasscodeInput = raw.filter(Char::isDigit).take(6)
+                            errorMessage = null
+                        },
+                        label = { Text("Confirm 4–6 Digit PIN") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        visualTransformation = pinVisualTransformation,
                         colors = textFieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -146,7 +181,11 @@ fun AccountabilityPasscodeDialog(
 
                     OutlinedTextField(
                         value = remoteSecretInput,
-                        onValueChange = { remoteSecretInput = it },
+                        onValueChange = {
+                            remoteSecretInput = it
+                            secretSavedConfirmed = false
+                            errorMessage = null
+                        },
                         label = { Text("Optional Remote Secret (min 8 chars)") },
                         singleLine = true,
                         colors = textFieldColors,
@@ -166,10 +205,33 @@ fun AccountabilityPasscodeDialog(
                             color = CapyGuardColors.OnSurfaceSubtle,
                             modifier = Modifier.weight(1f)
                         )
+                        if (remoteSecretInput.isNotBlank()) {
+                            TextButton(
+                                onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(
+                                        ClipData.newPlainText("CapyGuard Remote Secret", remoteSecretInput.trim())
+                                    )
+                                    statusInfo = "Remote secret copied to clipboard."
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text(
+                                    text = "Copy",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = CapyGuardColors.SuccessText
+                                )
+                            }
+                        }
                         TextButton(
                             onClick = {
                                 val bytes = ByteArray(6).apply { SecureRandom().nextBytes(this) }
-                                remoteSecretInput = "CAPY-${bytes.joinToString("") { String.format(Locale.US, "%02X", it) }}"
+                                val generated = "CAPY-${bytes.joinToString("") { String.format(Locale.US, "%02X", it) }}"
+                                remoteSecretInput = generated
+                                secretSavedConfirmed = false
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("CapyGuard Remote Secret", generated))
+                                statusInfo = "Secret generated & copied to clipboard."
                             },
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
@@ -177,6 +239,26 @@ fun AccountabilityPasscodeDialog(
                                 text = "Generate",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = CapyGuardColors.WarningLight
+                            )
+                        }
+                    }
+
+                    if (remoteSecretInput.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable { secretSavedConfirmed = !secretSavedConfirmed }
+                        ) {
+                            Checkbox(
+                                checked = secretSavedConfirmed,
+                                onCheckedChange = { secretSavedConfirmed = it }
+                            )
+                            Text(
+                                text = "I shared or saved this secret with my partner (it won't be shown again)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -227,11 +309,23 @@ fun AccountabilityPasscodeDialog(
                     if (!useOfflineTokenMode) {
                         OutlinedTextField(
                             value = passcodeInput,
-                            onValueChange = { if (it.length <= 8) passcodeInput = it },
+                            onValueChange = { raw ->
+                                passcodeInput = raw.filter(Char::isDigit).take(8)
+                                errorMessage = null
+                            },
                             label = { Text("Enter Partner PIN") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                            visualTransformation = PasswordVisualTransformation(),
+                            visualTransformation = pinVisualTransformation,
+                            trailingIcon = {
+                                TextButton(onClick = { showPin = !showPin }) {
+                                    Text(
+                                        text = if (showPin) "Hide" else "Show",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = CapyGuardColors.WarningLight
+                                    )
+                                }
+                            },
                             colors = textFieldColors,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -286,7 +380,10 @@ fun AccountabilityPasscodeDialog(
 
                         OutlinedTextField(
                             value = tokenInput,
-                            onValueChange = { if (it.length <= 12) tokenInput = it },
+                            onValueChange = { raw ->
+                                tokenInput = raw.filter(Char::isDigit).take(8)
+                                errorMessage = null
+                            },
                             label = { Text("8-Digit Offline Unlock Token") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -337,8 +434,16 @@ fun AccountabilityPasscodeDialog(
                                     errorMessage = "PIN must be at least 4 digits."
                                     return@Button
                                 }
+                                if (passcodeInput != confirmPasscodeInput) {
+                                    errorMessage = "PINs do not match. Check both fields."
+                                    return@Button
+                                }
                                 if (remoteSecretInput.isNotBlank() && remoteSecretInput.trim().length < 8) {
                                     errorMessage = "Remote secret must be at least 8 characters (or leave blank)."
+                                    return@Button
+                                }
+                                if (remoteSecretInput.isNotBlank() && !secretSavedConfirmed) {
+                                    errorMessage = "Confirm you saved or shared the Remote Secret first (or clear it)."
                                     return@Button
                                 }
                                 val success = accountabilityManager.armLockdown(
@@ -352,6 +457,10 @@ fun AccountabilityPasscodeDialog(
                                     errorMessage = "Failed to store PIN."
                                 }
                             } else if (useOfflineTokenMode) {
+                                if (tokenInput.length != 8) {
+                                    errorMessage = "Enter an 8-digit unlock token."
+                                    return@Button
+                                }
                                 val verification = accountabilityManager.verifyChallengeToken(challengeCode, tokenInput)
                                 if (verification.isValid) {
                                     accountabilityManager.disarmLockdownWithToken(challengeCode, tokenInput)
