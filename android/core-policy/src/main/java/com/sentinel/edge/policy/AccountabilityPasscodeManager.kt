@@ -20,10 +20,19 @@ import javax.crypto.spec.SecretKeySpec
  * DISALLOW_SAFE_BOOT, accessibility locking) can ONLY be relaxed by entering the partner's
  * passcode or a valid time-bound offline unlock token signed with the shared remote secret.
  */
-class AccountabilityPasscodeManager(
-    context: Context,
-    prefsOverride: SharedPreferences? = null
+class AccountabilityPasscodeManager internal constructor(
+    private val prefs: SharedPreferences
 ) {
+    constructor(
+        context: Context,
+        prefsOverride: SharedPreferences? = null
+    ) : this(
+        prefsOverride ?: EncryptedPrefsStore.openEncryptedPrefs(
+            context = context.applicationContext,
+            legacyPrefsName = PREFS_NAME,
+            encryptedPrefsName = ENCRYPTED_PREFS_NAME
+        )
+    )
 
     companion object {
         private const val TAG = "AccountabilityPasscode"
@@ -37,12 +46,13 @@ class AccountabilityPasscodeManager(
         private const val KEY_FAILED_ATTEMPTS = "failed_attempts"
         private const val KEY_LOCKOUT_UNTIL = "lockout_until_timestamp"
         private const val MAX_FAILED_ATTEMPTS = 5
-        private const val LOCKOUT_DURATION_MS = 15 * 60 * 1000L // 15 minutes
+        const val LOCKOUT_DURATION_MS = 15 * 60 * 1000L // 15 minutes
         const val BUCKET_DURATION_MS = 10 * 60 * 1000L // 10 minutes
         private const val CHALLENGE_PREFIX = "CG1-"
         private const val CHALLENGE_URI_PREFIX = "capyguard://challenge/"
         private val CHALLENGE_REGEX = Regex("^CG1-([0-9A-F]{8})-(\\d+)$")
         private val EIGHT_DIGITS_REGEX = Regex("^\\d{8}$")
+        private val PIN_DIGITS_REGEX = Regex("^\\d{4,8}$")
 
         fun getChallengeBucket(nowMs: Long = System.currentTimeMillis()): Long =
             Math.floorDiv(nowMs, BUCKET_DURATION_MS)
@@ -168,13 +178,6 @@ class AccountabilityPasscodeManager(
         }
     }
 
-    private val prefs: SharedPreferences = prefsOverride
-        ?: EncryptedPrefsStore.openEncryptedPrefs(
-            context = context.applicationContext,
-            legacyPrefsName = PREFS_NAME,
-            encryptedPrefsName = ENCRYPTED_PREFS_NAME
-        )
-
     /**
      * Checks if the device is currently locked under an active Accountability Partner setup.
      */
@@ -207,7 +210,7 @@ class AccountabilityPasscodeManager(
             } else {
                 remove(KEY_REMOTE_SECRET)
             }
-        }.apply()
+        }.commit()
     }
 
     /**
@@ -220,17 +223,18 @@ class AccountabilityPasscodeManager(
         partnerName: String = "Accountability Partner",
         remoteSecret: String? = null
     ): Boolean {
-        if (passcode.length < 4) return false
+        val cleanPasscode = passcode.trim()
+        if (!PIN_DIGITS_REGEX.matches(cleanPasscode)) return false
 
         val salt = ByteArray(16).apply { SecureRandom().nextBytes(this) }
-        val hash = hashPasscode(passcode, salt)
+        val hash = hashPasscode(cleanPasscode, salt)
         val cleanSecret = remoteSecret?.trim()?.takeIf { it.length >= 8 }
 
         prefs.edit().apply {
             putString(KEY_PASSCODE_HASH, toHex(hash))
             putString(KEY_SALT, toHex(salt))
             putBoolean(KEY_IS_ARMED, true)
-            putString(KEY_PARTNER_NAME, partnerName)
+            putString(KEY_PARTNER_NAME, partnerName.trim().ifBlank { "Accountability Partner" })
             putInt(KEY_FAILED_ATTEMPTS, 0)
             putLong(KEY_LOCKOUT_UNTIL, 0L)
             if (cleanSecret != null) {
@@ -238,7 +242,7 @@ class AccountabilityPasscodeManager(
             } else {
                 remove(KEY_REMOTE_SECRET)
             }
-        }.apply()
+        }.commit()
 
         Log.i(TAG, "Accountability Lockdown armed successfully by partner: $partnerName")
         return true
@@ -248,15 +252,17 @@ class AccountabilityPasscodeManager(
      * Verifies the entered passcode against the stored cryptographic salt and hash.
      */
     @Synchronized
-    fun verifyPasscode(inputPasscode: String): PasscodeVerificationResult {
-        val now = System.currentTimeMillis()
-        val lockoutUntil = prefs.getLong(KEY_LOCKOUT_UNTIL, 0L)
-        if (now < lockoutUntil) {
-            val remainingSec = (lockoutUntil - now) / 1000
+    fun verifyPasscode(
+        inputPasscode: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): PasscodeVerificationResult {
+        checkOrClearExpiredLockout(nowMs)?.let { return it }
+
+        val cleanPasscode = inputPasscode.trim()
+        if (!PIN_DIGITS_REGEX.matches(cleanPasscode)) {
             return PasscodeVerificationResult(
                 isValid = false,
-                isTemporarilyLocked = true,
-                errorMessage = "Too many failed attempts. Try again in ${remainingSec / 60}m ${remainingSec % 60}s."
+                errorMessage = "Enter a 4–8 digit numeric PIN."
             )
         }
 
@@ -271,21 +277,22 @@ class AccountabilityPasscodeManager(
         }
 
         val salt = fromHex(storedSaltHex)
-        val computedHash = hashPasscode(inputPasscode, salt)
+        val computedHash = hashPasscode(cleanPasscode, salt)
         val computedHashHex = toHex(computedHash)
 
-        if (computedHashHex == storedHashHex) {
+        return if (computedHashHex == storedHashHex) {
             resetFailedAttempts()
             Log.i(TAG, "Accountability passcode verified successfully.")
-            return PasscodeVerificationResult(isValid = true)
+            PasscodeVerificationResult(isValid = true)
         } else {
-            return recordFailedAttempt(now, "Incorrect passcode")
+            recordFailedAttempt(nowMs, "Incorrect passcode")
         }
     }
 
     /**
      * Verifies an offline partner unlock token against the stored remote secret and current 10-minute bucket.
-     * Shares the exact same 5-attempt / 15-minute brute-force lockout as PIN verification.
+     * Shares the 5-attempt / 15-minute brute-force lockout with PIN verification for cryptographic mismatches,
+     * while malformed/expired inputs never consume attempts.
      */
     @Synchronized
     fun verifyChallengeToken(
@@ -293,15 +300,7 @@ class AccountabilityPasscodeManager(
         token: String,
         nowMs: Long = System.currentTimeMillis()
     ): PasscodeVerificationResult {
-        val lockoutUntil = prefs.getLong(KEY_LOCKOUT_UNTIL, 0L)
-        if (nowMs < lockoutUntil) {
-            val remainingSec = (lockoutUntil - nowMs) / 1000
-            return PasscodeVerificationResult(
-                isValid = false,
-                isTemporarilyLocked = true,
-                errorMessage = "Too many failed attempts. Try again in ${remainingSec / 60}m ${remainingSec % 60}s."
-            )
-        }
+        checkOrClearExpiredLockout(nowMs)?.let { return it }
 
         val secret = getRemoteSecret()
             ?: return PasscodeVerificationResult(
@@ -316,27 +315,41 @@ class AccountabilityPasscodeManager(
             return PasscodeVerificationResult(isValid = true)
         }
 
-        val label = when (result.reason) {
-            "expired_challenge" -> "Challenge expired (older than 20 minutes). Refresh challenge."
-            "future_challenge" -> "Device clock mismatch with challenge."
-            "invalid_token_format" -> "Enter an 8-digit unlock token."
-            "invalid_challenge" -> "Invalid challenge code."
-            else -> "Incorrect offline unlock token"
+        return when (result.reason) {
+            "expired_challenge" -> PasscodeVerificationResult(
+                isValid = false,
+                errorMessage = "Challenge expired (older than 20 minutes). Refresh challenge."
+            )
+            "future_challenge" -> PasscodeVerificationResult(
+                isValid = false,
+                errorMessage = "Device clock mismatch with challenge."
+            )
+            "invalid_token_format" -> PasscodeVerificationResult(
+                isValid = false,
+                errorMessage = "Enter an 8-digit unlock token."
+            )
+            "invalid_challenge" -> PasscodeVerificationResult(
+                isValid = false,
+                errorMessage = "Invalid challenge code."
+            )
+            else -> recordFailedAttempt(nowMs, "Incorrect offline unlock token")
         }
-        return recordFailedAttempt(nowMs, label)
     }
 
     /**
      * Disarms the lockdown, requiring valid partner passcode verification first.
      */
     @Synchronized
-    fun disarmLockdown(passcode: String): Boolean {
-        val result = verifyPasscode(passcode)
+    fun disarmLockdown(
+        passcode: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        val result = verifyPasscode(passcode, nowMs)
         if (!result.isValid) return false
 
         prefs.edit()
             .putBoolean(KEY_IS_ARMED, false)
-            .apply()
+            .commit()
         Log.i(TAG, "Accountability lockdown disarmed.")
         return true
     }
@@ -355,16 +368,31 @@ class AccountabilityPasscodeManager(
 
         prefs.edit()
             .putBoolean(KEY_IS_ARMED, false)
-            .apply()
+            .commit()
         Log.i(TAG, "Accountability lockdown disarmed via offline partner token.")
         return true
+    }
+
+    private fun checkOrClearExpiredLockout(nowMs: Long): PasscodeVerificationResult? {
+        val lockoutUntil = prefs.getLong(KEY_LOCKOUT_UNTIL, 0L)
+        if (lockoutUntil <= 0L) return null
+        if (nowMs < lockoutUntil) {
+            val remainingSec = ((lockoutUntil - nowMs) + 999L) / 1000L
+            return PasscodeVerificationResult(
+                isValid = false,
+                isTemporarilyLocked = true,
+                errorMessage = "Too many failed attempts. Try again in ${remainingSec / 60}m ${remainingSec % 60}s."
+            )
+        }
+        resetFailedAttempts()
+        return null
     }
 
     private fun resetFailedAttempts() {
         prefs.edit()
             .putInt(KEY_FAILED_ATTEMPTS, 0)
             .putLong(KEY_LOCKOUT_UNTIL, 0L)
-            .apply()
+            .commit()
     }
 
     private fun recordFailedAttempt(now: Long, baseMessage: String): PasscodeVerificationResult {
@@ -373,7 +401,7 @@ class AccountabilityPasscodeManager(
 
         return if (failed >= MAX_FAILED_ATTEMPTS) {
             editor.putLong(KEY_LOCKOUT_UNTIL, now + LOCKOUT_DURATION_MS)
-            editor.apply()
+            editor.commit()
             Log.w(TAG, "Max passcode/token attempts reached. Locked out for 15 minutes.")
             PasscodeVerificationResult(
                 isValid = false,
@@ -381,7 +409,7 @@ class AccountabilityPasscodeManager(
                 errorMessage = "5 failed attempts. Locked out for 15 minutes."
             )
         } else {
-            editor.apply()
+            editor.commit()
             val attemptsLeft = MAX_FAILED_ATTEMPTS - failed
             PasscodeVerificationResult(
                 isValid = false,

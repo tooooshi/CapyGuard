@@ -6,6 +6,17 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.19.6] - 2026-11-28 (`versionCode = 56`)
+### Fixed
+- **Accountability Partner Lock Cooldown & Format Validation (`:core-policy`)**:
+  - Reset `failed_attempts` to `0` automatically once a 15-minute brute-force lockout (`lockout_until_timestamp`) expires so waiting out a cooldown grants 5 fresh attempts instead of re-locking on the first wrong guess.
+  - Stopped penalizing malformed PINs, `< 8`-digit offline tokens, or malformed/expired `CG1-` challenges against the 5-attempt lockout counter; only genuine wrong PINs or cryptographic `token_mismatch` guesses count.
+  - Enforced strict 4–8 digit numeric PIN validation in `AccountabilityPasscodeManager` and switched state mutations to synchronous `.commit()`.
+- **Partner PIN Setup Safeguards & Offline Token Helper (`:app`)**:
+  - Added digit-only filtering (`0–9`), a mandatory **Confirm 4–6 Digit PIN** field, and a **Show / Hide** toggle in `AccountabilityPasscodeDialog`.
+  - Added auto-copy on Remote Secret generation, a dedicated **Copy** button, and a confirmation checkbox before arming with a Remote Secret (removing stale "Partner Portal" text).
+  - Added an offline **Generate Offline Token for a Friend** helper dialog on `PartnerTab` so an accountability partner can compute 8-digit unlock tokens from a shared `CAPY-...` secret and `CG1-...` challenge completely offline.
+
 ## [0.19.5] - 2026-11-25 (`versionCode = 55`)
 ### Fixed
 - fix: resolve devotional downloads HTTP error (Fixes #22) (#25)

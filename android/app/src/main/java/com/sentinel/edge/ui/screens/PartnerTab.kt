@@ -23,11 +23,16 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.sentinel.edge.policy.PolicyStatus
 import com.sentinel.edge.policy.WebhookPayloadFormatter
+import com.sentinel.edge.ui.accountability.PartnerTokenGeneratorDialog
 import com.sentinel.edge.ui.theme.CapyGuardColors
 
 @Composable
@@ -44,6 +49,11 @@ fun PartnerTab(
     onImportRules: () -> Unit
 ) {
     val detectedWebhookFormat = WebhookPayloadFormatter.detectFormat(webhookUrlInput)
+    var showTokenGeneratorDialog by remember { mutableStateOf(false) }
+
+    if (showTokenGeneratorDialog) {
+        PartnerTokenGeneratorDialog(onDismiss = { showTokenGeneratorDialog = false })
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -121,6 +131,23 @@ fun PartnerTab(
                             } else {
                                 MaterialTheme.colorScheme.onPrimary
                             }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    OutlinedButton(
+                        onClick = { showTokenGeneratorDialog = true },
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            text = "Generate Offline Token for a Friend",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }
