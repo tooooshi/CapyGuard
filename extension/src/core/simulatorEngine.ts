@@ -269,12 +269,9 @@ const ACTIVE_INCOGNITO_INDICATORS_REGEX = /(\b(you('ve|\s+have)?\s+gone\s+incogn
 const STANDALONE_INCOGNITO_BADGE_LABELS = new Set([
   'incognito',
   'incognito mode',
-  'incognito tab',
   'incognito tabs, selected',
   'inprivate',
   'inprivate mode',
-  'inprivate tab',
-  'private tab',
   'private browsing',
   'private mode',
   'secret mode',

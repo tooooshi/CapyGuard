@@ -82,12 +82,9 @@ object DecisionPatterns {
     private val STANDALONE_INCOGNITO_BADGE_LABELS = setOf(
         "incognito",
         "incognito mode",
-        "incognito tab",
         "incognito tabs, selected",
         "inprivate",
         "inprivate mode",
-        "inprivate tab",
-        "private tab",
         "private browsing",
         "private mode",
         "secret mode"
