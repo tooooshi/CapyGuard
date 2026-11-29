@@ -55,7 +55,7 @@ jobs:
             playwright-artifacts/
             playwright-report/
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 2
 
   emulator-test:
     name: Android Emulator UI & Instrumentation Tests
@@ -164,7 +164,7 @@ jobs:
           name: CapyGuard-SentinelEdge-Release-APK
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 2
 
       - name: Assemble Debug & Unsigned Release APKs (PR / Fork Verification)
         if: steps.signing.outputs.signed != 'true'
@@ -178,7 +178,7 @@ jobs:
           name: CapyGuard-SentinelEdge-Debug-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 2
 
   release:
     name: Publish APK to GitHub Release (Obtainium)
