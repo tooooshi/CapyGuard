@@ -6,6 +6,10 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.19.7] - 2026-11-29 (`versionCode = 57`)
+### Fixed
+- fix: remove private tab standalone triggers (Fixes #27) (#28)
+
 ## [0.19.6] - 2026-11-28 (`versionCode = 56`)
 ### Fixed
 - **Accountability Partner Lock Cooldown & Format Validation (`:core-policy`)**:
