@@ -265,14 +265,13 @@ export function getRevealingThreshold(
 // Incognito Guard parity rules matching DecisionEngine.kt
 const INCOGNITO_DISMISS_ACTIONS_REGEX = /\b(close\s+(all\s+)?(incognito|private|inprivate|secret)\s+tabs?|close\s+all\s+tabs|leave\s+incognito|switch\s+or\s+close\s+incognito\s+tabs)\b/i;
 const INCOGNITO_MENU_EXCLUSIONS_REGEX = /\b(new\s+incognito\s+(tab|window)|open\s+in\s+incognito(\s+tab|\s+window)?|new\s+private\s+(tab|window|browsing)|open\s+in\s+private(\s+tab|\s+window)?|new\s+inprivate\s+(tab|window)|new\s+secret\s+tab|switch\s+to\s+incognito|turn\s+on\s+incognito)\b/i;
-const ACTIVE_INCOGNITO_INDICATORS_REGEX = /(\b(you('ve|\s+have)?\s+gone\s+incognito|gone\s+incognito|now\s+you\s+can\s+browse\s+privately|browse\s+privately|chrome\s+won't\s+save|incognito\s+mode\s+is\s+on|browsing\s+in\s+private\s+mode|private\s+browsing\s+mode|this\s+is\s+a\s+private\s+window|you\s+are\s+in\s+inprivate|you('re|\s+are)\s+in\s+incognito|you('re|\s+are)\s+in\s+a\s+private\s+tab|you('re|\s+are)\s+browsing\s+inprivate|inprivate\s+browsing(\s+is\s+active)?|secret\s+mode(\s+is\s+on)?|search\s+or\s+type\s+url\s+in\s+incognito)\b|\b[1-9]\d*\s+(incognito|private|inprivate|secret)\s+tabs?\b)/i;
+const ACTIVE_INCOGNITO_INDICATORS_REGEX = /(\b(you('ve|\s+have)?\s+gone\s+incognito|gone\s+incognito|now\s+you\s+can\s+browse\s+privately|browse\s+privately|chrome\s+won't\s+save|firefox\s+clears\s+your\s+search\s+and\s+browsing\s+history|incognito\s+mode\s+is\s+on|browsing\s+in\s+private\s+mode|private\s+browsing\s+mode|this\s+is\s+a\s+private\s+window|you\s+are\s+in\s+inprivate|you('re|\s+are)\s+in\s+incognito|you('re|\s+are)\s+in\s+a\s+private\s+tab|you('re|\s+are)\s+browsing\s+inprivate|inprivate\s+browsing(\s+is\s+active)?|secret\s+mode(\s+is\s+on)?|search\s+or\s+type\s+url\s+in\s+incognito)\b|\b[1-9]\d*\s+(incognito|private|inprivate|secret)\s+tabs?\b)/i;
 const STANDALONE_INCOGNITO_BADGE_LABELS = new Set([
   'incognito',
   'incognito mode',
   'incognito tabs, selected',
   'inprivate',
   'inprivate mode',
-  'private browsing',
   'private mode',
   'secret mode',
 ]);
@@ -325,7 +324,8 @@ export function isActiveIncognitoNode(
   const lowerViewId = viewId.toLowerCase();
 
   if (
-    INCOGNITO_DISMISS_ACTIONS_REGEX.test(combined) ||
+    (INCOGNITO_DISMISS_ACTIONS_REGEX.test(combined) &&
+      !combined.toLowerCase().includes('firefox clears your search and browsing history')) ||
     lowerViewId.includes('close_all_incognito') ||
     lowerViewId.includes('close_incognito')
   ) {
@@ -355,6 +355,8 @@ export function isActiveIncognitoNode(
     lowerViewId.includes('private_tab_button') ||
     lowerViewId.includes('private_tab_switcher') ||
     lowerViewId.includes('tab_switcher_private') ||
+    lowerViewId.includes('privatebrowsingbutton') ||
+    lowerViewId.includes('private_browsing_button') ||
     lowerViewId.includes('inprivate_switcher') ||
     lowerViewId.includes('inprivate_tabs_button') ||
     lowerViewId.includes('inprivate_tab_button') ||
@@ -388,7 +390,13 @@ export function isActiveIncognitoNode(
   if (STANDALONE_INCOGNITO_BADGE_LABELS.has(normText) || STANDALONE_INCOGNITO_BADGE_LABELS.has(normDesc)) {
     return true;
   }
-  if (isSelected && (normText === 'incognito tabs' || normDesc === 'incognito tabs')) {
+  if (
+    isSelected &&
+    (normText === 'incognito tabs' ||
+      normDesc === 'incognito tabs' ||
+      normText === 'private browsing' ||
+      normDesc === 'private browsing')
+  ) {
     return true;
   }
 

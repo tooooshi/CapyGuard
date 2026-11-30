@@ -497,6 +497,46 @@ class DecisionEngineUnitTest {
                 inWebView = false
             )
         )
+        assertFalse(
+            "Unselected Firefox privateBrowsingButton with 'Private browsing' desc on New Tab must NOT trigger",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "",
+                nodeDesc = "Private browsing",
+                viewId = "org.mozilla.firefox:id/privateBrowsingButton",
+                isSelected = false,
+                inWebView = false
+            )
+        )
+        assertFalse(
+            "Unselected 'Private browsing' event source without viewId must NOT trigger",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "",
+                nodeDesc = "Private browsing",
+                viewId = "",
+                isSelected = false,
+                inWebView = false
+            )
+        )
+        assertTrue(
+            "Selected Firefox privateBrowsingButton with 'Private browsing' desc must trigger",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "",
+                nodeDesc = "Private browsing",
+                viewId = "org.mozilla.firefox:id/privateBrowsingButton",
+                isSelected = true,
+                inWebView = false
+            )
+        )
+        assertTrue(
+            "Active Firefox Private Browsing NTP prose must trigger",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "Firefox clears your search and browsing history when you close all private tabs",
+                nodeDesc = "",
+                viewId = "",
+                isSelected = false,
+                inWebView = false
+            )
+        )
     }
 
     @Test
