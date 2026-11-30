@@ -12,8 +12,8 @@ android {
         applicationId = "com.capyguard.app"
         minSdk = 31 // Android 12+ required for modern hardwareBuffer takeScreenshot and DPM controls
         targetSdk = 34
-        versionCode = 58
-        versionName = "0.20.0"
+        versionCode = 59
+        versionName = "0.20.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
