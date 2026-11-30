@@ -17,7 +17,7 @@ class SentinelDnsVpnPackageExclusionTest {
 
     @Test
     fun `getDisallowedPackages includes host app package and default disallowed packages`() {
-        val testHostPackage = "com.sentinel.edge"
+        val testHostPackage = "com.capyguard.app"
         val disallowed = SentinelDnsVpnService.getDisallowedPackages(testHostPackage)
         assertTrue(disallowed.contains(testHostPackage))
         assertTrue(disallowed.contains(SentinelDnsVpnService.PACKAGE_ANDROID_AUTO))

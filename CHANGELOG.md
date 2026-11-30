@@ -6,6 +6,21 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.20.0] - 2026-11-30 (`versionCode = 58`)
+### Changed
+- **Public Launch CapyGuard Rebrand (`com.capyguard.app`)**:
+  - Migrated Android `applicationId` from `com.sentinel.edge` to `com.capyguard.app`, renamed Gradle `rootProject` to `CapyGuard`, updated internal deep-link/VPN intent actions to `com.capyguard.app.*`, and added `com.capyguard.app` to `ScriptureGateManager` and `SettingsTamperDetector` self-protection lists.
+  - Updated Firefox Gecko extension ID to `capyguard@capyguard.app` and CI APK artifact names to `CapyGuard-Release-APK` / `CapyGuard-Debug-APK`.
+  - Updated `README.md`, `docs/INSTALLATION.md`, and `docs/DISTRIBUTION.md` for public release with `tooooshi/CapyGuard` links, Zen Cover & Scripture Gate screenshots, and legacy `com.sentinel.edge` migration instructions.
+- **Permission Minimization (`AndroidManifest.xml`)**:
+  - Replaced broad `QUERY_ALL_PACKAGES` permission with a scoped `<queries>` declaration covering only launcher apps (Scripture App Gate picker) and installed browsers (safe tab redirection).
+
+### Added
+- **Trust & Security Documentation**: Added standalone `PRIVACY.md` (permission-by-permission privacy breakdown & narrow `INTERNET` usage) and `SECURITY.md` (responsible disclosure & security hardening).
+- **Automated Release Notes & Fastlane Polish**:
+  - Added `scripts/extract-release-notes.mjs` and wired `.github/workflows/build-apk.yml` to automatically populate GitHub Release / Obtainium "What's New" notes from `CHANGELOG.md`.
+  - Updated Fastlane `full_description.txt`, added `phoneScreenshots/` (`1_zen_cover.png`, `2_scripture_gate.png`), and added `changelogs/58.txt` for IzzyOnDroid readiness.
+
 ## [0.19.7] - 2026-11-29 (`versionCode = 57`)
 ### Fixed
 - fix: remove private tab standalone triggers (Fixes #27) (#28)

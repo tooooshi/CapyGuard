@@ -47,7 +47,8 @@ jobs:
         run: npm run test:e2e
 
       - name: Upload Playwright Verification Artifacts
-        if: always()
+        if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: extension-e2e-artifacts
@@ -159,9 +160,10 @@ jobs:
 
       - name: Upload Signed Release APK Artifact
         if: steps.signing.outputs.signed == 'true'
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: CapyGuard-SentinelEdge-Release-APK
+          name: CapyGuard-Release-APK
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 2
@@ -173,9 +175,10 @@ jobs:
 
       - name: Upload Debug APK Artifact
         if: steps.signing.outputs.signed != 'true'
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: CapyGuard-SentinelEdge-Debug-APK
+          name: CapyGuard-Debug-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 2
@@ -197,10 +200,44 @@ jobs:
           node-version: "22"
 
       - name: Download Signed Release APK Artifact
+        id: download-apk
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          name: CapyGuard-SentinelEdge-Release-APK
+          name: CapyGuard-Release-APK
           path: ./release-apk
+
+      - name: Set up JDK 17 (Artifact Fallback)
+        if: steps.download-apk.outcome != 'success'
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Set up Gradle 8.4 (Artifact Fallback)
+        if: steps.download-apk.outcome != 'success'
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: "8.4"
+
+      - name: Assemble Signed Release APK Directly (Artifact Fallback)
+        if: steps.download-apk.outcome != 'success'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "${KEYSTORE_BASE64}" ] || [ -z "${KEYSTORE_PASSWORD}" ] || [ -z "${KEY_ALIAS}" ] || [ -z "${KEY_PASSWORD}" ]; then
+            echo "::error::Release signing secrets are missing."
+            exit 1
+          fi
+          KEYSTORE_FILE="${RUNNER_TEMP}/capyguard-release.keystore"
+          printf '%s' "${KEYSTORE_BASE64}" | tr -d '\n\r ' | base64 --decode > "${KEYSTORE_FILE}"
+          trap 'rm -f "${KEYSTORE_FILE}"' EXIT
+          (cd android && KEYSTORE_PATH="${KEYSTORE_FILE}" gradle :app:assembleRelease --stacktrace)
+          mkdir -p ./release-apk
+          cp android/app/build/outputs/apk/release/app-release.apk ./release-apk/app-release.apk
 
       - name: Publish APK to GitHub Release
         env:
@@ -214,10 +251,14 @@ jobs:
           TAG="v${VERSION}"
           APK_NAME="CapyGuard-${TAG}.apk"
           cp ./release-apk/app-release.apk "${APK_NAME}"
+
+          node scripts/extract-release-notes.mjs "${VERSION}" release-notes.md
+
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" "${APK_NAME}" --clobber
+            gh release edit "${TAG}" --notes-file release-notes.md
           else
             gh release create "${TAG}" "${APK_NAME}" \
               --title "CapyGuard ${TAG}" \
-              --notes "Automated signed release APK build for **CapyGuard ${TAG}** (Obtainium compatible)."
+              --notes-file release-notes.md
           fi

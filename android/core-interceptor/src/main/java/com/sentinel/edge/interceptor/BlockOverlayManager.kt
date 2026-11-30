@@ -266,7 +266,7 @@ class BlockOverlayManager(
                 onReadScripture = {
                     onBeforeTransition()
                     dismissOverlay()
-                    val intent = Intent("com.sentinel.edge.ACTION_SCRIPTURE_GATE").apply {
+                    val intent = Intent("com.capyguard.app.ACTION_SCRIPTURE_GATE").apply {
                         setPackage(service.packageName)
                         putExtra("extra_gated_package", sourcePackage)
                         if (targetWebsite != null) {
@@ -392,7 +392,7 @@ class BlockOverlayManager(
             },
             onOpenCapyGuard = {
                 dismissOverlay()
-                val intent = Intent("com.sentinel.edge.ACTION_FEEDBACK").apply {
+                val intent = Intent("com.capyguard.app.ACTION_FEEDBACK").apply {
                     setPackage(service.packageName)
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 }

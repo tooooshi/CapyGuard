@@ -1,0 +1,4 @@
+- Public launch CapyGuard rebrand (applicationId: com.capyguard.app). Legacy com.sentinel.edge beta users: export rules, uninstall old beta, install CapyGuard v0.20.0, and re-import.
+- Replaced QUERY_ALL_PACKAGES with scoped <queries> intents for launcher apps (Scripture Gate) and browsers (safe tab redirect).
+- Added standalone PRIVACY.md and SECURITY.md policies.
+- Automated GitHub Release / Obtainium "What's New" notes from CHANGELOG.md.

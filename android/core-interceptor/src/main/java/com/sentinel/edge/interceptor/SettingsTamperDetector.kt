@@ -34,6 +34,7 @@ object SettingsTamperDetector {
 
     private val CAPYGUARD_ANCHORS = listOf(
         "capyguard",
+        "com.capyguard.app",
         "sentineledge",
         "com.sentinel.edge"
     )

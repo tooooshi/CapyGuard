@@ -19,7 +19,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "SentinelEdge"
+rootProject.name = "CapyGuard"
 include(":app")
 include(":core-common")
 include(":core-policy")

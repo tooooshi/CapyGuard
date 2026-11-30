@@ -13,11 +13,26 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" 
-        tools:ignore="QueryAllPackagesCondition" />
 
     <!-- Used ONLY by SentinelDnsVpnService (1.1.1.3) and opt-in Partner Webhook metadata-only alerts. Zero analytics or image uploads. -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Scoped package visibility: launcher apps (Scripture Gate picker) & browsers (safe tab redirect) -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_BROWSER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
 
     <application
         android:name=".SentinelApplication"
@@ -41,12 +56,12 @@
             </intent-filter>
             <!-- Intent filter for instant feedback deep links from overlay -->
             <intent-filter>
-                <action android:name="com.sentinel.edge.ACTION_FEEDBACK" />
+                <action android:name="com.capyguard.app.ACTION_FEEDBACK" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <!-- Intent filter for Scripture App Gate reader deep links -->
             <intent-filter>
-                <action android:name="com.sentinel.edge.ACTION_SCRIPTURE_GATE" />
+                <action android:name="com.capyguard.app.ACTION_SCRIPTURE_GATE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>

@@ -9,11 +9,11 @@ import android.widget.Toast
 /**
  * SentinelDeviceAdminReceiver
  * 
- * OS-level Device Administrator receiver that anchors SentinelEdge as the
+ * OS-level Device Administrator receiver that anchors CapyGuard as the
  * authoritative Device Owner on Android 12+ (API 31+).
- * 
+ *
  * Registered in AndroidManifest.xml and provisioned via ADB:
- *   adb shell dpm set-device-owner com.sentinel.edge/.policy.SentinelDeviceAdminReceiver
+ *   adb shell dpm set-device-owner com.capyguard.app/com.sentinel.edge.policy.SentinelDeviceAdminReceiver
  */
 class SentinelDeviceAdminReceiver : DeviceAdminReceiver() {
 

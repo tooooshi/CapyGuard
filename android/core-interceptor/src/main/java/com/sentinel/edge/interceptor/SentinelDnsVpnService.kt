@@ -33,8 +33,8 @@ class SentinelDnsVpnService : VpnService() {
 
     companion object {
         private const val TAG = "CapyGuardDnsVpn"
-        const val ACTION_START = "com.sentinel.edge.DNS_VPN_START"
-        const val ACTION_STOP = "com.sentinel.edge.DNS_VPN_STOP"
+        const val ACTION_START = "com.capyguard.app.DNS_VPN_START"
+        const val ACTION_STOP = "com.capyguard.app.DNS_VPN_STOP"
 
         private const val VPN_ADDRESS = "10.111.222.1"
         private const val VIRTUAL_DNS = "10.111.222.2"
