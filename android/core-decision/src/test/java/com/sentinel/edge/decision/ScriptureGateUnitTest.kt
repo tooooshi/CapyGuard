@@ -93,6 +93,7 @@ class ScriptureGateUnitTest {
         manager.setPassDurationMinutes(15)
 
         assertTrue(manager.shouldGatePackage(ig, now))
+        assertFalse(manager.shouldGatePackage("com.capyguard.app", now))
         assertFalse(manager.shouldGatePackage("com.sentinel.edge", now))
         assertFalse(manager.shouldGatePackage("com.android.settings", now))
 

@@ -115,6 +115,7 @@ class ScriptureGateManager(
         const val TWENTY_FOUR_HOURS_MS = MILLIS_PER_DAY
 
         private val PROTECTED_SYSTEM_PACKAGES = setOf(
+            "com.capyguard.app",
             "com.sentinel.edge",
             "com.android.systemui",
             "com.android.settings",

@@ -1,8 +1,6 @@
-# 🦫 CapyGuard Beta Tester Guide & Installation Manual
+# 🦫 CapyGuard Installation & Setup Manual
 
-Welcome to the **CapyGuard** beta! Thank you for taking the time to test CapyGuard and help make the internet a cleaner, more intentional place.
-
-CapyGuard is a **100% on-device, privacy-first content blocker and accountability companion** for Android. Unlike other blockers, **zero pixels, URLs, or browsing data ever leave your phone**—everything is evaluated locally using on-device machine learning and local DNS sinkholing.
+Welcome to **CapyGuard**! CapyGuard is a **100% on-device, privacy-first content blocker and accountability companion** for Android. Unlike other blockers, **zero pixels, URLs, or browsing data ever leave your phone**—everything is evaluated locally using on-device machine learning and local DNS sinkholing.
 
 ---
 
@@ -19,15 +17,15 @@ CapyGuard is a **100% on-device, privacy-first content blocker and accountabilit
 Choose whichever method is easiest for you:
 
 ### Option A: Automatic Updates via Obtainium (Recommended)
-If you want new beta updates to automatically download and notify you:
+If you want new releases to automatically download and notify you:
 1. Install [Obtainium](https://github.com/ImranR98/Obtainium/releases) (a trusted open-source app updater).
 2. Tap this deep link on your Android device:  
-   👉 **[`obtainium://add/https://github.com/tooooshi/Antidegen`](obtainium://add/https://github.com/tooooshi/Antidegen)**  
-   *(Or open Obtainium → **Add App** → paste `https://github.com/tooooshi/Antidegen` → tap **Add**).*
+   👉 **[`obtainium://add/https://github.com/tooooshi/CapyGuard`](obtainium://add/https://github.com/tooooshi/CapyGuard)**  
+   *(Or open Obtainium → **Add App** → paste `https://github.com/tooooshi/CapyGuard` → tap **Add**).*
 3. Tap **Install** when the latest `CapyGuard-vX.Y.Z.apk` finishes downloading.
 
 ### Option B: Direct APK Download (Quickest)
-1. Download the latest APK from the **[Releases Page](https://github.com/tooooshi/Antidegen/releases/latest)**:  
+1. Download the latest APK from the **[Releases Page](https://github.com/tooooshi/CapyGuard/releases/latest)**:  
    Look for `CapyGuard-vX.Y.Z.apk` under **Assets**.
 2. When your browser shows **"File might be harmful"**, tap **Download anyway**.  
    *(Android displays this warning for any app downloaded outside the Google Play Store).*
@@ -152,7 +150,7 @@ Android only permits one active VPN slot at a time. If you use a third-party VPN
 
 Found a bug, glitch, or false positive? Have an idea for a feature?
 
-- **GitHub Issues:** [Open an Issue on GitHub](https://github.com/tooooshi/Antidegen/issues)
+- **GitHub Issues:** [Open an Issue on GitHub](https://github.com/tooooshi/CapyGuard/issues)
 - **Informal Feedback:** Voice memos, dictations, or quick text messages are completely fine! Even a quick screenshot of what happened helps immensely.
 - **Key details that help:**
   1. Your phone model (e.g., Google Pixel 8, Samsung Galaxy S23).
@@ -160,4 +158,4 @@ Found a bug, glitch, or false positive? Have an idea for a feature?
   3. Which app or website you were using when the issue occurred.
   4. What you saw (e.g., "overlay popped up twice", "battery stopped in background").
 
-Thank you for being a CapyGuard beta tester! 🦫✨
+Thank you for using CapyGuard! 🦫✨

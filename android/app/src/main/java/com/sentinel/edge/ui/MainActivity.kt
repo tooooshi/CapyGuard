@@ -62,10 +62,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         when (intent?.action) {
-            "com.sentinel.edge.ACTION_FEEDBACK" -> {
+            "com.capyguard.app.ACTION_FEEDBACK" -> {
                 showFeedbackState = true
             }
-            "com.sentinel.edge.ACTION_SCRIPTURE_GATE" -> {
+            "com.capyguard.app.ACTION_SCRIPTURE_GATE" -> {
                 scriptureGatePackageState = intent.getStringExtra("extra_gated_package")
                 scriptureGateWebsiteState = intent.getStringExtra("extra_gated_website")
                 scriptureGateTriggerNonce++

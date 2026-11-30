@@ -1,8 +1,9 @@
 CapyGuard is a 100% on-device, zero-telemetry Android content blocker and accountability companion. Unlike cloud-based accountability apps that upload screenshots or browsing logs to external servers, CapyGuard runs all visual, semantic, and network filtering locally on your device.
 
-4-Layer On-Device Detection:
-- 3-Channel Accessibility Inspector: Scans URL bars, media alt-text (including social feed descriptions), and page text in real time, with embedded WebView/Ad-SDK detection and a 5-layer Incognito Guard.
-- MobileNetV3 TFLite Visual Scanner: Runs an on-device quantized neural network with a 4-stage battery-gated screenshot funnel and 64-bit dHash frame-diff gating—frames are processed in RAM and immediately recycled.
+4-Layer On-Device Detection & Mindful Gating:
+- 3-Channel Accessibility Inspector & Zen Cover: Scans URL bars, media alt-text (including social feed descriptions), and page text in real time—instantly shielding suggestive posts with a calm Capybara Zen Cover, embedded WebView/Ad-SDK detection, and a 5-layer Incognito Guard.
+- Scripture App & Website Gate: Gate distracting apps (YouTube, Instagram, Reddit) or websites behind an offline Bible reading timer and reflection challenge to earn time-boxed unlock passes (5–60 min).
+- MobileNetV2 TFLite Visual Scanner: Runs an on-device quantized neural network with a 4-stage battery-gated screenshot funnel and 64-bit dHash frame-diff gating—frames are processed in RAM and immediately recycled.
 - k-NN Vector Memory: Local Room database storing 512-dim embeddings so you can unlearn false positives or reinforce true positives without sending data to the cloud.
 - Local DNS Sinkhole VPN: Split-tunnel VPN blocking adult and ad-network domains locally while forwarding allowed queries to Cloudflare for Families (1.1.1.3), with DoH/DoT support and a Private DNS coexistence mode for WireGuard/Mullvad users.
 
