@@ -75,7 +75,7 @@ object DecisionPatterns {
 
     // Positive indicators that the user is actively INSIDE an incognito / private browsing session
     private val ACTIVE_INCOGNITO_INDICATORS = Pattern.compile(
-        """(?i)(\b(you('ve|\s+have)?\s+gone\s+incognito|gone\s+incognito|now\s+you\s+can\s+browse\s+privately|browse\s+privately|chrome\s+won't\s+save|incognito\s+mode\s+is\s+on|browsing\s+in\s+private\s+mode|private\s+browsing\s+mode|this\s+is\s+a\s+private\s+window|you\s+are\s+in\s+inprivate|you('re|\s+are)\s+in\s+incognito|you('re|\s+are)\s+in\s+a\s+private\s+tab|you('re|\s+are)\s+browsing\s+inprivate|inprivate\s+browsing(\s+is\s+active)?|secret\s+mode(\s+is\s+on)?|search\s+or\s+type\s+url\s+in\s+incognito)\b|\b[1-9]\d*\s+(incognito|private|inprivate|secret)\s+tabs?\b)"""
+        """(?i)(\b(you('ve|\s+have)?\s+gone\s+incognito|gone\s+incognito|now\s+you\s+can\s+browse\s+privately|browse\s+privately|chrome\s+won't\s+save|firefox\s+clears\s+your\s+search\s+and\s+browsing\s+history|incognito\s+mode\s+is\s+on|browsing\s+in\s+private\s+mode|private\s+browsing\s+mode|this\s+is\s+a\s+private\s+window|you\s+are\s+in\s+inprivate|you('re|\s+are)\s+in\s+incognito|you('re|\s+are)\s+in\s+a\s+private\s+tab|you('re|\s+are)\s+browsing\s+inprivate|inprivate\s+browsing(\s+is\s+active)?|secret\s+mode(\s+is\s+on)?|search\s+or\s+type\s+url\s+in\s+incognito)\b|\b[1-9]\d*\s+(incognito|private|inprivate|secret)\s+tabs?\b)"""
     )
 
     // Standalone toolbar / profile badge labels shown in Chrome, Brave, Firefox, Edge, Samsung Internet when Incognito is active
@@ -85,7 +85,6 @@ object DecisionPatterns {
         "incognito tabs, selected",
         "inprivate",
         "inprivate mode",
-        "private browsing",
         "private mode",
         "secret mode"
     )
@@ -429,7 +428,8 @@ object DecisionPatterns {
         val lowerViewId = viewId.lowercase()
 
         // 0. Actions or notifications to close/dismiss incognito tabs must NEVER trigger Incognito Guard
-        if (INCOGNITO_DISMISS_ACTIONS.matcher(combined).find() ||
+        if ((INCOGNITO_DISMISS_ACTIONS.matcher(combined).find() &&
+                !combined.lowercase().contains("firefox clears your search and browsing history")) ||
             lowerViewId.contains("close_all_incognito") ||
             lowerViewId.contains("close_incognito")
         ) {
@@ -458,6 +458,8 @@ object DecisionPatterns {
             lowerViewId.contains("private_tab_button") ||
             lowerViewId.contains("private_tab_switcher") ||
             lowerViewId.contains("tab_switcher_private") ||
+            lowerViewId.contains("privatebrowsingbutton") ||
+            lowerViewId.contains("private_browsing_button") ||
             lowerViewId.contains("inprivate_switcher") ||
             lowerViewId.contains("inprivate_tabs_button") ||
             lowerViewId.contains("inprivate_tab_button") ||
@@ -492,7 +494,8 @@ object DecisionPatterns {
         if (normText in STANDALONE_INCOGNITO_BADGE_LABELS || normDesc in STANDALONE_INCOGNITO_BADGE_LABELS) {
             return true
         }
-        if (isSelected && (normText == "incognito tabs" || normDesc == "incognito tabs")) {
+        if (isSelected && (normText == "incognito tabs" || normDesc == "incognito tabs" ||
+                normText == "private browsing" || normDesc == "private browsing")) {
             return true
         }
 
