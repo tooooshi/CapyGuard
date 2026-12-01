@@ -6,6 +6,10 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.20.2] - 2026-12-01 (`versionCode = 60`)
+### Fixed
+- fix(decision,extension): gate Firefox Compose private mode toggles on isSelected (Issue #27) (#32)
+
 ## [0.20.1] - 2026-11-30 (`versionCode = 59`)
 ### Fixed
 - fix(decision,extension): gate Firefox 'Private browsing' toggle on isSelected (Issue #27) (#31)
