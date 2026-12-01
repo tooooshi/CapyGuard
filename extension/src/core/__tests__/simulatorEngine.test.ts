@@ -151,6 +151,13 @@ describe('simulatorEngine', () => {
     expect(isActiveIncognitoNode('', 'Private browsing', '', false, false)).toBe(false);
     expect(isActiveIncognitoNode('', 'Private browsing', 'org.mozilla.firefox:id/privateBrowsingButton', true, false)).toBe(true);
     expect(isActiveIncognitoNode('Firefox clears your search and browsing history when you close all private tabs', '', '', false, false)).toBe(true);
+    expect(isActiveIncognitoNode('', 'Private browsing', 'private.browsing.homepage.button', false, false)).toBe(false);
+    expect(isActiveIncognitoNode('', 'Private Tabs Open: 0. Tap to switch tabs.', 'tabstray.banner.privateTabsPageButton', false, false)).toBe(false);
+    expect(isActiveIncognitoNode('', 'Private mode', '', false, false)).toBe(false);
+    expect(isActiveIncognitoNode('', 'Private browsing mode', '', false, false)).toBe(false);
+    expect(isActiveIncognitoNode('', 'Private browsing', 'private.browsing.homepage.button', true, false)).toBe(true);
+    expect(isActiveIncognitoNode('Private browsing session', '', '', false, false)).toBe(true);
+    expect(isActiveIncognitoNode('Leave no traces on this device', '', '', false, false)).toBe(true);
   });
 
   it('blocks Reddit NSFW subpaths, over18 query params, and 18+ interstitial prompts', () => {
