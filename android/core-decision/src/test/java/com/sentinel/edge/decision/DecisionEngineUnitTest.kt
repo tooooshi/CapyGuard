@@ -537,6 +537,46 @@ class DecisionEngineUnitTest {
                 inWebView = false
             )
         )
+        assertFalse(
+            "Unselected Firefox Compose private.browsing.homepage.button must NOT trigger",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "",
+                nodeDesc = "Private browsing",
+                viewId = "private.browsing.homepage.button",
+                isSelected = false,
+                inWebView = false
+            )
+        )
+        assertFalse(
+            "Unselected Firefox Compose privateTabsPageButton must NOT trigger",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "",
+                nodeDesc = "Private Tabs Open: 0. Tap to switch tabs.",
+                viewId = "tabstray.banner.privateTabsPageButton",
+                isSelected = false,
+                inWebView = false
+            )
+        )
+        assertFalse(
+            "Unselected 'Private mode' or 'Private browsing mode' toggle without viewId must NOT trigger",
+            DecisionEngine.isActiveIncognitoNode("", "Private mode", "", isSelected = false, inWebView = false) ||
+                DecisionEngine.isActiveIncognitoNode("", "Private browsing mode", "", isSelected = false, inWebView = false)
+        )
+        assertTrue(
+            "Selected Firefox Compose private.browsing.homepage.button must trigger",
+            DecisionEngine.isActiveIncognitoNode(
+                nodeText = "",
+                nodeDesc = "Private browsing",
+                viewId = "private.browsing.homepage.button",
+                isSelected = true,
+                inWebView = false
+            )
+        )
+        assertTrue(
+            "Active Firefox Fenix private browsing session announcement must trigger",
+            DecisionEngine.isActiveIncognitoNode("Private browsing session", "", "", isSelected = false, inWebView = false) &&
+                DecisionEngine.isActiveIncognitoNode("Leave no traces on this device", "", "", isSelected = false, inWebView = false)
+        )
     }
 
     @Test

@@ -70,12 +70,12 @@ object DecisionPatterns {
     // Browser menu options that offer to open a new incognito tab (ignored during passive tree scans,
     // but intercepted immediately when the user explicitly clicks them via TYPE_VIEW_CLICKED)
     private val INCOGNITO_MENU_EXCLUSIONS = Pattern.compile(
-        """(?i)\b(new\s+incognito\s+(tab|window)|open\s+in\s+incognito(\s+tab|\s+window)?|new\s+private\s+(tab|window|browsing)|open\s+in\s+private(\s+tab|\s+window)?|new\s+inprivate\s+(tab|window)|new\s+secret\s+tab|switch\s+to\s+incognito|turn\s+on\s+incognito)\b"""
+        """(?i)\b(new\s+incognito\s+(tab|window)|open\s+in\s+incognito(\s+tab|\s+window)?|new\s+private\s+(tab|window|browsing)|open\s+in\s+private(\s+tab|\s+window)?|new\s+inprivate\s+(tab|window)|new\s+secret\s+tab|switch\s+to\s+(incognito|private(\s+browsing|\s+mode|\s+tabs?)?)|turn\s+on\s+(incognito|private(\s+browsing|\s+mode)?)|enable\s+private\s+(browsing|mode))\b"""
     )
 
     // Positive indicators that the user is actively INSIDE an incognito / private browsing session
     private val ACTIVE_INCOGNITO_INDICATORS = Pattern.compile(
-        """(?i)(\b(you('ve|\s+have)?\s+gone\s+incognito|gone\s+incognito|now\s+you\s+can\s+browse\s+privately|browse\s+privately|chrome\s+won't\s+save|firefox\s+clears\s+your\s+search\s+and\s+browsing\s+history|incognito\s+mode\s+is\s+on|browsing\s+in\s+private\s+mode|private\s+browsing\s+mode|this\s+is\s+a\s+private\s+window|you\s+are\s+in\s+inprivate|you('re|\s+are)\s+in\s+incognito|you('re|\s+are)\s+in\s+a\s+private\s+tab|you('re|\s+are)\s+browsing\s+inprivate|inprivate\s+browsing(\s+is\s+active)?|secret\s+mode(\s+is\s+on)?|search\s+or\s+type\s+url\s+in\s+incognito)\b|\b[1-9]\d*\s+(incognito|private|inprivate|secret)\s+tabs?\b)"""
+        """(?i)(\b(you('ve|\s+have)?\s+gone\s+incognito|gone\s+incognito|now\s+you\s+can\s+browse\s+privately|browse\s+privately|chrome\s+won't\s+save|firefox\s+clears\s+your\s+search\s+and\s+browsing\s+history|deletes\s+your\s+cookies,\s+history,\s+and\s+site\s+data|leave\s+no\s+traces\s+on\s+this\s+device|private\s+browsing\s+session|incognito\s+mode\s+is\s+on|browsing\s+in\s+private\s+mode|private\s+browsing\s+mode\s+is\s+(on|active)|this\s+is\s+a\s+private\s+window|you\s+are\s+in\s+inprivate|you('re|\s+are)\s+in\s+incognito|you('re|\s+are)\s+in\s+a\s+private\s+tab|you('re|\s+are)\s+browsing\s+inprivate|inprivate\s+browsing(\s+is\s+active)?|secret\s+mode(\s+is\s+on)?|search\s+or\s+type\s+url\s+in\s+incognito)\b|\b[1-9]\d*\s+(incognito|private|inprivate|secret)\s+tabs?\b)"""
     )
 
     // Standalone toolbar / profile badge labels shown in Chrome, Brave, Firefox, Edge, Samsung Internet when Incognito is active
@@ -85,7 +85,6 @@ object DecisionPatterns {
         "incognito tabs, selected",
         "inprivate",
         "inprivate mode",
-        "private mode",
         "secret mode"
     )
 
@@ -460,6 +459,8 @@ object DecisionPatterns {
             lowerViewId.contains("tab_switcher_private") ||
             lowerViewId.contains("privatebrowsingbutton") ||
             lowerViewId.contains("private_browsing_button") ||
+            lowerViewId.contains("private.browsing") ||
+            lowerViewId.contains("privatetabspagebutton") ||
             lowerViewId.contains("inprivate_switcher") ||
             lowerViewId.contains("inprivate_tabs_button") ||
             lowerViewId.contains("inprivate_tab_button") ||
@@ -495,7 +496,9 @@ object DecisionPatterns {
             return true
         }
         if (isSelected && (normText == "incognito tabs" || normDesc == "incognito tabs" ||
-                normText == "private browsing" || normDesc == "private browsing")) {
+                normText == "private browsing" || normDesc == "private browsing" ||
+                normText == "private mode" || normDesc == "private mode" ||
+                normText == "private browsing mode" || normDesc == "private browsing mode")) {
             return true
         }
 
