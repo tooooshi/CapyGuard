@@ -6,6 +6,12 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.20.3] - 2026-12-02 (`versionCode = 61`)
+### Fixed
+- **Pause Background Media on Blockers & Prevent YouTube PiP Glitches (`:core-interceptor`)**:
+  - Added [`MediaPlaybackController`](android/core-interceptor/src/main/java/com/sentinel/edge/interceptor/MediaPlaybackController.kt) to request `AUDIOFOCUS_GAIN` and dispatch `KEYCODE_MEDIA_PAUSE` whenever the Scripture Gate, Zen Shield, or Settings Tamper Shield overlay appears, stopping background video/audio playback and preventing YouTube from entering Picture-in-Picture (PiP) when returning home or opening the Scripture reader.
+  - Added [`PipWindowDetector`](android/core-interceptor/src/main/java/com/sentinel/edge/interceptor/PipWindowDetector.kt) and `PipDismissTracker` to keep gated PiP videos paused without popping fullscreen overlays over the Home screen, and to suppress trailing PiP dismissal events from re-triggering blockers on Home.
+
 ## [0.20.2] - 2026-12-01 (`versionCode = 60`)
 ### Fixed
 - fix(decision,extension): gate Firefox Compose private mode toggles on isSelected (Issue #27) (#32)

@@ -89,8 +89,10 @@ class SentinelAccessibilityService : AccessibilityService() {
     private lateinit var partnerWebhookManager: PartnerWebhookManager
     private lateinit var decisionEngine: DecisionEngine
     private lateinit var overlayManager: BlockOverlayManager
+    private lateinit var mediaPlaybackController: MediaPlaybackController
     private lateinit var screenshotPipeline: ScreenshotCapturePipeline
     private lateinit var remediator: InterceptionRemediator
+    private val pipDismissTracker = PipDismissTracker()
 
     private var isPackageReceiverRegistered = false
     private var isScreenReceiverRegistered = false
@@ -168,7 +170,8 @@ class SentinelAccessibilityService : AccessibilityService() {
             accountabilityManager = AccountabilityPasscodeManager(applicationContext)
             partnerWebhookManager = PartnerWebhookManager(applicationContext)
             decisionEngine = DecisionEngine(tfliteEngine, vectorStore, customFilterManager)
-            overlayManager = BlockOverlayManager(this, vectorStore)
+            mediaPlaybackController = MediaPlaybackController(applicationContext)
+            overlayManager = BlockOverlayManager(this, vectorStore, mediaPlaybackController)
             screenshotPipeline = ScreenshotCapturePipeline(
                 service = this,
                 decisionEngine = decisionEngine,
@@ -183,6 +186,7 @@ class SentinelAccessibilityService : AccessibilityService() {
                 accountabilityManager = accountabilityManager,
                 partnerWebhookManager = partnerWebhookManager,
                 throttle = throttle,
+                mediaPlaybackController = mediaPlaybackController,
                 serviceScope = serviceScope,
                 mainHandler = mainHandler
             )
@@ -248,6 +252,8 @@ class SentinelAccessibilityService : AccessibilityService() {
             val eventType = event.eventType
             val sourcePackage = resolveSourcePackage(event)
 
+            if (isSupportedEventType(eventType) && handlePipWindowState(sourcePackage, now)) return
+
             trackForegroundPackageChange(sourcePackage, eventType, System.currentTimeMillis())
 
             if (handleIgnoredOrSystemPackage(sourcePackage, eventType)) return
@@ -312,6 +318,38 @@ class SentinelAccessibilityService : AccessibilityService() {
 
         updateMediaPulseSchedule(isScrollOrNavEvent, sourcePackage, inspection)
         dispatchVisualEvaluation(sourcePackage, isBrowserPkg, isPrimaryVisualPkg, inspection, now)
+    }
+
+    private fun handlePipWindowState(sourcePackage: String, now: Long): Boolean {
+        if (sourcePackage.isBlank() || sourcePackage == packageName) return false
+        val serviceWindows = try {
+            windows
+        } catch (_: Throwable) {
+            null
+        }
+        return when (PipWindowDetector.classifyFromServiceWindows(sourcePackage, serviceWindows)) {
+            PackageWindowMode.PIP_ONLY -> {
+                pipDismissTracker.recordPipSeen(sourcePackage, now)
+                if (::scriptureGateManager.isInitialized &&
+                    scriptureGateManager.shouldGatePackage(sourcePackage, System.currentTimeMillis())
+                ) {
+                    mediaPlaybackController.pauseActiveMedia(holdAudioFocus = false)
+                }
+                true
+            }
+            PackageWindowMode.NOT_VISIBLE -> {
+                pipDismissTracker.isRecentPipDismissal(
+                    sourcePackage = sourcePackage,
+                    activeRootPackage = currentActiveRootPackage(),
+                    now = now
+                )
+            }
+            PackageWindowMode.FULLSCREEN_OR_NORMAL -> {
+                pipDismissTracker.clearPackage(sourcePackage)
+                false
+            }
+            PackageWindowMode.UNKNOWN -> false
+        }
     }
 
     private fun trackForegroundPackageChange(

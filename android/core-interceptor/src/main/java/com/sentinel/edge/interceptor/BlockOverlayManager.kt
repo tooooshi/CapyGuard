@@ -33,7 +33,8 @@ import kotlinx.coroutines.withContext
  */
 class BlockOverlayManager(
     private val service: AccessibilityService,
-    private val vectorStore: VectorStoreRepository
+    private val vectorStore: VectorStoreRepository,
+    private val mediaPlaybackController: MediaPlaybackController = MediaPlaybackController(service)
 ) {
 
     data class ElementCoverRequest(
@@ -144,6 +145,7 @@ class BlockOverlayManager(
         mainHandler.post {
             elementCoverController.dismissAllElementCoversImmediate()
             if (isOverlayShowing) return@post
+            mediaPlaybackController.pauseActiveMedia(holdAudioFocus = true)
 
             val isBrowser = isBrowserPackage(sourcePackage)
             val actions = buildZenOverlayActions(
@@ -197,6 +199,7 @@ class BlockOverlayManager(
         mainHandler.post {
             elementCoverController.dismissAllElementCoversImmediate()
             if (isOverlayShowing) return@post
+            mediaPlaybackController.pauseActiveMedia(holdAudioFocus = true)
 
             val view = SettingsTamperOverlayViewFactory.createSettingsTamperView(
                 context = service,
@@ -255,6 +258,7 @@ class BlockOverlayManager(
         mainHandler.post {
             elementCoverController.dismissAllElementCoversImmediate()
             if (isOverlayShowing) return@post
+            mediaPlaybackController.pauseActiveMedia(holdAudioFocus = true)
 
             val appLabel = targetWebsite ?: resolveAppLabel(service, sourcePackage)
 
@@ -264,6 +268,7 @@ class BlockOverlayManager(
                 passDurationMinutes = passDurationMinutes,
                 minReadSeconds = minReadSeconds,
                 onReadScripture = {
+                    mediaPlaybackController.pauseActiveMedia(holdAudioFocus = false)
                     onBeforeTransition()
                     dismissOverlay()
                     val intent = Intent("com.capyguard.app.ACTION_SCRIPTURE_GATE").apply {
@@ -283,6 +288,7 @@ class BlockOverlayManager(
                     }
                 },
                 onReturnHome = {
+                    mediaPlaybackController.pauseActiveMedia(holdAudioFocus = false)
                     onBeforeTransition()
                     dismissOverlay()
                     val isBrowser = targetWebsite != null || isBrowserPackage(sourcePackage)
@@ -325,7 +331,10 @@ class BlockOverlayManager(
                 } finally {
                     overlayView = null
                     isOverlayShowing = false
+                    mediaPlaybackController.releaseAudioFocus()
                 }
+            } else {
+                mediaPlaybackController.releaseAudioFocus()
             }
         }
     }
@@ -346,6 +355,7 @@ class BlockOverlayManager(
         overlayScope.cancel()
         dismissAllElementCovers()
         dismissOverlay()
+        mediaPlaybackController.releaseAudioFocus()
     }
 
     private fun buildZenOverlayActions(

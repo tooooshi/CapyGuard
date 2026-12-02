@@ -29,6 +29,7 @@ internal class InterceptionRemediator(
     private val accountabilityManager: AccountabilityPasscodeManager,
     private val partnerWebhookManager: PartnerWebhookManager,
     private val throttle: InspectionThrottleController,
+    private val mediaPlaybackController: MediaPlaybackController,
     private val serviceScope: CoroutineScope,
     private val mainHandler: Handler
 ) {
@@ -37,6 +38,7 @@ internal class InterceptionRemediator(
         const val TAG = "CapyGuardRemediate"
         const val REASON_ALWAYS_PRIVATE = "🕵️ Incognito / Always-Private Browser Blocked by CapyGuard Zen Shield"
         const val REASON_INCOGNITO_TAB = "🕵️ Incognito / Private Tab Blocked by CapyGuard Zen Shield"
+        const val MEDIA_PAUSE_SETTLE_DELAY_MS = 150L
     }
 
     fun handleBrowserPreChecks(
@@ -215,21 +217,7 @@ internal class InterceptionRemediator(
         throttle.markInterception(now)
         throttle.cancelTrailingBrowserInspection()
         throttle.cancelMediaPulses()
-
-        if (BlockOverlayManager.isAlwaysPrivateBrowser(sourcePackage)) {
-            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-        } else if (BlockOverlayManager.isBrowserPackage(sourcePackage)) {
-            if (isLaunchClick) {
-                service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-            } else {
-                overlayManager.redirectBrowserTabToSafePage(sourcePackage)
-            }
-        } else {
-            if (sourcePackage in DecisionEngine.SOCIAL_APP_PACKAGES) {
-                scrollSocialFeedPastPost()
-            }
-            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-        }
+        mediaPlaybackController.pauseActiveMedia(holdAudioFocus = true)
 
         overlayManager.showBlockOverlay(
             reason = reason,
@@ -240,6 +228,25 @@ internal class InterceptionRemediator(
             matchedSnippet = matchedSnippet,
             onAllowTemporarily = { throttle.grantAllowGrace() }
         )
+
+        if (BlockOverlayManager.isAlwaysPrivateBrowser(sourcePackage)) {
+            mainHandler.postDelayed({
+                service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            }, MEDIA_PAUSE_SETTLE_DELAY_MS)
+        } else if (BlockOverlayManager.isBrowserPackage(sourcePackage)) {
+            if (isLaunchClick) {
+                service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            } else {
+                overlayManager.redirectBrowserTabToSafePage(sourcePackage)
+            }
+        } else {
+            mainHandler.postDelayed({
+                if (sourcePackage in DecisionEngine.SOCIAL_APP_PACKAGES) {
+                    scrollSocialFeedPastPost()
+                }
+                service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            }, MEDIA_PAUSE_SETTLE_DELAY_MS)
+        }
     }
 
     private fun handleSocialFeedFastPathTargetedCover(
