@@ -438,31 +438,27 @@ class SentinelAccessibilityService : AccessibilityService() {
     }
 
     private fun handleIgnoredOrSystemPackage(sourcePackage: String, eventType: Int): Boolean {
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            (sourcePackage == "com.android.systemui" || sourcePackage == "android" || sourcePackage.contains("launcher"))
+        ) {
+            overlayManager.dismissAllElementCovers()
+        }
+        
         val isIgnored = sourcePackage.isEmpty() ||
             sourcePackage == packageName ||
-            sourcePackage == "com.android.systemui" ||
-            sourcePackage == "android" ||
             sourcePackage.contains("inputmethod") ||
             sourcePackage.contains("keyboard") ||
             sourcePackage.contains("launcher")
         if (isIgnored) {
-            if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-                (sourcePackage == "com.android.systemui" ||
-                    sourcePackage == "android" ||
-                    sourcePackage.contains("launcher"))
-            ) {
-                overlayManager.dismissAllElementCovers()
-            }
             return true
         }
 
         val activeRootPkg = currentActiveRootPackage()
-        if (activeRootPkg == "com.android.systemui" || activeRootPkg == "android") {
-            if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                overlayManager.dismissAllElementCovers()
-            }
-            return true
+        if (activeRootPkg != null && eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && 
+            (activeRootPkg == "com.android.systemui" || activeRootPkg == "android")) {
+            overlayManager.dismissAllElementCovers()
         }
+        
         return false
     }
 
@@ -616,11 +612,7 @@ class SentinelAccessibilityService : AccessibilityService() {
         if (throttle.isInAllowGrace(now) || throttle.isInInterceptionCooldown(now)) return null
 
         val activeRootPkg = currentActiveRootPackage()
-        if (activeRootPkg.isNullOrEmpty() ||
-            activeRootPkg == "com.android.systemui" ||
-            activeRootPkg == "android" ||
-            activeRootPkg != sourcePackage
-        ) {
+        if (activeRootPkg.isNullOrEmpty() || activeRootPkg != sourcePackage) {
             if (cancelPulsesOnMismatch) throttle.cancelMediaPulses()
             return null
         }
@@ -638,10 +630,8 @@ class SentinelAccessibilityService : AccessibilityService() {
             val activeRoot = rootInActiveWindow
             if (activeRoot != null) {
                 val activePkg = activeRoot.packageName?.toString() ?: ""
-                if (activePkg != "com.android.systemui" && activePkg != "android") {
-                    roots.add(activeRoot)
-                    activeRootPkg = activePkg
-                }
+                roots.add(activeRoot)
+                activeRootPkg = activePkg
             }
         } catch (_: Throwable) {
         }
@@ -650,7 +640,7 @@ class SentinelAccessibilityService : AccessibilityService() {
             if (evtSource != null && !roots.contains(evtSource)) {
                 val evtPkg = evtSource.packageName?.toString() ?: ""
                 val alreadyQueued = activeRootPkg != null && evtPkg == activeRootPkg
-                if (!alreadyQueued && evtPkg != "com.android.systemui" && evtPkg != "android") {
+                if (!alreadyQueued) {
                     roots.add(evtSource)
                 }
             }
