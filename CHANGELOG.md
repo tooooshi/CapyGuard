@@ -6,6 +6,10 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.20.4] - 2026-12-06 (`versionCode = 62`)
+### Fixed
+- fix: handle system UI dialogs in settings tamper detector (Fixes #33) (#34)
+
 ## [0.20.3] - 2026-12-02 (`versionCode = 61`)
 ### Fixed
 - **Pause Background Media on Blockers & Prevent YouTube PiP Glitches (`:core-interceptor`)**:
