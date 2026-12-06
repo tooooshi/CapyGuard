@@ -29,7 +29,10 @@ object SettingsTamperDetector {
         "com.oplus.safecenter",
         "com.vivo.permissionmanager",
         "com.iqoo.secure",
-        "com.huawei.systemmanager"
+        "com.huawei.systemmanager",
+        "com.android.systemui",
+        "com.google.android.permissioncontroller",
+        "android"
     ) + PACKAGE_INSTALLER_PACKAGES
 
     private val CAPYGUARD_ANCHORS = listOf(
