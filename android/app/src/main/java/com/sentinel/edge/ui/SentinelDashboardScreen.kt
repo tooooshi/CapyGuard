@@ -247,7 +247,12 @@ fun SentinelDashboardScreen(
                         vectorCount = state.vectorCount,
                         selfTestChecks = state.selfTestChecks,
                         onRunSevenPointSelfTest = state::runSevenPointSelfTest,
-                        onSimulateIgBikiniBlock = state::simulateIgBikiniBlock
+                        onSimulateIgBikiniBlock = state::simulateIgBikiniBlock,
+                        onOpenUrl = { url ->
+                            if (!DashboardSystemUtils.openWebUrl(context, url)) {
+                                state.showStatus("Unable to open web browser.")
+                            }
+                        }
                     )
                 }
             }
