@@ -2,10 +2,12 @@ package com.sentinel.edge.ui
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.TextUtils
+import com.sentinel.edge.decision.CapyGuardUrls
 import com.sentinel.edge.interceptor.SentinelDnsVpnService
 
 /**
@@ -13,7 +15,24 @@ import com.sentinel.edge.interceptor.SentinelDnsVpnService
  */
 internal object DashboardSystemUtils {
 
+    const val GITHUB_REPO_URL = CapyGuardUrls.REPO_URL
+    const val GITHUB_ISSUES_URL = CapyGuardUrls.ISSUES_URL
+    const val GITHUB_ISSUE_VOICE_URL = CapyGuardUrls.ISSUE_VOICE_URL
+    const val GITHUB_ISSUE_CHOOSE_URL = CapyGuardUrls.ISSUE_CHOOSE_URL
+
     private const val ACCESSIBILITY_SERVICE_NAME = "SentinelAccessibilityService"
+
+    fun openWebUrl(context: Context, url: String): Boolean {
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     fun isAccessibilityServiceEnabled(context: Context): Boolean {
         val enabledServices = Settings.Secure.getString(
