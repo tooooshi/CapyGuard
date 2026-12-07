@@ -164,12 +164,9 @@ function hasSearchEngineHost(urlBarText: string): boolean {
 export function isSocialMediaContext(
   packageName: string,
   urlBarText = '',
-  hasEmbeddedWebOrAd = false
+  _hasEmbeddedWebOrAd = false
 ): boolean {
   if (SOCIAL_APP_PACKAGES.has(packageName)) {
-    return true;
-  }
-  if (hasEmbeddedWebOrAd && !BROWSER_PACKAGES.has(packageName)) {
     return true;
   }
   if (urlBarText.trim()) {
@@ -219,12 +216,15 @@ export function extractSearchQueryText(urlBarText: string): string {
 
 export const VIDEO_STREAMING_PACKAGES = new Set([
   'com.google.android.youtube',
+  'tv.twitch.android.app',
 ]);
 
 export const VIDEO_STREAMING_WEB_DOMAINS = new Set([
   'youtube.com',
   'm.youtube.com',
   'youtu.be',
+  'twitch.tv',
+  'm.twitch.tv',
 ]);
 
 export function isVideoStreamingContext(

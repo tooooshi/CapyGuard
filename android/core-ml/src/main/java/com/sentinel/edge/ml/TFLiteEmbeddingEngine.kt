@@ -271,8 +271,8 @@ class TFLiteEmbeddingEngine(
                 zone = evaluateThresholdZone(porn = porn, hentai = hentai, sexy = sexy)
 
                 // Lazy Embedding Extraction: Only run the 50,176-pixel perceptual descriptor if the frame
-                // is AMBIGUOUS / HARD_BLOCK (or when allowFastGate == false during self-test)
-                embeddingVector = if (allowFastGate && zone == InferenceZone.SAFE) {
+                // is AMBIGUOUS / HARD_BLOCK, nears Night Owl hentai thresholds, or during self-test
+                embeddingVector = if (allowFastGate && zone == InferenceZone.SAFE && hentai < 0.70f) {
                     emptySafeEmbedding
                 } else {
                     computePerceptualClassification(resized, startTime).embedding

@@ -105,6 +105,7 @@ internal class DashboardStateHolder(
     }
 
     suspend fun refreshFromStores() {
+        vectorStore.ensureCacheWarmedUp()
         vectorCount = vectorStore.getCount()
         isA11yActive = DashboardSystemUtils.isAccessibilityServiceEnabled(context)
         isBatteryUnrestricted = DashboardSystemUtils.isBatteryOptimizationIgnored(context)

@@ -53,7 +53,7 @@ import java.util.Locale
  * BlockedContentFeedbackDialog
  *
  * CapyGuard Zen Jetpack Compose dialog allowing users to calibrate the edge ML engine:
- * - 'Not NSFW' (False Positive): Removes closest matching embedding from VectorMemoryDatabase.
+ * - 'Not NSFW (Train Safe)': Removes conflicting NSFW vectors and stores a USER_CONFIRMED_SAFE embedding.
  * - 'Definitely NSFW' (True Positive): Ingests current frame's 512-dim embedding with confirmation label.
  * - 'Whitelist this domain': Available on fast-path blocks when a domain is present.
  */
@@ -219,7 +219,8 @@ fun BlockedContentFeedbackDialog(
                 }
 
                 if (!isProcessing) {
-                    if (lastBlocked.embedding == null && domainCandidate != null) {
+                    val hasVisualEmbedding = lastBlocked.embedding?.isNotEmpty() == true
+                    if (!hasVisualEmbedding && domainCandidate != null) {
                         OutlinedButton(
                             onClick = {
                                 onWhitelistDomain(domainCandidate)
@@ -252,15 +253,13 @@ fun BlockedContentFeedbackDialog(
                                 isProcessing = true
                                 coroutineScope.launch {
                                     val embedding = lastBlocked.embedding
-                                    if (embedding != null) {
-                                        val result = vectorStore.removeClosestMatchingEmbedding(embedding)
-                                        val msg = if (result.isRemoved) {
-                                            "False positive unlearned: Removed matching vector #${result.removedEntityId}."
-                                        } else {
-                                            "No conflicting vector found in local memory."
-                                        }
-                                        feedbackStatus = msg
-                                        onFeedbackProcessed(msg)
+                                    if (embedding != null && embedding.isNotEmpty()) {
+                                        val result = vectorStore.learnFalsePositiveSafe(
+                                            vector = embedding,
+                                            sourcePackage = lastBlocked.sourcePackage
+                                        )
+                                        feedbackStatus = result.message
+                                        onFeedbackProcessed(result.message)
                                     } else {
                                         if (domainCandidate != null) {
                                             onWhitelistDomain(domainCandidate)
@@ -268,7 +267,7 @@ fun BlockedContentFeedbackDialog(
                                             feedbackStatus = msg
                                             onFeedbackProcessed(msg)
                                         } else {
-                                            val msg = "Fast-path text rule triggered this block (no safe domain to whitelist)."
+                                            val msg = "Fast-path text rule triggered this block (no visual embedding to train)."
                                             feedbackStatus = msg
                                             onFeedbackProcessed(msg)
                                         }
@@ -285,7 +284,7 @@ fun BlockedContentFeedbackDialog(
                                 .heightIn(min = 48.dp)
                         ) {
                             Text(
-                                text = "Not NSFW\n(Unlearn)",
+                                text = "Not NSFW\n(Train Safe)",
                                 fontSize = 12.sp,
                                 textAlign = TextAlign.Center,
                                 maxLines = 2
@@ -297,10 +296,10 @@ fun BlockedContentFeedbackDialog(
                                 isProcessing = true
                                 coroutineScope.launch {
                                     val embedding = lastBlocked.embedding
-                                    if (embedding != null) {
+                                    if (embedding != null && embedding.isNotEmpty()) {
                                         val id = vectorStore.ingestConfirmedNsfw(
                                             vector = embedding,
-                                            label = "USER_CONFIRMED_NSFW",
+                                            label = VectorStoreRepository.LABEL_USER_CONFIRMED_NSFW,
                                             sourcePackage = lastBlocked.sourcePackage
                                         )
                                         val msg = "Reinforced: Added embedding #$id to vector memory."

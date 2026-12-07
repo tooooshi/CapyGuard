@@ -9,6 +9,8 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.sentinel.edge.decision.CustomFilterManager
 import com.sentinel.edge.decision.DecisionEngine
+import com.sentinel.edge.decision.DecisionTrigger
+import com.sentinel.edge.ml.ClassificationResult
 import com.sentinel.edge.policy.AccountabilityPasscodeManager
 import com.sentinel.edge.policy.PartnerWebhookManager
 import com.sentinel.edge.policy.WebhookAlertEvent
@@ -191,7 +193,9 @@ internal class InterceptionRemediator(
         similarityScore: Float,
         isLaunchClick: Boolean = false,
         urlOrDomain: String? = null,
-        matchedSnippet: String? = null
+        matchedSnippet: String? = null,
+        classificationResult: ClassificationResult? = null,
+        decisionTrigger: DecisionTrigger? = null
     ) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             mainHandler.post {
@@ -202,7 +206,9 @@ internal class InterceptionRemediator(
                     similarityScore = similarityScore,
                     isLaunchClick = isLaunchClick,
                     urlOrDomain = urlOrDomain,
-                    matchedSnippet = matchedSnippet
+                    matchedSnippet = matchedSnippet,
+                    classificationResult = classificationResult,
+                    decisionTrigger = decisionTrigger
                 )
             }
             return
@@ -226,6 +232,8 @@ internal class InterceptionRemediator(
             similarityScore = similarityScore,
             urlOrDomain = urlOrDomain,
             matchedSnippet = matchedSnippet,
+            classificationResult = classificationResult,
+            decisionTrigger = decisionTrigger,
             onAllowTemporarily = { throttle.grantAllowGrace() }
         )
 

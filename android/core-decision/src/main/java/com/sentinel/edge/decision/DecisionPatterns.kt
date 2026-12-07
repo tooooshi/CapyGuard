@@ -133,13 +133,16 @@ object DecisionPatterns {
     )
 
     val VIDEO_STREAMING_PACKAGES: HashSet<String> = hashSetOf(
-        "com.google.android.youtube"
+        "com.google.android.youtube",
+        "tv.twitch.android.app"
     )
 
     val VIDEO_STREAMING_WEB_DOMAINS: HashSet<String> = hashSetOf(
         "youtube.com",
         "m.youtube.com",
-        "youtu.be"
+        "youtu.be",
+        "twitch.tv",
+        "m.twitch.tv"
     )
 
     val SOCIAL_WEB_DOMAINS: HashSet<String> = hashSetOf(
@@ -276,20 +279,18 @@ object DecisionPatterns {
     }
 
     /**
-     * Returns true when the active surface is a native social app, a non-browser app
-     * containing an embedded WebView/Ad, or a browser displaying a social-media web domain
-     * in [urlBarText].
+     * Returns true when the active surface is a native social app or a browser / Custom Tab
+     * displaying a social-media web domain in [urlBarText].
+     * Non-social apps with an embedded Ad-SDK / WebView are NOT escalated to social photo-feed
+     * thresholds unless their toolbar URL belongs to [SOCIAL_WEB_DOMAINS].
      */
     fun isSocialMediaContext(
         packageName: String,
         urlBarText: String = "",
-        hasEmbeddedWebOrAd: Boolean = false,
+        @Suppress("UNUSED_PARAMETER") hasEmbeddedWebOrAd: Boolean = false,
         urlHosts: List<String>? = null
     ): Boolean {
         if (packageName in SOCIAL_APP_PACKAGES) {
-            return true
-        }
-        if (hasEmbeddedWebOrAd && packageName !in BROWSER_PACKAGES) {
             return true
         }
         val hosts = urlHosts ?: extractHostsFromText(urlBarText)
@@ -302,8 +303,8 @@ object DecisionPatterns {
     }
 
     /**
-     * Returns true when the active surface is a video-streaming platform (YouTube native or web)
-     * whose titles/comments/transient 9:16 frames should not use photo-feed social-shield thresholds.
+     * Returns true when the active surface is a video-streaming platform (YouTube / Twitch native or web)
+     * whose titles/comments/transient frames should not use photo-feed social-shield thresholds.
      */
     fun isVideoStreamingContext(
         packageName: String,
@@ -318,6 +319,23 @@ object DecisionPatterns {
             }
         }
         return false
+    }
+
+    /**
+     * Returns true for dynamic video-streaming surfaces (YouTube/Shorts, Twitch) or non-primary
+     * apps scanned solely because an embedded Ad-SDK / playable ad / WebView container was detected.
+     * These surfaces use 2-frame visual confirmation instead of aggressive 1-frame quadrant slicing.
+     */
+    fun isDynamicVideoOrPlayableAdContext(
+        packageName: String,
+        urlBarText: String = "",
+        isPrimaryVisualPkg: Boolean = false,
+        hasEmbeddedWebOrAd: Boolean = false
+    ): Boolean {
+        if (isVideoStreamingContext(packageName, urlBarText)) {
+            return true
+        }
+        return !isPrimaryVisualPkg && hasEmbeddedWebOrAd
     }
 
     fun hasSearchEngineHost(

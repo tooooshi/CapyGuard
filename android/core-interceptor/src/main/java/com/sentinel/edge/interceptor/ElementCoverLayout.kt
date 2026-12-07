@@ -356,17 +356,65 @@ object ElementCoverLayout {
         return selected
     }
 
+    data class AspectPreservingCropPlan(
+        val scaledWidth: Int,
+        val scaledHeight: Int,
+        val cropBounds: CoverBounds
+    )
+
+    fun computeAspectPreservingViewportPlan(
+        srcWidth: Int,
+        srcHeight: Int,
+        targetSize: Int = 224,
+        cropPortraitChrome: Boolean = false
+    ): AspectPreservingCropPlan {
+        val safeTarget = targetSize.coerceAtLeast(1)
+        if (srcWidth <= 0 || srcHeight <= 0) {
+            return AspectPreservingCropPlan(
+                scaledWidth = safeTarget,
+                scaledHeight = safeTarget,
+                cropBounds = CoverBounds(0, 0, safeTarget, safeTarget)
+            )
+        }
+        val scale = max(safeTarget.toFloat() / srcWidth.toFloat(), safeTarget.toFloat() / srcHeight.toFloat())
+        val scaledW = max(safeTarget, kotlin.math.round(srcWidth * scale).toInt())
+        val scaledH = max(safeTarget, kotlin.math.round(srcHeight * scale).toInt())
+        val cropLeft = ((scaledW - safeTarget) / 2).coerceIn(0, (scaledW - safeTarget).coerceAtLeast(0))
+        val cropTop = if (cropPortraitChrome && scaledH > scaledW) {
+            val contentTop = (scaledH * 0.12f).toInt()
+            val contentBottom = (scaledH * 0.90f).toInt()
+            val centerY = (contentTop + contentBottom) / 2
+            (centerY - safeTarget / 2).coerceIn(0, (scaledH - safeTarget).coerceAtLeast(0))
+        } else {
+            ((scaledH - safeTarget) / 2).coerceIn(0, (scaledH - safeTarget).coerceAtLeast(0))
+        }
+        return AspectPreservingCropPlan(
+            scaledWidth = scaledW,
+            scaledHeight = scaledH,
+            cropBounds = CoverBounds(
+                left = cropLeft,
+                top = cropTop,
+                right = cropLeft + safeTarget,
+                bottom = cropTop + safeTarget
+            )
+        )
+    }
+
     fun shouldUseTargetedElementCover(
         isTargetedCoverEnabled: Boolean,
         isFeedOrImageElementHit: Boolean,
         isExplicitDomainOrSearchUrl: Boolean,
         isIncognitoOrTamper: Boolean,
-        isAlwaysPrivateBrowser: Boolean
+        isAlwaysPrivateBrowser: Boolean,
+        isFullScreenOrPagerHit: Boolean = false,
+        isDynamicVideoOrAdContext: Boolean = false
     ): Boolean {
         return isTargetedCoverEnabled &&
             isFeedOrImageElementHit &&
             !isExplicitDomainOrSearchUrl &&
             !isIncognitoOrTamper &&
-            !isAlwaysPrivateBrowser
+            !isAlwaysPrivateBrowser &&
+            !isFullScreenOrPagerHit &&
+            !isDynamicVideoOrAdContext
     }
 }

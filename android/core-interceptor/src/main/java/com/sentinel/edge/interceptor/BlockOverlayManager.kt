@@ -16,6 +16,7 @@ import com.sentinel.edge.decision.DecisionTrigger
 import com.sentinel.edge.decision.LastBlockedItem
 import com.sentinel.edge.decision.LastInspectionContext
 import com.sentinel.edge.learning.VectorStoreRepository
+import com.sentinel.edge.ml.ClassificationResult
 import com.sentinel.edge.policy.AccountabilityPasscodeManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,18 +72,19 @@ class BlockOverlayManager(
             get() = BrowserPackageRegistry.ALWAYS_PRIVATE_BROWSERS
 
         /**
-         * High-confidence blocks (explicit adult domains, incognito tabs, custom block rules,
-         * and TFLite HARD_BLOCK Porn/Hentai > 0.85) must NOT offer a "Not NSFW (Allow)" bypass.
+         * Deterministic rule violations (explicit adult domains, incognito tabs, custom block rules,
+         * and Reddit NSFW guards) must NOT offer a "Not NSFW (Allow)" bypass. Probabilistic ML visual
+         * triggers allow the 15s escape hatch so benign false positives can be recovered and calibrated.
          */
         fun isHighConfidenceBlock(reason: String): Boolean {
             return reason.contains("Explicit Domain", ignoreCase = true) ||
                 reason.contains("Explicit Search/URL", ignoreCase = true) ||
                 reason.contains("Explicit Content", ignoreCase = true) ||
                 reason.contains("Social NSFW Subpath", ignoreCase = true) ||
+                reason.contains("Reddit NSFW Guard", ignoreCase = true) ||
                 reason.contains("Custom Block Rule", ignoreCase = true) ||
-                reason.contains("Incognito", ignoreCase = true) ||
-                reason.contains("Visual Model: Porn", ignoreCase = true) ||
-                reason.contains("Visual Model: Hentai", ignoreCase = true)
+                reason.contains("Custom Blocked Website", ignoreCase = true) ||
+                reason.contains("Incognito", ignoreCase = true)
         }
 
         fun isAlwaysPrivateBrowser(pkg: String): Boolean =
@@ -108,18 +110,26 @@ class BlockOverlayManager(
         similarityScore: Float = 0f,
         urlOrDomain: String? = null,
         matchedSnippet: String? = null,
+        classificationResult: ClassificationResult? = null,
+        decisionTrigger: DecisionTrigger? = null,
         onAllowTemporarily: (() -> Unit)? = null
     ) {
         val resolvedAppLabel = resolveAppLabel(service, sourcePackage)
+        val resolvedTrigger = decisionTrigger ?: when {
+            similarityScore > 0f -> DecisionTrigger.VECTOR_MEMORY_MATCH
+            classificationResult != null -> DecisionTrigger.TFLITE_HARD_BLOCK
+            capturedEmbedding != null -> DecisionTrigger.VECTOR_MEMORY_MATCH
+            else -> DecisionTrigger.FAST_PATH_TEXT
+        }
         val existing = LastInspectionContext.get()
-        if (existing == null || existing.reason != reason) {
+        if (existing == null || existing.reason != reason || existing.sourcePackage != sourcePackage) {
             LastInspectionContext.set(
                 LastBlockedItem(
                     timestamp = System.currentTimeMillis(),
-                    trigger = if (capturedEmbedding != null) DecisionTrigger.VECTOR_MEMORY_MATCH else DecisionTrigger.FAST_PATH_TEXT,
+                    trigger = resolvedTrigger,
                     reason = reason,
                     sourcePackage = sourcePackage,
-                    classification = null,
+                    classification = classificationResult,
                     embedding = capturedEmbedding,
                     matchedVectorId = null,
                     similarityScore = similarityScore,
@@ -130,11 +140,14 @@ class BlockOverlayManager(
             )
         } else if (
             existing.appLabel == null ||
+            (classificationResult != null && existing.classification == null) ||
             (urlOrDomain != null && existing.urlOrDomain == null) ||
             (matchedSnippet != null && existing.matchedSnippet == null)
         ) {
             LastInspectionContext.set(
                 existing.copy(
+                    trigger = decisionTrigger ?: existing.trigger,
+                    classification = existing.classification ?: classificationResult,
                     appLabel = existing.appLabel ?: resolvedAppLabel,
                     urlOrDomain = existing.urlOrDomain ?: urlOrDomain,
                     matchedSnippet = existing.matchedSnippet ?: matchedSnippet
@@ -371,10 +384,13 @@ class BlockOverlayManager(
             },
             onAllowTemporarily = {
                 onAllowTemporarily?.invoke()
-                if (capturedEmbedding != null) {
+                if (capturedEmbedding != null && capturedEmbedding.isNotEmpty()) {
                     overlayScope.launch {
                         withContext(Dispatchers.IO) {
-                            vectorStore.removeClosestMatchingEmbedding(capturedEmbedding)
+                            vectorStore.learnFalsePositiveSafe(
+                                vector = capturedEmbedding,
+                                sourcePackage = sourcePackage
+                            )
                         }
                         dismissOverlay()
                     }
@@ -383,12 +399,12 @@ class BlockOverlayManager(
                 }
             },
             onConfirmNsfw = { showFeedback ->
-                if (capturedEmbedding != null) {
+                if (capturedEmbedding != null && capturedEmbedding.isNotEmpty()) {
                     overlayScope.launch {
                         withContext(Dispatchers.IO) {
                             vectorStore.ingestConfirmedNsfw(
                                 vector = capturedEmbedding,
-                                label = "USER_CONFIRMED_NSFW",
+                                label = VectorStoreRepository.LABEL_USER_CONFIRMED_NSFW,
                                 sourcePackage = sourcePackage
                             )
                         }

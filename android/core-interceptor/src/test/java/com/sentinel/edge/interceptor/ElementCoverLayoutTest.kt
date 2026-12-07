@@ -422,4 +422,87 @@ class ElementCoverLayoutTest {
         assertEquals(ScrollSyncAction.KEEP, standardResult.action)
         assertEquals(standardBounds, standardResult.clampedBounds)
     }
+
+    @Test
+    fun computeAspectPreservingViewportPlan_preservesAspectRatioWithoutSquashing() {
+        // 9:20 portrait screenshot (e.g. YouTube Shorts 456x1024) with portrait chrome crop
+        val portraitPlan = ElementCoverLayout.computeAspectPreservingViewportPlan(
+            srcWidth = 456,
+            srcHeight = 1024,
+            targetSize = 224,
+            cropPortraitChrome = true
+        )
+        assertEquals(224, portraitPlan.scaledWidth)
+        assertEquals(503, portraitPlan.scaledHeight) // round(1024 * 224 / 456) = 503 -> zero aspect distortion
+        assertEquals(224, portraitPlan.cropBounds.width)
+        assertEquals(224, portraitPlan.cropBounds.height)
+        assertEquals(0, portraitPlan.cropBounds.left)
+        // Center of [12%, 90%] = 51% of 503 = 256 -> cropTop = 256 - 112 = 144
+        assertEquals(144, portraitPlan.cropBounds.top)
+        assertEquals(368, portraitPlan.cropBounds.bottom)
+
+        // Tall 1080x2400 full center crop (no chrome bias)
+        val fullPortraitPlan = ElementCoverLayout.computeAspectPreservingViewportPlan(
+            srcWidth = 1080,
+            srcHeight = 2400,
+            targetSize = 224,
+            cropPortraitChrome = false
+        )
+        assertEquals(224, fullPortraitPlan.scaledWidth)
+        assertEquals(498, fullPortraitPlan.scaledHeight)
+        assertEquals(224, fullPortraitPlan.cropBounds.width)
+        assertEquals(224, fullPortraitPlan.cropBounds.height)
+        assertEquals((498 - 224) / 2, fullPortraitPlan.cropBounds.top)
+
+        // Landscape 2400x1080 -> scales height to 224, width to 498, center-crops 224x224
+        val landscapePlan = ElementCoverLayout.computeAspectPreservingViewportPlan(
+            srcWidth = 2400,
+            srcHeight = 1080,
+            targetSize = 224,
+            cropPortraitChrome = true
+        )
+        assertEquals(498, landscapePlan.scaledWidth)
+        assertEquals(224, landscapePlan.scaledHeight)
+        assertEquals(224, landscapePlan.cropBounds.width)
+        assertEquals(224, landscapePlan.cropBounds.height)
+        assertEquals((498 - 224) / 2, landscapePlan.cropBounds.left)
+        assertEquals(0, landscapePlan.cropBounds.top)
+
+        // Square 500x500 -> exact 224x224
+        val squarePlan = ElementCoverLayout.computeAspectPreservingViewportPlan(
+            srcWidth = 500,
+            srcHeight = 500,
+            targetSize = 224,
+            cropPortraitChrome = true
+        )
+        assertEquals(224, squarePlan.scaledWidth)
+        assertEquals(224, squarePlan.scaledHeight)
+        assertEquals(CoverBounds(0, 0, 224, 224), squarePlan.cropBounds)
+    }
+
+    @Test
+    fun shouldUseTargetedElementCover_routesFullscreenPagersAndDynamicVideoAdsToFullscreenOverlay() {
+        assertFalse(
+            ElementCoverLayout.shouldUseTargetedElementCover(
+                isTargetedCoverEnabled = true,
+                isFeedOrImageElementHit = true,
+                isExplicitDomainOrSearchUrl = false,
+                isIncognitoOrTamper = false,
+                isAlwaysPrivateBrowser = false,
+                isFullScreenOrPagerHit = true,
+                isDynamicVideoOrAdContext = false
+            )
+        )
+        assertFalse(
+            ElementCoverLayout.shouldUseTargetedElementCover(
+                isTargetedCoverEnabled = true,
+                isFeedOrImageElementHit = true,
+                isExplicitDomainOrSearchUrl = false,
+                isIncognitoOrTamper = false,
+                isAlwaysPrivateBrowser = false,
+                isFullScreenOrPagerHit = false,
+                isDynamicVideoOrAdContext = true
+            )
+        )
+    }
 }

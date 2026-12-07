@@ -424,6 +424,22 @@
       "hasEmbeddedWebOrAd": true,
       "expectedIsSocial": false,
       "expectedRevealingThreshold": 0.68
+    },
+    {
+      "id": "twitch_native_app_is_not_social",
+      "packageName": "tv.twitch.android.app",
+      "urlBarText": "",
+      "hasEmbeddedWebOrAd": false,
+      "expectedIsSocial": false,
+      "expectedRevealingThreshold": 0.68
+    },
+    {
+      "id": "game_playable_ad_not_social",
+      "packageName": "com.example.mobilegame",
+      "urlBarText": "",
+      "hasEmbeddedWebOrAd": true,
+      "expectedIsSocial": false,
+      "expectedRevealingThreshold": 0.68
     }
   ]
 }

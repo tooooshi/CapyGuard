@@ -243,15 +243,21 @@ describe('simulatorEngine', () => {
     expect(allowedSearch.shouldBlock).toBe(false);
   });
 
-  it('recognizes YouTube native and web contexts as social media and calibrates revealingThreshold', () => {
+  it('recognizes YouTube, Twitch, and embedded-ad contexts and calibrates revealingThreshold', () => {
     expect(isSocialMediaContext('com.google.android.youtube', '', false)).toBe(true);
     expect(isSocialMediaContext('com.android.chrome', 'https://www.youtube.com/shorts/abc', false)).toBe(true);
     expect(isSocialMediaContext('com.android.chrome', 'https://m.youtube.com/watch?v=123', false)).toBe(true);
     expect(isSocialMediaContext('com.android.chrome', 'https://youtu.be/xyz', false)).toBe(true);
     expect(isSocialMediaContext('com.android.chrome', 'https://www.google.com/search?q=youtube.com', true)).toBe(false);
+    expect(isSocialMediaContext('tv.twitch.android.app', '', false)).toBe(false);
+    expect(isSocialMediaContext('com.android.chrome', 'https://www.twitch.tv/demo', false)).toBe(false);
+    expect(isSocialMediaContext('com.example.mobilegame', '', true)).toBe(false);
 
     expect(getRevealingThreshold('com.google.android.youtube', '', false)).toBe(0.68);
     expect(getRevealingThreshold('com.android.chrome', 'https://www.youtube.com/shorts/abc', false)).toBe(0.68);
+    expect(getRevealingThreshold('tv.twitch.android.app', '', false)).toBe(0.68);
+    expect(getRevealingThreshold('com.android.chrome', 'https://www.twitch.tv/demo', false)).toBe(0.68);
+    expect(getRevealingThreshold('com.example.mobilegame', '', true)).toBe(0.68);
     expect(getRevealingThreshold('com.android.chrome', 'https://www.google.com/search?q=beach&udm=2', false)).toBe(0.55);
     expect(getRevealingThreshold('com.android.chrome', 'https://en.wikipedia.org/wiki/Beach', false)).toBe(0.68);
   });

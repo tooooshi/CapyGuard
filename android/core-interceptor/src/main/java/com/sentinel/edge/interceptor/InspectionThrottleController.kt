@@ -15,6 +15,7 @@ internal class InspectionThrottleController(
     private val mainHandler: Handler? = null,
     private val onTrailingBrowserInspect: (String) -> Unit = {},
     private val onMediaPulse: (String) -> Unit = {},
+    private val onDynamicConfirmationPulse: (String) -> Unit = {},
     private val clockMs: () -> Long = { SystemClock.elapsedRealtime() }
 ) {
 
@@ -46,6 +47,10 @@ internal class InspectionThrottleController(
         const val MEDIA_PULSE_DELAY_1_MS = 1200L
         const val MEDIA_PULSE_DELAY_2_MS = 2800L
 
+        // 2-frame confirmation window and quick re-probe delay for dynamic video / playable-ad surfaces
+        const val DYNAMIC_CONFIRMATION_WINDOW_MS = 4_500L
+        const val DYNAMIC_CONFIRMATION_PULSE_DELAY_MS = 650L
+
         // Grace period after user explicitly clicks "Not NSFW (Allow)"
         const val ALLOW_GRACE_PERIOD_MS = 15_000L
 
@@ -71,6 +76,12 @@ internal class InspectionThrottleController(
 
     @Volatile
     private var consecutiveSafeFrames = 0
+
+    @Volatile
+    private var pendingDynamicConfirmPkg: String? = null
+
+    @Volatile
+    private var pendingDynamicConfirmTimeMs = 0L
 
     private var allowGraceUntilMs = 0L
     private var partnerSettingsGraceUntilMs = 0L
@@ -98,6 +109,14 @@ internal class InspectionThrottleController(
         onMediaPulse(pkg)
     }
 
+    internal val dynamicConfirmPulseRunnable = Runnable {
+        val pkg = pendingDynamicConfirmPkg ?: return@Runnable
+        onDynamicConfirmationPulse(pkg)
+    }
+
+    val hasPendingDynamicConfirmation: Boolean
+        get() = pendingDynamicConfirmPkg != null
+
     fun now(): Long = clockMs()
 
     fun currentMonitoredPackage(): String = lastMonitoredPackage
@@ -119,6 +138,7 @@ internal class InspectionThrottleController(
 
     fun markInterception(now: Long = now()) {
         lastInterceptionTimeMs = now
+        clearDynamicVisualConfirmation()
     }
 
     fun markTreeInspected(now: Long = now()) {
@@ -131,6 +151,44 @@ internal class InspectionThrottleController(
 
     fun markSecureProbe(now: Long = now()) {
         lastSecureProbeTimeMs = now
+    }
+
+    /**
+     * Static/browser/photo surfaces confirm on frame #1 immediately.
+     * Dynamic video-streaming and non-primary playable-ad surfaces require 2 unsafe visual frames
+     * within [DYNAMIC_CONFIRMATION_WINDOW_MS], scheduling a quick confirmation re-probe on frame #1.
+     */
+    @Synchronized
+    fun evaluateDynamicVisualBlockConfirmation(
+        sourcePackage: String,
+        isDynamicSurface: Boolean,
+        now: Long = now()
+    ): Boolean {
+        if (!isDynamicSurface) {
+            clearDynamicVisualConfirmation()
+            return true
+        }
+        val prevPkg = pendingDynamicConfirmPkg
+        val prevTime = pendingDynamicConfirmTimeMs
+        if (prevPkg == sourcePackage &&
+            prevTime > 0L &&
+            (now - prevTime) <= DYNAMIC_CONFIRMATION_WINDOW_MS
+        ) {
+            clearDynamicVisualConfirmation()
+            return true
+        }
+        pendingDynamicConfirmPkg = sourcePackage
+        pendingDynamicConfirmTimeMs = now
+        mainHandler?.removeCallbacks(dynamicConfirmPulseRunnable)
+        mainHandler?.postDelayed(dynamicConfirmPulseRunnable, DYNAMIC_CONFIRMATION_PULSE_DELAY_MS)
+        return false
+    }
+
+    @Synchronized
+    private fun clearDynamicVisualConfirmation() {
+        pendingDynamicConfirmPkg = null
+        pendingDynamicConfirmTimeMs = 0L
+        mainHandler?.removeCallbacks(dynamicConfirmPulseRunnable)
     }
 
     fun shouldSkipStructuralProbe(eventType: Int, now: Long = now()): Boolean {
@@ -160,6 +218,12 @@ internal class InspectionThrottleController(
                 eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
             ) {
                 clearBrowserUrlCache()
+            }
+            if (sourcePackage != lastMonitoredPackage ||
+                eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
+            ) {
+                clearDynamicVisualConfirmation()
             }
             if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                 eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
@@ -296,6 +360,7 @@ internal class InspectionThrottleController(
         lastSecureProbeTimeMs == 0L || now - lastSecureProbeTimeMs >= MIN_SECURE_PROBE_INTERVAL_MS
 
     fun recordSafeFrame() {
+        clearDynamicVisualConfirmation()
         consecutiveSafeFrames++
     }
 
@@ -333,6 +398,7 @@ internal class InspectionThrottleController(
     fun cancelAll() {
         cancelTrailingBrowserInspection()
         cancelMediaPulses()
+        clearDynamicVisualConfirmation()
     }
 
     fun hasPendingTrailingBrowserInspection(): Boolean = pendingTrailingBrowserPkg != null

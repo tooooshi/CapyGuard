@@ -9,6 +9,10 @@ import android.view.Display
 import com.sentinel.edge.decision.CustomFilterManager
 import com.sentinel.edge.decision.DecisionEngine
 import com.sentinel.edge.decision.DecisionResult
+import com.sentinel.edge.decision.DecisionTrigger
+import com.sentinel.edge.decision.LastBlockedItem
+import com.sentinel.edge.decision.LastInspectionContext
+import com.sentinel.edge.ml.ClassificationResult
 import com.sentinel.edge.ml.TFLiteEmbeddingEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -37,7 +41,10 @@ internal class ScreenshotCapturePipeline(
             embedding: FloatArray?,
             similarity: Float,
             urlOrDomain: String? = null,
-            matchedSnippet: String? = null
+            matchedSnippet: String? = null,
+            classificationResult: ClassificationResult? = null,
+            decisionTrigger: DecisionTrigger? = null,
+            isDynamicSurface: Boolean = false
         )
         fun onSecureWindowDetected(sourcePackage: String, extractedText: String)
     }
@@ -82,7 +89,8 @@ internal class ScreenshotCapturePipeline(
         secureProbeOnly: Boolean = false,
         urlBarText: String = "",
         hasEmbeddedWebOrAd: Boolean = false,
-        mediaCandidates: List<MediaNodeCandidate> = emptyList()
+        mediaCandidates: List<MediaNodeCandidate> = emptyList(),
+        useDHashCache: Boolean = true
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             isEvaluatingFrame.set(false)
@@ -101,7 +109,8 @@ internal class ScreenshotCapturePipeline(
                         secureProbeOnly = secureProbeOnly,
                         urlBarText = urlBarText,
                         hasEmbeddedWebOrAd = hasEmbeddedWebOrAd,
-                        mediaCandidates = mediaCandidates
+                        mediaCandidates = mediaCandidates,
+                        useDHashCache = useDHashCache
                     )
                 }
 
@@ -123,7 +132,8 @@ internal class ScreenshotCapturePipeline(
         secureProbeOnly: Boolean,
         urlBarText: String,
         hasEmbeddedWebOrAd: Boolean,
-        mediaCandidates: List<MediaNodeCandidate>
+        mediaCandidates: List<MediaNodeCandidate>,
+        useDHashCache: Boolean
     ) {
         val hardwareBuffer = screenshotResult.hardwareBuffer
         val colorSpace = screenshotResult.colorSpace
@@ -140,19 +150,28 @@ internal class ScreenshotCapturePipeline(
                 return
             }
 
-            val isBrowserOrWebView = BlockOverlayManager.isBrowserPackage(sourcePackage) || hasEmbeddedWebOrAd
+            val isBrowserPkg = BlockOverlayManager.isBrowserPackage(sourcePackage)
+            val isPrimaryVisualPkg = SentinelAccessibilityService.isMonitoredVisualPackage(sourcePackage)
+            val isBrowserOrCustomTab = isBrowserPkg || (hasEmbeddedWebOrAd && urlBarText.isNotBlank())
             val isSocialContext = DecisionEngine.isSocialMediaContext(sourcePackage, urlBarText, hasEmbeddedWebOrAd)
+            val isDynamicSurface = DecisionEngine.isDynamicVideoOrPlayableAdContext(
+                packageName = sourcePackage,
+                urlBarText = urlBarText,
+                isPrimaryVisualPkg = isPrimaryVisualPkg,
+                hasEmbeddedWebOrAd = hasEmbeddedWebOrAd
+            )
 
             val multiRegionTargets = extractMultiRegionCrops(
                 hwBitmap = hwBitmap,
-                isBrowserOrWebView = isBrowserOrWebView,
+                isBrowserOrWebView = isBrowserOrCustomTab,
                 isSocialContext = isSocialContext,
+                isDynamicSurface = isDynamicSurface,
                 mediaCandidates = mediaCandidates
             )
             if (multiRegionTargets.isNotEmpty()) {
                 val fullViewportBitmap = extractSingleFrameBitmap(
                     hwBitmap = hwBitmap,
-                    isBrowserOrSocial = isBrowserOrWebView || isSocialContext
+                    isBrowserOrSocial = isBrowserOrCustomTab || isSocialContext
                 )
                 val combinedTargets = if (fullViewportBitmap != null) {
                     val fullRegion = InspectionRegion<MediaNodeCandidate>(
@@ -171,16 +190,17 @@ internal class ScreenshotCapturePipeline(
                     extractedText = extractedText,
                     urlBarText = urlBarText,
                     hasEmbeddedWebOrAd = hasEmbeddedWebOrAd,
-                    isFeedOrImageElementContext = isSocialContext ||
-                        isBrowserOrWebView ||
-                        SentinelAccessibilityService.isMonitoredVisualPackage(sourcePackage)
+                    screenWidth = hwBitmap.width,
+                    screenHeight = hwBitmap.height,
+                    isFeedOrImageElementContext = isSocialContext || isBrowserOrCustomTab || isPrimaryVisualPkg,
+                    isDynamicSurface = isDynamicSurface
                 )
                 return
             }
 
             val finalBitmap = extractSingleFrameBitmap(
                 hwBitmap = hwBitmap,
-                isBrowserOrSocial = isBrowserOrWebView || isSocialContext
+                isBrowserOrSocial = isBrowserOrCustomTab || isSocialContext
             )
             if (finalBitmap != null) {
                 processScreenBuffer(
@@ -188,7 +208,9 @@ internal class ScreenshotCapturePipeline(
                     sourcePackage = sourcePackage,
                     extractedText = extractedText,
                     urlBarText = urlBarText,
-                    hasEmbeddedWebOrAd = hasEmbeddedWebOrAd
+                    hasEmbeddedWebOrAd = hasEmbeddedWebOrAd,
+                    useDHashCache = useDHashCache,
+                    isDynamicSurface = isDynamicSurface
                 )
             } else {
                 isEvaluatingFrame.set(false)
@@ -206,8 +228,12 @@ internal class ScreenshotCapturePipeline(
         hwBitmap: Bitmap,
         isBrowserOrWebView: Boolean,
         isSocialContext: Boolean,
+        isDynamicSurface: Boolean,
         mediaCandidates: List<MediaNodeCandidate>
     ): List<CropEvaluationTarget> {
+        if (isDynamicSurface) {
+            return emptyList()
+        }
         val useMultiRegion = customFilterManager.isTargetedElementCoverEnabled() &&
             (isBrowserOrWebView || isSocialContext || mediaCandidates.isNotEmpty())
         if (!useMultiRegion || hwBitmap.width <= 0 || hwBitmap.height <= 0) {
@@ -286,32 +312,26 @@ internal class ScreenshotCapturePipeline(
     }
 
     private fun extractSingleFrameBitmap(hwBitmap: Bitmap, isBrowserOrSocial: Boolean): Bitmap? {
-        val shouldCropChrome = isBrowserOrSocial && hwBitmap.height > hwBitmap.width
-        val targetWidth = TFLiteEmbeddingEngine.INPUT_WIDTH
-        val targetHeight = if (shouldCropChrome) {
-            // Preserve feed viewport aspect ratio by scaling so the middle 75% is 224px tall
-            (TFLiteEmbeddingEngine.INPUT_HEIGHT / 0.75f).toInt()
-        } else {
-            TFLiteEmbeddingEngine.INPUT_HEIGHT
-        }
+        val plan = ElementCoverLayout.computeAspectPreservingViewportPlan(
+            srcWidth = hwBitmap.width,
+            srcHeight = hwBitmap.height,
+            targetSize = TFLiteEmbeddingEngine.INPUT_WIDTH,
+            cropPortraitChrome = isBrowserOrSocial
+        )
 
         var scaledHw: Bitmap? = null
         var softwareBitmap: Bitmap? = null
         try {
-            scaledHw = Bitmap.createScaledBitmap(hwBitmap, targetWidth, targetHeight, true)
-            softwareBitmap = scaledHw.copy(Bitmap.Config.ARGB_8888, false)
-            if (shouldCropChrome &&
-                softwareBitmap != null &&
-                softwareBitmap.height >= TFLiteEmbeddingEngine.INPUT_HEIGHT
-            ) {
-                val cropTop = (softwareBitmap.height * 0.15f).toInt()
-                    .coerceIn(0, softwareBitmap.height - TFLiteEmbeddingEngine.INPUT_HEIGHT)
+            scaledHw = Bitmap.createScaledBitmap(hwBitmap, plan.scaledWidth, plan.scaledHeight, true)
+            softwareBitmap = scaledHw.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+            val crop = plan.cropBounds
+            if (softwareBitmap.width >= crop.right && softwareBitmap.height >= crop.bottom) {
                 val cropped = Bitmap.createBitmap(
                     softwareBitmap,
-                    0,
-                    cropTop,
-                    TFLiteEmbeddingEngine.INPUT_WIDTH,
-                    TFLiteEmbeddingEngine.INPUT_HEIGHT
+                    crop.left,
+                    crop.top,
+                    crop.width,
+                    crop.height
                 )
                 if (cropped === softwareBitmap) {
                     val copied = softwareBitmap.copy(Bitmap.Config.ARGB_8888, false)
@@ -340,7 +360,10 @@ internal class ScreenshotCapturePipeline(
         extractedText: String,
         urlBarText: String,
         hasEmbeddedWebOrAd: Boolean,
-        isFeedOrImageElementContext: Boolean
+        screenWidth: Int,
+        screenHeight: Int,
+        isFeedOrImageElementContext: Boolean,
+        isDynamicSurface: Boolean
     ) {
         serviceScope.launch {
             try {
@@ -353,7 +376,8 @@ internal class ScreenshotCapturePipeline(
                         skipFastPath = true,
                         urlBarText = urlBarText,
                         hasEmbeddedWebOrAd = hasEmbeddedWebOrAd,
-                        useDHashCache = false
+                        useDHashCache = false,
+                        recordInterception = false
                     )
                     if (decision.shouldBlock) {
                         blockedHits.add(BlockedRegionHit(region = target.region, decision = decision))
@@ -367,16 +391,24 @@ internal class ScreenshotCapturePipeline(
 
                 callbacks.onUnsafeFrame()
                 val specificHits = blockedHits.filter { it.region.id != FULL_VIEWPORT_REGION_ID }
+                val isFullScreenOrPagerHit = specificHits.isNotEmpty() && specificHits.all { hit ->
+                    ElementCoverLayout.isVerticalPagerCover(hit.region.bounds, screenWidth, screenHeight)
+                }
                 val useTargetedCover = specificHits.isNotEmpty() &&
                     ElementCoverLayout.shouldUseTargetedElementCover(
                         isTargetedCoverEnabled = customFilterManager.isTargetedElementCoverEnabled(),
                         isFeedOrImageElementHit = isFeedOrImageElementContext,
                         isExplicitDomainOrSearchUrl = false,
                         isIncognitoOrTamper = false,
-                        isAlwaysPrivateBrowser = BlockOverlayManager.isAlwaysPrivateBrowser(sourcePackage)
+                        isAlwaysPrivateBrowser = BlockOverlayManager.isAlwaysPrivateBrowser(sourcePackage),
+                        isFullScreenOrPagerHit = isFullScreenOrPagerHit,
+                        isDynamicVideoOrAdContext = isDynamicSurface
                     )
 
+                val primaryHit = specificHits.firstOrNull() ?: blockedHits.first()
                 if (useTargetedCover) {
+                    customFilterManager.recordInterception()
+                    recordTargetedHitContext(primaryHit.decision)
                     val requests = specificHits.map { hit ->
                         val b = hit.region.bounds
                         BlockOverlayManager.ElementCoverRequest(
@@ -388,14 +420,16 @@ internal class ScreenshotCapturePipeline(
                     }
                     callbacks.onTargetedCoversReady(sourcePackage, requests)
                 } else {
-                    val primaryHit = specificHits.firstOrNull() ?: blockedHits.first()
                     callbacks.onBlockTriggered(
                         reason = primaryHit.decision.reason,
                         sourcePackage = sourcePackage,
                         embedding = primaryHit.decision.capturedEmbedding,
                         similarity = primaryHit.decision.similarityScore,
                         urlOrDomain = primaryHit.decision.urlOrDomain,
-                        matchedSnippet = primaryHit.decision.matchedSnippet
+                        matchedSnippet = primaryHit.decision.matchedSnippet,
+                        classificationResult = primaryHit.decision.classificationResult,
+                        decisionTrigger = primaryHit.decision.trigger,
+                        isDynamicSurface = isDynamicSurface
                     )
                 }
             } catch (e: Exception) {
@@ -414,7 +448,9 @@ internal class ScreenshotCapturePipeline(
         sourcePackage: String,
         extractedText: String,
         urlBarText: String = "",
-        hasEmbeddedWebOrAd: Boolean = false
+        hasEmbeddedWebOrAd: Boolean = false,
+        useDHashCache: Boolean = true,
+        isDynamicSurface: Boolean = false
     ) {
         serviceScope.launch {
             try {
@@ -425,7 +461,9 @@ internal class ScreenshotCapturePipeline(
                     contextText = extractedText,
                     skipFastPath = true,
                     urlBarText = urlBarText,
-                    hasEmbeddedWebOrAd = hasEmbeddedWebOrAd
+                    hasEmbeddedWebOrAd = hasEmbeddedWebOrAd,
+                    useDHashCache = useDHashCache,
+                    recordInterception = false
                 )
                 if (decision.shouldBlock) {
                     callbacks.onUnsafeFrame()
@@ -435,7 +473,10 @@ internal class ScreenshotCapturePipeline(
                         embedding = decision.capturedEmbedding,
                         similarity = decision.similarityScore,
                         urlOrDomain = decision.urlOrDomain,
-                        matchedSnippet = decision.matchedSnippet
+                        matchedSnippet = decision.matchedSnippet,
+                        classificationResult = decision.classificationResult,
+                        decisionTrigger = decision.trigger,
+                        isDynamicSurface = isDynamicSurface
                     )
                 } else {
                     callbacks.onSafeFrame()
@@ -447,5 +488,22 @@ internal class ScreenshotCapturePipeline(
                 isEvaluatingFrame.set(false)
             }
         }
+    }
+
+    private fun recordTargetedHitContext(decision: DecisionResult) {
+        LastInspectionContext.set(
+            LastBlockedItem(
+                timestamp = System.currentTimeMillis(),
+                trigger = decision.trigger,
+                reason = decision.reason,
+                sourcePackage = decision.sourcePackage,
+                classification = decision.classificationResult,
+                embedding = decision.capturedEmbedding,
+                matchedVectorId = decision.matchedVectorId,
+                similarityScore = decision.similarityScore,
+                urlOrDomain = decision.urlOrDomain,
+                matchedSnippet = decision.matchedSnippet
+            )
+        )
     }
 }

@@ -6,6 +6,17 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.20.6] - 2026-12-07 (`versionCode = 64`)
+### Fixed
+- **Visual False-Positive Mitigation on YouTube Shorts, Vertical Video & Playable Game Ads (`:core-decision`, `:core-interceptor`, `extension/`)**:
+  - Replaced non-uniform `~1.7x` portrait squashing in `ScreenshotCapturePipeline.extractSingleFrameBitmap` with uniform aspect-preserving scaling + viewport cropping via `ElementCoverLayout.computeAspectPreservingViewportPlan`.
+  - Decoupled non-social embedded Ad-SDK / WebView containers (`hasEmbeddedWebOrAd`) from `0.55` social photo-feed thresholds in `DecisionPatterns.isSocialMediaContext` / `simulatorEngine.ts`, added Twitch to video-streaming contexts, disabled `2x2` quadrant slicing on dynamic video/playable-ad surfaces, and added a cartoon/3D playable-ad `hentai` guard (`> 0.94`) in `DecisionEngine.evaluateScreenFrameCore`.
+  - Added scoped 2-frame visual confirmation (`InspectionThrottleController.evaluateDynamicVisualBlockConfirmation`, `650ms` pulse re-probe bypassing `dHash` cache) for dynamic video and non-primary playable-ad surfaces while keeping instant 1-frame blocking on static images, browsers, and photo feeds.
+  - Routed fullscreen vertical pagers and dynamic video/ad surfaces away from non-touchable element covers to the fullscreen Zen Shield overlay, unlocked the 15s **"Not NSFW (Allow)"** escape hatch on probabilistic ML visual blocks, and preserved 5-class ML scores in `LastInspectionContext`.
+- **"Not NSFW" False-Positive Safe-Pattern Training & Shared Vector Memory Cache (`:core-learning`, `:core-ml`, `:core-decision`, `:core-interceptor`, `:app`)**:
+  - Converted `VectorStoreRepository.create(context)` into a process-wide singleton with lazy `ensureCacheWarmedUp()` so UI training and `SentinelAccessibilityService` share a single synchronized in-memory cache.
+  - Added `learnFalsePositiveSafe()` and `isKnownSafeMatch()` (`USER_CONFIRMED_SAFE` embeddings) so pressing **"Not NSFW"** clears conflicting NSFW patterns, saves a normalized safe pattern, updates the training counter immediately, and automatically allows matching visual patterns in `DecisionEngine.evaluateScreenFrameCore`.
+
 ## [0.20.5] - 2026-12-06 (`versionCode = 63`)
 ### Fixed
 - fix: add GitHub bug reporting button and options dialog on Advanced tab (Fixes #35) (#36)

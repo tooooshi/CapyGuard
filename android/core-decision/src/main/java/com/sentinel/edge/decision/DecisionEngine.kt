@@ -64,6 +64,19 @@ class DecisionEngine(
         ): Boolean =
             DecisionPatterns.isVideoStreamingContext(packageName, urlBarText)
 
+        fun isDynamicVideoOrPlayableAdContext(
+            packageName: String,
+            urlBarText: String = "",
+            isPrimaryVisualPkg: Boolean = false,
+            hasEmbeddedWebOrAd: Boolean = false
+        ): Boolean =
+            DecisionPatterns.isDynamicVideoOrPlayableAdContext(
+                packageName = packageName,
+                urlBarText = urlBarText,
+                isPrimaryVisualPkg = isPrimaryVisualPkg,
+                hasEmbeddedWebOrAd = hasEmbeddedWebOrAd
+            )
+
         fun isSearchEngineQueryOrMediaUrl(urlBarText: String): Boolean =
             DecisionPatterns.isSearchEngineQueryOrMediaUrl(urlBarText)
 
@@ -417,18 +430,49 @@ class DecisionEngine(
             lookupMemoryMatch: (FloatArray, Float) -> com.sentinel.edge.learning.MemoryMatchDecision = { _, _ ->
                 com.sentinel.edge.learning.MemoryMatchDecision(isMatch = false)
             },
+            lookupSafeMatch: (FloatArray, Float) -> com.sentinel.edge.learning.MemoryMatchDecision = { _, _ ->
+                com.sentinel.edge.learning.MemoryMatchDecision(isMatch = false)
+            },
             startTime: Long = System.currentTimeMillis()
         ): DecisionResult {
             val isSocialApp = isSocialMediaContext(sourcePackage, urlBarText, hasEmbeddedWebOrAd)
             val isVideoStreaming = isVideoStreamingContext(sourcePackage, urlBarText)
             val resolvedUrlOrDomain = extractUrlOrDomain(urlBarText)
 
-            // Case A: Hard Block (Porn or Hentai > 0.85, or > 0.72 during Night Owl hours)
-            val hardBlockThreshold = if (isNightWatch) 0.72f else 0.85f
-            if (classification.zone == InferenceZone.HARD_BLOCK ||
-                classification.porn > hardBlockThreshold ||
-                classification.hentai > hardBlockThreshold
-            ) {
+            if (classification.embedding.isNotEmpty()) {
+                val safeMatch = lookupSafeMatch(
+                    classification.embedding,
+                    VectorStoreRepository.SAFE_SIMILARITY_THRESHOLD
+                )
+                if (safeMatch.isMatch) {
+                    return DecisionResult(
+                        shouldBlock = false,
+                        trigger = DecisionTrigger.NONE,
+                        reason = "Allowed by Learned Safe Pattern (${(safeMatch.bestSimilarity * 100).toInt()}% match)",
+                        classificationResult = classification,
+                        similarityScore = safeMatch.bestSimilarity,
+                        evaluatedInMs = System.currentTimeMillis() - startTime,
+                        sourcePackage = sourcePackage,
+                        capturedEmbedding = classification.embedding,
+                        matchedVectorId = safeMatch.matchedEntityId,
+                        urlOrDomain = resolvedUrlOrDomain
+                    )
+                }
+            }
+
+            val isCartoonGameAdHeuristic = !isSocialApp &&
+                hasEmbeddedWebOrAd &&
+                classification.drawings >= 0.15f &&
+                classification.sexy < 0.05f &&
+                classification.porn < 0.25f
+
+            // Case A: Hard Block (Porn > 0.85, Hentai > 0.85; > 0.72 during Night Owl; > 0.94 for cartoon/3D playable ads)
+            val pornHardBlockThreshold = if (isNightWatch) 0.72f else 0.85f
+            val hentaiHardBlockThreshold = if (isCartoonGameAdHeuristic) 0.94f else pornHardBlockThreshold
+            val hardBlockTriggered = classification.porn > pornHardBlockThreshold ||
+                classification.hentai > hentaiHardBlockThreshold ||
+                (!isCartoonGameAdHeuristic && classification.zone == InferenceZone.HARD_BLOCK)
+            if (hardBlockTriggered) {
                 val dominantClass = if (classification.porn > classification.hentai) "Porn" else "Hentai"
                 val score = maxOf(classification.porn, classification.hentai)
                 return DecisionResult(
@@ -582,7 +626,8 @@ class DecisionEngine(
         skipFastPath: Boolean = false,
         urlBarText: String = "",
         hasEmbeddedWebOrAd: Boolean = false,
-        useDHashCache: Boolean = true
+        useDHashCache: Boolean = true,
+        recordInterception: Boolean = true
     ): DecisionResult = withContext(Dispatchers.Default) {
         val startTime = System.currentTimeMillis()
         val isNightWatch = customFilterManager?.isNightWatchCurrentlyActive() == true
@@ -609,7 +654,7 @@ class DecisionEngine(
                     urlOrDomain = extractUrlOrDomain(urlBarText),
                     matchedSnippet = fastPath.matchedKeyword?.take(120)
                 )
-                updateLastBlockedContext(result)
+                recordScreenFrameOutcome(result, recordInterception)
                 return@withContext result
             }
         }
@@ -631,10 +676,19 @@ class DecisionEngine(
             lookupMemoryMatch = { embedding, threshold ->
                 vectorStore.isKnownNsfwMatch(embedding, threshold = threshold)
             },
+            lookupSafeMatch = { embedding, threshold ->
+                vectorStore.isKnownSafeMatch(embedding, threshold = threshold)
+            },
             startTime = startTime
         )
-        updateLastBlockedContext(result)
+        recordScreenFrameOutcome(result, recordInterception)
         return@withContext result
+    }
+
+    internal fun recordScreenFrameOutcome(result: DecisionResult, recordInterception: Boolean) {
+        if (recordInterception) {
+            updateLastBlockedContext(result)
+        }
     }
 
     private fun updateLastBlockedContext(result: DecisionResult) {

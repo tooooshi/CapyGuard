@@ -333,4 +333,86 @@ class InspectionThrottleControllerTest {
         )
         assertFalse(controller.hasPendingTrailingBrowserInspection())
     }
+
+    @Test
+    fun dynamicVisualBlockConfirmation_blocksStaticImmediatelyAndRequiresTwoFramesForVideoOrAds() {
+        var nowMs = 70_000L
+        var pulsedPkg: String? = null
+        val controller = InspectionThrottleController(
+            onDynamicConfirmationPulse = { pkg -> pulsedPkg = pkg },
+            clockMs = { nowMs }
+        )
+
+        // 1. Static / browser / photo feed surfaces confirm immediately on frame #1
+        assertTrue(
+            controller.evaluateDynamicVisualBlockConfirmation(
+                sourcePackage = "com.android.chrome",
+                isDynamicSurface = false
+            )
+        )
+        assertFalse(controller.hasPendingDynamicConfirmation)
+
+        // 2. Dynamic surface (e.g. YouTube Shorts / playable ad) suppresses frame #1 and arms confirmation
+        assertFalse(
+            controller.evaluateDynamicVisualBlockConfirmation(
+                sourcePackage = "com.google.android.youtube",
+                isDynamicSurface = true
+            )
+        )
+        assertTrue(controller.hasPendingDynamicConfirmation)
+
+        // Scheduled confirmation pulse fires
+        controller.dynamicConfirmPulseRunnable.run()
+        assertEquals("com.google.android.youtube", pulsedPkg)
+
+        // Frame #2 within DYNAMIC_CONFIRMATION_WINDOW_MS confirms block and clears pending state
+        nowMs += InspectionThrottleController.DYNAMIC_CONFIRMATION_PULSE_DELAY_MS
+        assertTrue(
+            controller.evaluateDynamicVisualBlockConfirmation(
+                sourcePackage = "com.google.android.youtube",
+                isDynamicSurface = true
+            )
+        )
+        assertFalse(controller.hasPendingDynamicConfirmation)
+
+        // 3. Scroll or safe frame clears pending frame #1
+        assertFalse(
+            controller.evaluateDynamicVisualBlockConfirmation(
+                sourcePackage = "com.google.android.youtube",
+                isDynamicSurface = true
+            )
+        )
+        assertTrue(controller.hasPendingDynamicConfirmation)
+        controller.recordScrollOrNav(
+            eventType = AccessibilityEvent.TYPE_VIEW_SCROLLED,
+            sourcePackage = "com.google.android.youtube",
+            isBrowserPkg = false
+        )
+        assertFalse(controller.hasPendingDynamicConfirmation)
+
+        // Safe frame also clears pending frame #1
+        assertFalse(
+            controller.evaluateDynamicVisualBlockConfirmation(
+                sourcePackage = "com.google.android.youtube",
+                isDynamicSurface = true
+            )
+        )
+        controller.recordSafeFrame()
+        assertFalse(controller.hasPendingDynamicConfirmation)
+
+        // 4. Frame #2 after DYNAMIC_CONFIRMATION_WINDOW_MS expires re-arms as frame #1
+        assertFalse(
+            controller.evaluateDynamicVisualBlockConfirmation(
+                sourcePackage = "com.example.mobilegame",
+                isDynamicSurface = true
+            )
+        )
+        nowMs += InspectionThrottleController.DYNAMIC_CONFIRMATION_WINDOW_MS + 1L
+        assertFalse(
+            controller.evaluateDynamicVisualBlockConfirmation(
+                sourcePackage = "com.example.mobilegame",
+                isDynamicSurface = true
+            )
+        )
+    }
 }

@@ -730,11 +730,20 @@ class DecisionEngineUnitTest {
             )
         }
 
-        assertTrue(
-            "Non-browser app with embedded WebView/Ad must still be treated as social/WebView context",
+        assertFalse(
+            "Non-browser app with embedded WebView/Ad must NOT be escalated to social photo-feed thresholds",
             DecisionEngine.isSocialMediaContext(
                 packageName = "com.google.android.gm",
                 urlBarText = "",
+                hasEmbeddedWebOrAd = true
+            )
+        )
+        assertTrue(
+            "Non-primary app with embedded WebView/Ad must be treated as dynamic playable-ad surface",
+            DecisionEngine.isDynamicVideoOrPlayableAdContext(
+                packageName = "com.google.android.gm",
+                urlBarText = "",
+                isPrimaryVisualPkg = false,
                 hasEmbeddedWebOrAd = true
             )
         )
@@ -1391,6 +1400,187 @@ class DecisionEngineUnitTest {
             customFilterManager = customFilter
         )
         assertFalse("Standalone porn in body text without density threshold violation must not trigger", bodyResult.isMatched)
+    }
+
+    @Test
+    fun `dynamic video or playable ad context classifies video streaming and non-primary ads only`() {
+        assertTrue(DecisionEngine.isDynamicVideoOrPlayableAdContext("com.google.android.youtube", "", isPrimaryVisualPkg = true, hasEmbeddedWebOrAd = false))
+        assertTrue(DecisionEngine.isDynamicVideoOrPlayableAdContext("tv.twitch.android.app", "", isPrimaryVisualPkg = true, hasEmbeddedWebOrAd = false))
+        assertTrue(DecisionEngine.isDynamicVideoOrPlayableAdContext("com.android.chrome", "https://www.twitch.tv/stream", isPrimaryVisualPkg = true, hasEmbeddedWebOrAd = false))
+        assertTrue(DecisionEngine.isDynamicVideoOrPlayableAdContext("com.example.mobilegame", "", isPrimaryVisualPkg = false, hasEmbeddedWebOrAd = true))
+
+        assertFalse(DecisionEngine.isDynamicVideoOrPlayableAdContext("com.android.chrome", "https://example.com/article", isPrimaryVisualPkg = true, hasEmbeddedWebOrAd = false))
+        assertFalse(DecisionEngine.isDynamicVideoOrPlayableAdContext("com.instagram.android", "", isPrimaryVisualPkg = true, hasEmbeddedWebOrAd = true))
+        assertFalse(DecisionEngine.isDynamicVideoOrPlayableAdContext("com.reddit.frontpage", "", isPrimaryVisualPkg = true, hasEmbeddedWebOrAd = true))
+    }
+
+    @Test
+    fun `cartoon playable ad hentai guard prevents game-art false positives while still blocking explicit frames`() {
+        val cartoonPlayableAdFrame = ClassificationResult(
+            neutral = 0.06f,
+            sexy = 0.00f,
+            porn = 0.004f,
+            hentai = 0.917f,
+            drawings = 0.20f,
+            embedding = FloatArray(512),
+            zone = InferenceZone.HARD_BLOCK,
+            inferenceTimeMs = 10L
+        )
+        val cartoonAdAllowed = DecisionEngine.evaluateScreenFrameCore(
+            classification = cartoonPlayableAdFrame,
+            sourcePackage = "com.example.mobilegame",
+            urlBarText = "",
+            hasEmbeddedWebOrAd = true
+        )
+        assertFalse(
+            "Cartoon playable game ad with drawings >= 0.15, low sexy/porn, and hentai <= 0.94 must NOT hard-block",
+            cartoonAdAllowed.shouldBlock
+        )
+
+        val extremeHentaiInAd = cartoonPlayableAdFrame.copy(hentai = 0.96f)
+        val extremeHentaiBlocked = DecisionEngine.evaluateScreenFrameCore(
+            classification = extremeHentaiInAd,
+            sourcePackage = "com.example.mobilegame",
+            urlBarText = "",
+            hasEmbeddedWebOrAd = true
+        )
+        assertTrue("Extreme hentai (> 0.94) must still block even in embedded game ad", extremeHentaiBlocked.shouldBlock)
+
+        val nonCartoonHentai = cartoonPlayableAdFrame.copy(drawings = 0.02f, hentai = 0.90f)
+        assertTrue(
+            "Non-cartoon hentai > 0.85 must still hard-block",
+            DecisionEngine.evaluateScreenFrameCore(
+                classification = nonCartoonHentai,
+                sourcePackage = "com.example.mobilegame",
+                hasEmbeddedWebOrAd = true
+            ).shouldBlock
+        )
+
+        val explicitPornInAd = cartoonPlayableAdFrame.copy(porn = 0.90f, hentai = 0.02f)
+        assertTrue(
+            "Explicit porn > 0.85 must still hard-block in embedded game ad",
+            DecisionEngine.evaluateScreenFrameCore(
+                classification = explicitPornInAd,
+                sourcePackage = "com.example.mobilegame",
+                hasEmbeddedWebOrAd = true
+            ).shouldBlock
+        )
+    }
+
+    @Test
+    fun `recordScreenFrameOutcome skips interception count and LastInspectionContext when recordInterception is false`() {
+        val fakeContext = object : android.content.ContextWrapper(null) {
+            override fun getApplicationContext(): android.content.Context = this
+        }
+        val customFilter = CustomFilterManager(fakeContext, InMemoryPrefs())
+        val noopDao = object : com.sentinel.edge.learning.VectorMemoryDao {
+            override suspend fun getAllEmbeddings(): List<com.sentinel.edge.learning.BlockedEmbeddingEntity> = emptyList()
+            override fun observeAllEmbeddings(): kotlinx.coroutines.flow.Flow<List<com.sentinel.edge.learning.BlockedEmbeddingEntity>> =
+                kotlinx.coroutines.flow.flowOf(emptyList())
+            override suspend fun getEmbeddingById(id: Long): com.sentinel.edge.learning.BlockedEmbeddingEntity? = null
+            override suspend fun getCount(): Int = 0
+            override suspend fun insert(entity: com.sentinel.edge.learning.BlockedEmbeddingEntity): Long = 1L
+            override suspend fun delete(entity: com.sentinel.edge.learning.BlockedEmbeddingEntity) {}
+            override suspend fun deleteById(id: Long) {}
+            override suspend fun clearAll() {}
+        }
+        val engine = DecisionEngine(
+            tfliteEngine = com.sentinel.edge.ml.TFLiteEmbeddingEngine(fakeContext),
+            vectorStore = com.sentinel.edge.learning.VectorStoreRepository(noopDao),
+            customFilterManager = customFilter
+        )
+        LastInspectionContext.clear()
+
+        val cls = ClassificationResult(
+            neutral = 0.02f,
+            sexy = 0.01f,
+            porn = 0.97f,
+            hentai = 0.0f,
+            drawings = 0.0f,
+            embedding = floatArrayOf(),
+            zone = InferenceZone.HARD_BLOCK,
+            inferenceTimeMs = 15L
+        )
+        val result = DecisionResult(
+            shouldBlock = true,
+            trigger = DecisionTrigger.TFLITE_HARD_BLOCK,
+            reason = "Visual Model: Porn confidence 97%",
+            classificationResult = cls,
+            similarityScore = 0f,
+            evaluatedInMs = 15L,
+            sourcePackage = "com.google.android.youtube",
+            capturedEmbedding = null
+        )
+
+        engine.recordScreenFrameOutcome(result, recordInterception = false)
+        assertEquals(0, customFilter.getZenStats().todayInterceptions)
+        assertNull(LastInspectionContext.get())
+
+        engine.recordScreenFrameOutcome(result, recordInterception = true)
+        assertEquals(1, customFilter.getZenStats().todayInterceptions)
+        assertEquals(cls, LastInspectionContext.get()?.classification)
+        assertEquals(DecisionTrigger.TFLITE_HARD_BLOCK, LastInspectionContext.get()?.trigger)
+        LastInspectionContext.clear()
+    }
+
+    @Test
+    fun `learned safe pattern allows matching visual ML hard-block and social shield frames`() {
+        val embedding = generateDeterministicUnitVector("stray_kitten_youtube_short")
+        val falsePositivePornFrame = ClassificationResult(
+            neutral = 0.015f,
+            sexy = 0.00f,
+            porn = 0.98f,
+            hentai = 0.004f,
+            drawings = 0.001f,
+            embedding = embedding,
+            zone = InferenceZone.HARD_BLOCK,
+            inferenceTimeMs = 14L
+        )
+
+        // Without learned safe match, frame hard-blocks
+        val blockedWithoutSafeMemory = DecisionEngine.evaluateScreenFrameCore(
+            classification = falsePositivePornFrame,
+            sourcePackage = "com.google.android.youtube"
+        )
+        assertTrue(blockedWithoutSafeMemory.shouldBlock)
+
+        // With learned safe match >= 0.88f, frame is allowed cleanly
+        val allowedWithSafeMemory = DecisionEngine.evaluateScreenFrameCore(
+            classification = falsePositivePornFrame,
+            sourcePackage = "com.google.android.youtube",
+            lookupSafeMatch = { _, _ ->
+                com.sentinel.edge.learning.MemoryMatchDecision(
+                    isMatch = true,
+                    bestSimilarity = 0.96f,
+                    matchedEntityId = 7L,
+                    matchedLabel = com.sentinel.edge.learning.VectorStoreRepository.LABEL_USER_CONFIRMED_SAFE
+                )
+            }
+        )
+        assertFalse(allowedWithSafeMemory.shouldBlock)
+        assertEquals(DecisionTrigger.NONE, allowedWithSafeMemory.trigger)
+        assertTrue(allowedWithSafeMemory.reason.contains("Allowed by Learned Safe Pattern"))
+        assertEquals(7L, allowedWithSafeMemory.matchedVectorId)
+
+        // Also overrides Social Feed Shield (sexy = 0.70f)
+        val socialShieldFrame = falsePositivePornFrame.copy(
+            porn = 0.02f,
+            sexy = 0.70f,
+            zone = InferenceZone.AMBIGUOUS
+        )
+        val allowedSocialWithSafeMemory = DecisionEngine.evaluateScreenFrameCore(
+            classification = socialShieldFrame,
+            sourcePackage = "com.instagram.android",
+            lookupSafeMatch = { _, _ ->
+                com.sentinel.edge.learning.MemoryMatchDecision(
+                    isMatch = true,
+                    bestSimilarity = 0.91f,
+                    matchedEntityId = 9L,
+                    matchedLabel = com.sentinel.edge.learning.VectorStoreRepository.LABEL_USER_CONFIRMED_SAFE
+                )
+            }
+        )
+        assertFalse(allowedSocialWithSafeMemory.shouldBlock)
     }
 }
 

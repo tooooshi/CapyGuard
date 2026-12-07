@@ -14,8 +14,10 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.sentinel.edge.decision.CustomFilterManager
 import com.sentinel.edge.decision.DecisionEngine
+import com.sentinel.edge.decision.DecisionTrigger
 import com.sentinel.edge.decision.ScriptureGateManager
 import com.sentinel.edge.learning.VectorStoreRepository
+import com.sentinel.edge.ml.ClassificationResult
 import com.sentinel.edge.ml.TFLiteEmbeddingEngine
 import com.sentinel.edge.policy.AccountabilityPasscodeManager
 import com.sentinel.edge.policy.PartnerWebhookManager
@@ -78,7 +80,8 @@ class SentinelAccessibilityService : AccessibilityService() {
     private val throttle = InspectionThrottleController(
         mainHandler = mainHandler,
         onTrailingBrowserInspect = ::runSettledBrowserInspection,
-        onMediaPulse = ::runMediaPulse
+        onMediaPulse = ::runMediaPulse,
+        onDynamicConfirmationPulse = ::runDynamicConfirmationPulse
     )
 
     private lateinit var tfliteEngine: TFLiteEmbeddingEngine
@@ -141,15 +144,25 @@ class SentinelAccessibilityService : AccessibilityService() {
             embedding: FloatArray?,
             similarity: Float,
             urlOrDomain: String?,
-            matchedSnippet: String?
+            matchedSnippet: String?,
+            classificationResult: ClassificationResult?,
+            decisionTrigger: DecisionTrigger?,
+            isDynamicSurface: Boolean
         ) {
+            if (!throttle.evaluateDynamicVisualBlockConfirmation(sourcePackage, isDynamicSurface)) {
+                Log.i(TAG, "Armed 2-frame visual confirmation on dynamic surface ($sourcePackage): $reason")
+                return
+            }
+            customFilterManager.recordInterception()
             remediator.executeInterception(
                 reason = reason,
                 sourcePackage = sourcePackage,
                 capturedEmbedding = embedding,
                 similarityScore = similarity,
                 urlOrDomain = urlOrDomain,
-                matchedSnippet = matchedSnippet
+                matchedSnippet = matchedSnippet,
+                classificationResult = classificationResult,
+                decisionTrigger = decisionTrigger
             )
         }
 
@@ -516,11 +529,23 @@ class SentinelAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun runMediaPulse(sourcePackage: String) {
+    private fun runMediaPulse(sourcePackage: String) =
+        executeScheduledVisualPulse(sourcePackage, cancelPulsesOnMismatch = true, useDHashCache = true)
+
+    private fun runDynamicConfirmationPulse(sourcePackage: String) =
+        executeScheduledVisualPulse(sourcePackage, cancelPulsesOnMismatch = false, useDHashCache = false)
+
+    private fun executeScheduledVisualPulse(
+        sourcePackage: String,
+        cancelPulsesOnMismatch: Boolean,
+        useDHashCache: Boolean
+    ) {
         try {
-            val now = checkScheduledInspectionPreconditions(sourcePackage, cancelPulsesOnMismatch = true) ?: return
+            val now = checkScheduledInspectionPreconditions(sourcePackage, cancelPulsesOnMismatch = cancelPulsesOnMismatch)
+                ?: return
             throttle.markTreeInspected(now)
-            val rawInspection = collectWindowInspection(sourcePackage, isPrimaryVisualPkg = true, event = null)
+            val isPrimaryVisualPkg = isMonitoredVisualPackage(sourcePackage)
+            val rawInspection = collectWindowInspection(sourcePackage, isPrimaryVisualPkg = isPrimaryVisualPkg, event = null)
             val inspection = resolveEffectiveInspection(
                 sourcePackage = sourcePackage,
                 isBrowserPkg = BlockOverlayManager.isBrowserPackage(sourcePackage),
@@ -537,11 +562,12 @@ class SentinelAccessibilityService : AccessibilityService() {
                     extractedText = inspection.extractedText,
                     urlBarText = inspection.urlBarText,
                     hasEmbeddedWebOrAd = inspection.hasEmbeddedWebOrAd,
-                    mediaCandidates = inspection.mediaCandidates
+                    mediaCandidates = inspection.mediaCandidates,
+                    useDHashCache = useDHashCache
                 )
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "Error in runMediaPulse", t)
+            Log.e(TAG, "Error in scheduled visual pulse", t)
             screenshotPipeline.releaseFrameSlot()
         }
     }
