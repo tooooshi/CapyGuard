@@ -19,6 +19,11 @@ Whenever a release is ready to be committed and pushed to GitHub (either immedia
    - Prepend a dated entry for `[X.Y.Z]` (`versionCode = N`) in [`CHANGELOG.md`](CHANGELOG.md).
 5. **Annotated Git Tags & Push:**
    - Create an annotated git tag `git tag -a vX.Y.Z -m "vX.Y.Z: <summary>"` on the release commit and push with `git push origin main --follow-tags`.
+6. **Post-Push CI & Release Verification Gate (Mandatory):**
+   - Never declare a release ready for Obtainium immediately after `git push`.
+   - Verify via `gh run list --limit 5 --json databaseId,workflowName,status,headSha,url` that a `Build Android APK` workflow run matching the pushed `HEAD` SHA starts and reaches `in_progress` with active jobs.
+   - If no run appears or the run stays stuck in `queued` with `0` jobs for more than 90 seconds, automatically trigger a fallback run with `gh workflow run build-apk.yml --ref main`.
+   - Watch the active run with `gh run watch <run-id> --exit-status` and confirm `gh release view vX.Y.Z` exists before reporting the release as live.
 
 ## Verification & Feature Map
 - Consult [`FEATURE_MAP.md`](FEATURE_MAP.md) to locate MV3 Browser Extension (`extension/`) and Android source files before editing.
