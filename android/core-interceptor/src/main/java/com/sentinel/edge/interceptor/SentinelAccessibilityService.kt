@@ -73,6 +73,9 @@ class SentinelAccessibilityService : AccessibilityService() {
                 lower.contains("discord") ||
                 lower.contains("youtube")
         }
+
+        fun isTransientOrSystemOverlayPackage(pkg: String): Boolean =
+            ScripturePassWatchdogController.isTransientOrSystemOverlayPackage(pkg)
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -99,7 +102,36 @@ class SentinelAccessibilityService : AccessibilityService() {
 
     private var isPackageReceiverRegistered = false
     private var isScreenReceiverRegistered = false
-    private var lastTrackedForegroundPackage: String? = null
+
+    private val watchdogController = ScripturePassWatchdogController(
+        mainHandler = mainHandler,
+        scriptureGateManagerProvider = { if (::scriptureGateManager.isInitialized) scriptureGateManager else null },
+        isServiceReady = ::isPipelineReady,
+        getActiveRootPackage = ::currentActiveRootPackage,
+        onAppPassExpired = { pkg ->
+            mediaPlaybackController.pauseActiveMedia(holdAudioFocus = false)
+            throttle.cancelMediaPulses()
+            throttle.markInterception(throttle.now())
+            overlayManager.showScriptureGateOverlay(
+                sourcePackage = pkg,
+                passDurationMinutes = scriptureGateManager.getPassDurationMinutes(),
+                minReadSeconds = scriptureGateManager.getMinReadSeconds(),
+                onBeforeTransition = { throttle.markInterception(throttle.now()) }
+            )
+        },
+        onWebsitePassExpired = { website, browserPkg ->
+            mediaPlaybackController.pauseActiveMedia(holdAudioFocus = false)
+            throttle.cancelMediaPulses()
+            throttle.markInterception(throttle.now())
+            overlayManager.showScriptureGateOverlay(
+                sourcePackage = browserPkg,
+                passDurationMinutes = scriptureGateManager.getPassDurationMinutes(),
+                minReadSeconds = scriptureGateManager.getMinReadSeconds(),
+                onBeforeTransition = { throttle.markInterception(throttle.now()) },
+                targetWebsite = website
+            )
+        }
+    )
 
     private val packageChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -113,13 +145,7 @@ class SentinelAccessibilityService : AccessibilityService() {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_SCREEN_OFF) {
-                val curPkg = lastTrackedForegroundPackage
-                if (curPkg != null) {
-                    if (::scriptureGateManager.isInitialized) {
-                        scriptureGateManager.onPackageBackgrounded(curPkg, System.currentTimeMillis())
-                    }
-                    lastTrackedForegroundPackage = null
-                }
+                watchdogController.onScreenOff(System.currentTimeMillis())
             }
         }
     }
@@ -267,7 +293,7 @@ class SentinelAccessibilityService : AccessibilityService() {
 
             if (isSupportedEventType(eventType) && handlePipWindowState(sourcePackage, now)) return
 
-            trackForegroundPackageChange(sourcePackage, eventType, System.currentTimeMillis())
+            watchdogController.trackForegroundPackageChange(sourcePackage, System.currentTimeMillis())
 
             if (handleIgnoredOrSystemPackage(sourcePackage, eventType)) return
             if (!isSupportedEventType(eventType)) return
@@ -315,7 +341,10 @@ class SentinelAccessibilityService : AccessibilityService() {
 
         val rawInspection = collectWindowInspection(sourcePackage, isPrimaryVisualPkg, event)
         val inspection = resolveEffectiveInspection(sourcePackage, isBrowserPkg, rawInspection, now)
-        if (isBrowserPkg && tryHandleScriptureGateWebsite(sourcePackage, inspection.urlBarText, now)) return
+        if (isBrowserPkg) {
+            watchdogController.handleBrowserNavigation(inspection.urlBarText)
+            if (tryHandleScriptureGateWebsite(sourcePackage, inspection.urlBarText, now)) return
+        }
         if (isSettingsPkg) {
             remediator.handleSettingsSelfDefense(inspection, now)
             return
@@ -365,32 +394,17 @@ class SentinelAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun trackForegroundPackageChange(
-        sourcePackage: String,
-        eventType: Int,
-        nowWallClockMs: Long = System.currentTimeMillis()
-    ) {
-        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && sourcePackage.isNotBlank()) {
-            val prevPkg = lastTrackedForegroundPackage
-            if (prevPkg != sourcePackage) {
-                if (prevPkg != null && ::scriptureGateManager.isInitialized) {
-                    scriptureGateManager.onPackageBackgrounded(prevPkg, nowWallClockMs)
-                }
-                lastTrackedForegroundPackage = sourcePackage
-                if (::scriptureGateManager.isInitialized) {
-                    scriptureGateManager.onPackageForegrounded(sourcePackage, nowWallClockMs)
-                }
-            }
-        }
-    }
-
     private fun tryHandleScriptureGate(sourcePackage: String, eventType: Int, now: Long): Boolean {
         if (!::scriptureGateManager.isInitialized || throttle.isInInterceptionCooldown(now)) return false
         val isForegroundMatch = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             currentActiveRootPackage() == sourcePackage
         if (!isForegroundMatch || !scriptureGateManager.shouldGatePackage(sourcePackage, System.currentTimeMillis())) {
+            if (isForegroundMatch && scriptureGateManager.isScriptureGateEnabled() && scriptureGateManager.isPackageGated(sourcePackage)) {
+                watchdogController.updateScriptureWatchdogForPackage(sourcePackage, System.currentTimeMillis())
+            }
             return false
         }
+        watchdogController.cancelScripturePassExpiryWatchdog()
         throttle.cancelMediaPulses()
         throttle.markInterception(now)
         overlayManager.showScriptureGateOverlay(
@@ -412,9 +426,15 @@ class SentinelAccessibilityService : AccessibilityService() {
         }
         if (throttle.isInInterceptionCooldown(now)) return false
         val matched = scriptureGateManager.findMatchingGatedWebsite(urlBarText) ?: return false
-        if (!scriptureGateManager.shouldGateWebsite(matched, System.currentTimeMillis())) {
+        val nowMs = System.currentTimeMillis()
+        if (!scriptureGateManager.shouldGateWebsite(matched, nowMs)) {
+            val remainingMs = scriptureGateManager.getRemainingWebsiteUnlockMs(matched, nowMs)
+            if (remainingMs > 0L) {
+                watchdogController.scheduleWebsitePassExpiryWatchdog(matched, sourcePackage, remainingMs)
+            }
             return false
         }
+        watchdogController.cancelWebsitePassExpiryWatchdog()
         throttle.cancelMediaPulses()
         throttle.markInterception(now)
         overlayManager.showScriptureGateOverlay(
@@ -729,11 +749,13 @@ class SentinelAccessibilityService : AccessibilityService() {
             eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
 
     override fun onInterrupt() {
+        watchdogController.onDestroy()
         Log.w(TAG, "CapyGuard Zen Shield interrupted.")
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        watchdogController.onDestroy()
         throttle.cancelAll()
         mainHandler.removeCallbacksAndMessages(null)
         if (isPackageReceiverRegistered) {

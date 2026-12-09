@@ -908,6 +908,44 @@ class ScriptureGateUnitTest {
         assertTrue(manager.shouldGatePackage(app, now))
         assertTrue(manager.shouldGateWebsite(site, now))
     }
+
+    @Test
+    fun testRemainingUnlockMsTracksActiveForegroundUsageAccurately() {
+        val manager = createManager()
+        val start = 1_700_000_000_000L
+        val youtube = "com.google.android.youtube"
+        val youtubeWeb = "youtube.com"
+
+        manager.setScriptureGateEnabled(true)
+        manager.setPassDurationMinutes(15) // 900,000 ms
+
+        // Grant passes
+        manager.grantUnlockPass(youtube, start)
+        manager.grantWebsiteUnlockPass(youtubeWeb, start)
+
+        assertEquals(youtube, manager.getActiveForegroundPackage())
+        assertEquals(900_000L, manager.getRemainingUnlockMs(youtube, start))
+        assertEquals(900_000L, manager.getRemainingWebsiteUnlockMs(youtubeWeb, start))
+
+        // Active foreground usage for 10 minutes
+        val tenMinutesLater = start + 10 * 60_000L
+        assertEquals(300_000L, manager.getRemainingUnlockMs(youtube, tenMinutesLater))
+        assertEquals(300, manager.getRemainingUnlockSeconds(youtube, tenMinutesLater))
+        assertEquals(300_000L, manager.getRemainingWebsiteUnlockMs(youtubeWeb, tenMinutesLater))
+        assertEquals(300L, manager.getRemainingWebsiteUnlockSeconds(youtubeWeb, tenMinutesLater))
+        assertTrue(manager.isAppCurrentlyUnlocked(youtube, tenMinutesLater))
+        assertTrue(manager.isWebsiteCurrentlyUnlocked(youtubeWeb, tenMinutesLater))
+
+        // Expiration after 15 minutes + 1 ms
+        val expiredTime = start + 15 * 60_000L + 1L
+        assertEquals(0L, manager.getRemainingUnlockMs(youtube, expiredTime))
+        assertEquals(0, manager.getRemainingUnlockSeconds(youtube, expiredTime))
+        assertEquals(0L, manager.getRemainingWebsiteUnlockMs(youtubeWeb, expiredTime))
+        assertEquals(0L, manager.getRemainingWebsiteUnlockSeconds(youtubeWeb, expiredTime))
+        assertFalse(manager.isAppCurrentlyUnlocked(youtube, expiredTime))
+        assertFalse(manager.isWebsiteCurrentlyUnlocked(youtubeWeb, expiredTime))
+    }
 }
+
 
 

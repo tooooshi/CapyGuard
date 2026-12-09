@@ -547,14 +547,16 @@ class ScriptureGateManager(
         }
     }
 
+    fun getActiveForegroundPackage(): String? = activeForegroundPackage
+
     @Synchronized
-    fun getRemainingUnlockSeconds(
+    fun getRemainingUnlockMs(
         packageName: String,
         nowMs: Long = System.currentTimeMillis()
-    ): Int {
+    ): Long {
         val cleaned = packageName.trim().lowercase(Locale.ROOT)
-        val pass = getPassesMap()[cleaned] ?: return 0
-        if (nowMs >= pass.absoluteExpiryMs) return 0
+        val pass = getPassesMap()[cleaned] ?: return 0L
+        if (nowMs >= pass.absoluteExpiryMs) return 0L
 
         val remainingMs = if (activeForegroundPackage == cleaned) {
             val elapsed = (nowMs - activeForegroundStartTimeMs).coerceAtLeast(0L)
@@ -563,6 +565,15 @@ class ScriptureGateManager(
             pass.remainingUsageMs
         }
 
+        return remainingMs.coerceAtLeast(0L)
+    }
+
+    @Synchronized
+    fun getRemainingUnlockSeconds(
+        packageName: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Int {
+        val remainingMs = getRemainingUnlockMs(packageName, nowMs)
         return if (remainingMs <= 0L) 0 else ((remainingMs + 999L) / 1000L).toInt()
     }
 
@@ -693,7 +704,7 @@ class ScriptureGateManager(
     }
 
     @Synchronized
-    fun getRemainingWebsiteUnlockSeconds(
+    fun getRemainingWebsiteUnlockMs(
         domain: String,
         nowMs: Long = System.currentTimeMillis()
     ): Long {
@@ -703,6 +714,15 @@ class ScriptureGateManager(
 
         val wallClockExpiryMs = pass.grantedAtMs + pass.remainingUsageMs
         val remainingMs = (wallClockExpiryMs - nowMs).coerceAtLeast(0L)
+        return remainingMs.coerceAtLeast(0L)
+    }
+
+    @Synchronized
+    fun getRemainingWebsiteUnlockSeconds(
+        domain: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Long {
+        val remainingMs = getRemainingWebsiteUnlockMs(domain, nowMs)
         return if (remainingMs <= 0L) 0L else (remainingMs + 999L) / 1000L
     }
 
