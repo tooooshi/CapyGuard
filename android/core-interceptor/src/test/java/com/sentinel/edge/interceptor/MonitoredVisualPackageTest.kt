@@ -37,4 +37,22 @@ class MonitoredVisualPackageTest {
         assertTrue(BlockOverlayManager.isAlwaysPrivateBrowser("org.mozilla.focus"))
         assertFalse(BlockOverlayManager.isBrowserPackage("com.google.android.youtube"))
     }
+
+    @Test
+    fun isTransientOrSystemOverlayPackage_identifiesSystemOverlaysAndKeyboards() {
+        assertTrue(SentinelAccessibilityService.isTransientOrSystemOverlayPackage("com.android.systemui"))
+        assertTrue(SentinelAccessibilityService.isTransientOrSystemOverlayPackage("android"))
+        assertTrue(SentinelAccessibilityService.isTransientOrSystemOverlayPackage("com.google.android.inputmethod.latin"))
+        assertTrue(SentinelAccessibilityService.isTransientOrSystemOverlayPackage("com.samsung.android.honeyboard"))
+        assertTrue(SentinelAccessibilityService.isTransientOrSystemOverlayPackage("com.capyguard.app"))
+        assertTrue(SentinelAccessibilityService.isTransientOrSystemOverlayPackage("com.sentinel.edge"))
+        assertTrue(SentinelAccessibilityService.isTransientOrSystemOverlayPackage(""))
+        assertTrue(SentinelAccessibilityService.isTransientOrSystemOverlayPackage("   "))
+
+        assertFalse(SentinelAccessibilityService.isTransientOrSystemOverlayPackage("com.google.android.youtube"))
+        assertFalse(SentinelAccessibilityService.isTransientOrSystemOverlayPackage("com.instagram.android"))
+        assertFalse(SentinelAccessibilityService.isTransientOrSystemOverlayPackage("com.android.chrome"))
+        assertFalse(SentinelAccessibilityService.isTransientOrSystemOverlayPackage("com.google.android.apps.nexuslauncher"))
+        assertFalse(SentinelAccessibilityService.isTransientOrSystemOverlayPackage("com.sec.android.app.launcher"))
+    }
 }
