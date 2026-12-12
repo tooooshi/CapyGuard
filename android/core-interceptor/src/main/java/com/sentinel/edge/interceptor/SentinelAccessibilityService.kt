@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.UserManager
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -39,6 +40,23 @@ class SentinelAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "CapyGuardA11y"
+
+        @Volatile
+        private var instance: SentinelAccessibilityService? = null
+
+        @Volatile
+        var isRunning: Boolean = false
+            internal set
+
+        fun getInstance(): SentinelAccessibilityService? = instance
+
+        internal fun setRunningForTesting(running: Boolean) {
+            isRunning = running
+        }
+
+        internal fun setInstanceForTesting(service: SentinelAccessibilityService?) {
+            instance = service
+        }
 
         // Dedicated media/community apps where visual media feeds exist
         private val MONITORED_MEDIA_PACKAGES = setOf(
@@ -102,6 +120,44 @@ class SentinelAccessibilityService : AccessibilityService() {
 
     private var isPackageReceiverRegistered = false
     private var isScreenReceiverRegistered = false
+    private var isUnlockReceiverRegistered = false
+
+    private val unlockReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action
+            if (action == Intent.ACTION_USER_UNLOCKED || action == Intent.ACTION_BOOT_COMPLETED) {
+                Log.i(TAG, "Device unlock broadcast received ($action); initializing pipeline.")
+                tryInitializePipeline()
+            }
+        }
+    }
+
+    private fun registerUnlockReceiver() {
+        if (isUnlockReceiverRegistered) return
+        try {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_USER_UNLOCKED)
+                addAction(Intent.ACTION_BOOT_COMPLETED)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(unlockReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(unlockReceiver, filter)
+            }
+            isUnlockReceiverRegistered = true
+        } catch (t: Throwable) {
+            Log.w(TAG, "Unable to register unlock receiver", t)
+        }
+    }
+
+    private fun unregisterUnlockReceiver() {
+        if (!isUnlockReceiverRegistered) return
+        try {
+            unregisterReceiver(unlockReceiver)
+        } catch (_: Throwable) {
+        }
+        isUnlockReceiverRegistered = false
+    }
 
     private val watchdogController = ScripturePassWatchdogController(
         mainHandler = mainHandler,
@@ -199,36 +255,80 @@ class SentinelAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
         Log.i(TAG, "CapyGuard Zen Shield connected to Android accessibility manager.")
+        tryInitializePipeline()
+    }
 
-        try {
-            tfliteEngine = TFLiteEmbeddingEngine(applicationContext)
-            vectorStore = VectorStoreRepository.create(applicationContext)
-            customFilterManager = CustomFilterManager(applicationContext)
-            scriptureGateManager = ScriptureGateManager.getInstance(applicationContext)
-            accountabilityManager = AccountabilityPasscodeManager(applicationContext)
-            partnerWebhookManager = PartnerWebhookManager(applicationContext)
-            decisionEngine = DecisionEngine(tfliteEngine, vectorStore, customFilterManager)
-            mediaPlaybackController = MediaPlaybackController(applicationContext)
-            overlayManager = BlockOverlayManager(this, vectorStore, mediaPlaybackController)
-            screenshotPipeline = ScreenshotCapturePipeline(
-                service = this,
-                decisionEngine = decisionEngine,
-                customFilterManager = customFilterManager,
-                serviceScope = serviceScope,
-                callbacks = captureCallbacks
-            )
-            remediator = InterceptionRemediator(
-                service = this,
-                overlayManager = overlayManager,
-                customFilterManager = customFilterManager,
-                accountabilityManager = accountabilityManager,
-                partnerWebhookManager = partnerWebhookManager,
-                throttle = throttle,
-                mediaPlaybackController = mediaPlaybackController,
-                serviceScope = serviceScope,
-                mainHandler = mainHandler
-            )
+    @Synchronized
+    fun tryInitializePipeline(): Boolean {
+        if (isPipelineReady()) {
+            isRunning = true
+            return true
+        }
+
+        val userManager = try {
+            getSystemService(UserManager::class.java)
+        } catch (_: Throwable) {
+            null
+        }
+
+        if (userManager != null && !userManager.isUserUnlocked) {
+            Log.w(TAG, "Device is locked in Direct Boot mode; deferring initialization until user unlock.")
+            registerUnlockReceiver()
+            return false
+        }
+
+        return try {
+            if (!::tfliteEngine.isInitialized) {
+                tfliteEngine = TFLiteEmbeddingEngine(applicationContext)
+            }
+            if (!::vectorStore.isInitialized) {
+                vectorStore = VectorStoreRepository.create(applicationContext)
+            }
+            if (!::customFilterManager.isInitialized) {
+                customFilterManager = CustomFilterManager(applicationContext)
+            }
+            if (!::scriptureGateManager.isInitialized) {
+                scriptureGateManager = ScriptureGateManager.getInstance(applicationContext)
+            }
+            if (!::accountabilityManager.isInitialized) {
+                accountabilityManager = AccountabilityPasscodeManager(applicationContext)
+            }
+            if (!::partnerWebhookManager.isInitialized) {
+                partnerWebhookManager = PartnerWebhookManager(applicationContext)
+            }
+            if (!::decisionEngine.isInitialized) {
+                decisionEngine = DecisionEngine(tfliteEngine, vectorStore, customFilterManager)
+            }
+            if (!::mediaPlaybackController.isInitialized) {
+                mediaPlaybackController = MediaPlaybackController(applicationContext)
+            }
+            if (!::overlayManager.isInitialized) {
+                overlayManager = BlockOverlayManager(this, vectorStore, mediaPlaybackController)
+            }
+            if (!::screenshotPipeline.isInitialized) {
+                screenshotPipeline = ScreenshotCapturePipeline(
+                    service = this,
+                    decisionEngine = decisionEngine,
+                    customFilterManager = customFilterManager,
+                    serviceScope = serviceScope,
+                    callbacks = captureCallbacks
+                )
+            }
+            if (!::remediator.isInitialized) {
+                remediator = InterceptionRemediator(
+                    service = this,
+                    overlayManager = overlayManager,
+                    customFilterManager = customFilterManager,
+                    accountabilityManager = accountabilityManager,
+                    partnerWebhookManager = partnerWebhookManager,
+                    throttle = throttle,
+                    mediaPlaybackController = mediaPlaybackController,
+                    serviceScope = serviceScope,
+                    mainHandler = mainHandler
+                )
+            }
 
             serviceScope.launch(Dispatchers.IO) {
                 try {
@@ -242,8 +342,14 @@ class SentinelAccessibilityService : AccessibilityService() {
 
             registerBrowserPackageReceiver()
             registerScreenReceiver()
+            unregisterUnlockReceiver()
+            isRunning = true
+            Log.i(TAG, "SentinelAccessibilityService pipeline successfully initialized.")
+            true
         } catch (t: Throwable) {
-            Log.e(TAG, "Error during onServiceConnected", t)
+            Log.e(TAG, "Error during pipeline initialization", t)
+            registerUnlockReceiver()
+            false
         }
     }
 
@@ -282,7 +388,10 @@ class SentinelAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || !isPipelineReady()) return
+        if (event == null) return
+        if (!isPipelineReady()) {
+            if (!tryInitializePipeline()) return
+        }
 
         try {
             if (overlayManager.isFullscreenOverlayShowing()) return
@@ -755,6 +864,11 @@ class SentinelAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (instance === this) {
+            instance = null
+        }
+        isRunning = false
+        unregisterUnlockReceiver()
         watchdogController.onDestroy()
         throttle.cancelAll()
         mainHandler.removeCallbacksAndMessages(null)
