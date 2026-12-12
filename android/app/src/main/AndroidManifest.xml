@@ -85,13 +85,12 @@
             </intent-filter>
         </receiver>
 
-        <!-- Accessibility Service for Real-Time Screen Capture (Direct Boot Aware) -->
+        <!-- Accessibility Service for Real-Time Screen Capture -->
         <service
             android:name=".interceptor.SentinelAccessibilityService"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
             android:label="@string/accessibility_service_name"
             android:description="@string/accessibility_service_desc"
-            android:directBootAware="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />

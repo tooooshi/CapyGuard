@@ -8,6 +8,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.text.TextUtils
 import com.sentinel.edge.decision.CapyGuardUrls
+import com.sentinel.edge.interceptor.SentinelAccessibilityService
 import com.sentinel.edge.interceptor.SentinelDnsVpnService
 
 /**
@@ -34,7 +35,7 @@ internal object DashboardSystemUtils {
         }
     }
 
-    fun isAccessibilityServiceEnabled(context: Context): Boolean {
+    fun isAccessibilityServiceSettingEnabled(context: Context): Boolean {
         val enabledServices = Settings.Secure.getString(
             context.contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
@@ -48,6 +49,13 @@ internal object DashboardSystemUtils {
             }
         }
         return false
+    }
+
+    fun isAccessibilityServiceEnabled(context: Context): Boolean {
+        if (!isAccessibilityServiceSettingEnabled(context)) return false
+        if (SentinelAccessibilityService.isRunning) return true
+        SentinelAccessibilityService.getInstance()?.tryInitializePipeline()
+        return SentinelAccessibilityService.isRunning
     }
 
     fun isBatteryOptimizationIgnored(context: Context): Boolean {
