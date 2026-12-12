@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.sentinel.edge.R
 import com.sentinel.edge.decision.LastBlockedItem
 import com.sentinel.edge.decision.ZenStats
+import com.sentinel.edge.ui.DashboardSystemUtils
 import com.sentinel.edge.ui.theme.CapyGuardColors
 
 @Composable
@@ -131,6 +132,7 @@ fun ShieldTab(
                         Spacer(modifier = Modifier.height(12.dp))
 
                         if (!isA11yActive) {
+                            val isSettingOn = DashboardSystemUtils.isAccessibilityServiceSettingEnabled(context)
                             Button(
                                 onClick = {
                                     val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
@@ -145,7 +147,11 @@ fun ShieldTab(
                                     .heightIn(min = 48.dp)
                             ) {
                                 Text(
-                                    text = "1. Enable Screen Shield in Settings",
+                                    text = if (isSettingOn) {
+                                        "1. Re-enable Screen Shield (Toggle Off & On)"
+                                    } else {
+                                        "1. Enable Screen Shield in Settings"
+                                    },
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onPrimary
                                 )
@@ -294,6 +300,8 @@ fun ShieldTab(
                     Text(
                         text = if (isA11yActive) {
                             "CapyGuard is actively guarding your screen in browsers and social apps."
+                        } else if (DashboardSystemUtils.isAccessibilityServiceSettingEnabled(context)) {
+                            "Accessibility permission is granted, but the service was interrupted (e.g. after a system update). Toggle CapyGuard off and back on in Settings to restore active protection."
                         } else {
                             "Turn on CapyGuard in Android Accessibility Settings to enable real-time protection."
                         },
