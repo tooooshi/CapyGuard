@@ -302,7 +302,7 @@ jobs:
 
           # 4. If no PR exists, check if fix branch exists on remote with commits
           REMOTE_COMMITS=0
-          if git ls-remote --heads origin "${FIX_BRANCH}" 2>/dev/null | grep -q "${FIX_BRANCH}"; then
+          if grep -q "${FIX_BRANCH}" < <(git ls-remote --heads origin "${FIX_BRANCH}" 2>/dev/null); then
             git fetch origin "${FIX_BRANCH}:${FIX_BRANCH}" 2>/dev/null || true
             REMOTE_COMMITS=$(git rev-list --count "origin/main..${FIX_BRANCH}" 2>/dev/null || echo 0)
           fi
@@ -341,7 +341,7 @@ jobs:
           LAST_COMMENT=$(gh issue view "${ISSUE_NUMBER}" --json comments --jq '.comments[-1].body // empty' 2>/dev/null || echo "")
 
           # If no new comments, OR if the only new comment was an in-progress acknowledgment ("Working on a fix now"):
-          if [ "${CURRENT_COMMENTS}" -le "${INITIAL_COMMENTS}" ] || echo "${LAST_COMMENT}" | grep -q "Working on a fix now"; then
+          if [ "${CURRENT_COMMENTS}" -le "${INITIAL_COMMENTS}" ] || grep -q "Working on a fix now" <<< "${LAST_COMMENT}"; then
             echo "Agent finished without PR or commits (turn budget may have been exhausted). Notifying issue..."
             COMMENT_BODY="⚠️ **CapyGuard Automated Bug-Fixer:** The agent completed its run without opening a Pull Request or completing the fix (turn budget may have been exhausted). Check the [GitHub Actions log](${RUN_URL}) for details."$'\n\n'"You can reply with additional details or comment \`/fix\` to retry."
             gh issue comment "${ISSUE_NUMBER}" --body "${COMMENT_BODY}"
