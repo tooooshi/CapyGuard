@@ -1,11 +1,6 @@
 package com.sentinel.edge.interceptor
 
 import android.accessibilityservice.AccessibilityService
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.UserManager
@@ -75,12 +70,15 @@ class SentinelAccessibilityService : AccessibilityService() {
 
         /**
          * Gate 1 (Primary Visual App Filter): Returns true for dedicated Browsers (including dynamically
-         * discovered alternative browsers via PackageManager), Social Feeds, and Media/Community apps.
+         * discovered alternative browsers via PackageManager), Social Feeds, Media/Community apps,
+         * and Messaging apps.
          */
         fun isMonitoredVisualPackage(pkg: String): Boolean {
+            if (pkg.isBlank()) return false
             if (BlockOverlayManager.isBrowserPackage(pkg)) return true
             if (pkg in DecisionEngine.SOCIAL_APP_PACKAGES) return true
             if (pkg in MONITORED_MEDIA_PACKAGES) return true
+            if (MessagingPackageRegistry.isMessagingPackage(pkg)) return true
             val lower = pkg.lowercase()
             return lower.contains("webview") ||
                 lower.contains("reddit") ||
@@ -118,46 +116,21 @@ class SentinelAccessibilityService : AccessibilityService() {
     private lateinit var remediator: InterceptionRemediator
     private val pipDismissTracker = PipDismissTracker()
 
-    private var isPackageReceiverRegistered = false
-    private var isScreenReceiverRegistered = false
-    private var isUnlockReceiverRegistered = false
-
-    private val unlockReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            val action = intent?.action
-            if (action == Intent.ACTION_USER_UNLOCKED || action == Intent.ACTION_BOOT_COMPLETED) {
-                Log.i(TAG, "Device unlock broadcast received ($action); initializing pipeline.")
-                tryInitializePipeline()
+    private val receiverManager = ServiceBroadcastReceiverManager(
+        context = this,
+        onUserUnlocked = {
+            Log.i(TAG, "Device unlock broadcast received; initializing pipeline.")
+            tryInitializePipeline()
+        },
+        onPackagesChanged = {
+            serviceScope.launch(Dispatchers.IO) {
+                val discovered = BlockOverlayManager.refreshInstalledBrowsers(applicationContext)
+                val messaging = MessagingPackageRegistry.refreshInstalledMessagingApps(applicationContext)
+                Log.i(TAG, "Updated registries (${discovered.size} browsers, ${messaging.size} messaging apps).")
             }
-        }
-    }
-
-    private fun registerUnlockReceiver() {
-        if (isUnlockReceiverRegistered) return
-        try {
-            val filter = IntentFilter().apply {
-                addAction(Intent.ACTION_USER_UNLOCKED)
-                addAction(Intent.ACTION_BOOT_COMPLETED)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(unlockReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                registerReceiver(unlockReceiver, filter)
-            }
-            isUnlockReceiverRegistered = true
-        } catch (t: Throwable) {
-            Log.w(TAG, "Unable to register unlock receiver", t)
-        }
-    }
-
-    private fun unregisterUnlockReceiver() {
-        if (!isUnlockReceiverRegistered) return
-        try {
-            unregisterReceiver(unlockReceiver)
-        } catch (_: Throwable) {
-        }
-        isUnlockReceiverRegistered = false
-    }
+        },
+        onScreenOff = { watchdogController.onScreenOff(System.currentTimeMillis()) }
+    )
 
     private val watchdogController = ScripturePassWatchdogController(
         mainHandler = mainHandler,
@@ -188,23 +161,6 @@ class SentinelAccessibilityService : AccessibilityService() {
             )
         }
     )
-
-    private val packageChangeReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            serviceScope.launch(Dispatchers.IO) {
-                val discovered = BlockOverlayManager.refreshInstalledBrowsers(applicationContext)
-                Log.i(TAG, "Updated installed browser registry (${discovered.size} browsers).")
-            }
-        }
-    }
-
-    private val screenReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
-                watchdogController.onScreenOff(System.currentTimeMillis())
-            }
-        }
-    }
 
     private val captureCallbacks = object : ScreenshotCapturePipeline.Callbacks {
         override fun onSafeFrame() = throttle.recordSafeFrame()
@@ -275,7 +231,7 @@ class SentinelAccessibilityService : AccessibilityService() {
 
         if (userManager != null && !userManager.isUserUnlocked) {
             Log.w(TAG, "Device is locked in Direct Boot mode; deferring initialization until user unlock.")
-            registerUnlockReceiver()
+            receiverManager.registerUnlockReceiver()
             return false
         }
 
@@ -333,65 +289,29 @@ class SentinelAccessibilityService : AccessibilityService() {
             serviceScope.launch(Dispatchers.IO) {
                 try {
                     val browsers = BlockOverlayManager.refreshInstalledBrowsers(applicationContext)
-                    Log.i(TAG, "Discovered ${browsers.size} browser packages via PackageManager.")
+                    val messaging = MessagingPackageRegistry.refreshInstalledMessagingApps(applicationContext)
+                    Log.i(TAG, "Discovered ${browsers.size} browser and ${messaging.size} messaging packages.")
                     vectorStore.warmUpCache()
                 } catch (t: Throwable) {
                     Log.e(TAG, "Failed to warm up caches", t)
                 }
             }
 
-            registerBrowserPackageReceiver()
-            registerScreenReceiver()
-            unregisterUnlockReceiver()
+            receiverManager.registerOperationalReceivers()
+            receiverManager.unregisterUnlockReceiver()
             isRunning = true
             Log.i(TAG, "SentinelAccessibilityService pipeline successfully initialized.")
             true
         } catch (t: Throwable) {
             Log.e(TAG, "Error during pipeline initialization", t)
-            registerUnlockReceiver()
+            receiverManager.registerUnlockReceiver()
             false
-        }
-    }
-
-    private fun registerBrowserPackageReceiver() {
-        if (isPackageReceiverRegistered) return
-        try {
-            val filter = IntentFilter().apply {
-                addAction(Intent.ACTION_PACKAGE_ADDED)
-                addAction(Intent.ACTION_PACKAGE_REPLACED)
-                addDataScheme("package")
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(packageChangeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                registerReceiver(packageChangeReceiver, filter)
-            }
-            isPackageReceiverRegistered = true
-        } catch (t: Throwable) {
-            Log.w(TAG, "Unable to register package change receiver", t)
-        }
-    }
-
-    private fun registerScreenReceiver() {
-        if (isScreenReceiverRegistered) return
-        try {
-            val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                registerReceiver(screenReceiver, filter)
-            }
-            isScreenReceiverRegistered = true
-        } catch (t: Throwable) {
-            Log.w(TAG, "Unable to register screen receiver", t)
         }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        if (!isPipelineReady()) {
-            if (!tryInitializePipeline()) return
-        }
+        if (!isPipelineReady() && !tryInitializePipeline()) return
 
         try {
             if (overlayManager.isFullscreenOverlayShowing()) return
@@ -615,7 +535,8 @@ class SentinelAccessibilityService : AccessibilityService() {
             inspection.urlBarText,
             inspection.hasEmbeddedWebOrAd
         )
-        if (isSocialContext) {
+        val isMessagingContext = MessagingPackageRegistry.isMessagingPackage(sourcePackage)
+        if (isSocialContext || isMessagingContext) {
             throttle.scheduleMediaPulses(sourcePackage)
         } else {
             throttle.cancelMediaPulses()
@@ -868,24 +789,10 @@ class SentinelAccessibilityService : AccessibilityService() {
             instance = null
         }
         isRunning = false
-        unregisterUnlockReceiver()
+        receiverManager.unregisterAll()
         watchdogController.onDestroy()
         throttle.cancelAll()
         mainHandler.removeCallbacksAndMessages(null)
-        if (isPackageReceiverRegistered) {
-            try {
-                unregisterReceiver(packageChangeReceiver)
-            } catch (_: Throwable) {
-            }
-            isPackageReceiverRegistered = false
-        }
-        if (isScreenReceiverRegistered) {
-            try {
-                unregisterReceiver(screenReceiver)
-            } catch (_: Throwable) {
-            }
-            isScreenReceiverRegistered = false
-        }
         serviceScope.cancel()
         if (::screenshotPipeline.isInitialized) screenshotPipeline.shutdown()
         if (::tfliteEngine.isInitialized) tfliteEngine.close()

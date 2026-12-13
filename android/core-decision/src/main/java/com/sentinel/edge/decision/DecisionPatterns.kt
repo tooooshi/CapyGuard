@@ -132,6 +132,66 @@ object DecisionPatterns {
         "mark.via"
     )
 
+    val MESSAGING_APP_PACKAGES: HashSet<String> = hashSetOf(
+        "com.google.android.apps.messaging",
+        "com.samsung.android.messaging",
+        "com.android.messaging",
+        "com.android.mms",
+        "com.verizon.messaging.vzmsgs",
+        "com.sonyericsson.conversations",
+        "com.lge.message",
+        "com.asus.message",
+        "com.textra",
+        "xyz.klinker.messenger",
+        "com.moez.QKSMS",
+        "dev.octoshrimpy.quik",
+        "com.p1.chompsms",
+        "com.handcent.app.nextsms",
+        "org.fossify.messages",
+        "com.simplemobiletools.smsmessenger",
+        "com.whatsapp",
+        "com.whatsapp.w4b",
+        "com.facebook.orca",
+        "com.facebook.mlite",
+        "org.thoughtcrime.securesms",
+        "org.telegram.messenger",
+        "org.telegram.messenger.web",
+        "org.thunderdog.challegram",
+        "com.discord",
+        "com.tencent.mm",
+        "jp.naver.line.android",
+        "jp.naver.line.android.lite",
+        "com.viber.voip",
+        "kik.android",
+        "com.skype.raider",
+        "com.skype.m2",
+        "com.google.android.apps.dynamite",
+        "com.microsoft.teams",
+        "com.groupme.android",
+        "network.loki.messenger",
+        "ch.threema.app",
+        "ch.threema.app.work",
+        "im.vector.app",
+        "io.element.android.x",
+        "com.kakao.talk",
+        "com.beeper.chat",
+        "com.slack",
+        "com.Slack",
+        "com.wire",
+        "com.zing.zalo",
+        "com.imo.android.imoim"
+    )
+
+    private val PACKAGE_SEGMENT_SPLIT = Regex("[._-]")
+    private val MESSAGING_PACKAGE_SEGMENTS = setOf(
+        "sms",
+        "mms",
+        "messages",
+        "messaging",
+        "messenger",
+        "securesms"
+    )
+
     val VIDEO_STREAMING_PACKAGES: HashSet<String> = hashSetOf(
         "com.google.android.youtube",
         "tv.twitch.android.app"
@@ -319,6 +379,28 @@ object DecisionPatterns {
             }
         }
         return false
+    }
+
+    /**
+     * Returns true when the active surface is a direct messaging or chat application
+     * where users can receive image attachments or media.
+     */
+    fun isMessagingAppContext(packageName: String): Boolean {
+        if (packageName.isBlank()) return false
+        if (packageName in MESSAGING_APP_PACKAGES) {
+            return true
+        }
+        val lower = packageName.lowercase()
+        if (lower.contains("messaging") ||
+            lower.contains("messenger") ||
+            lower.contains("whatsapp") ||
+            lower.contains("securesms") ||
+            lower.contains("telegram") ||
+            lower.contains("discord")
+        ) {
+            return true
+        }
+        return lower.split(PACKAGE_SEGMENT_SPLIT).any { it in MESSAGING_PACKAGE_SEGMENTS }
     }
 
     /**

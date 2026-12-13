@@ -66,6 +66,9 @@ private class AndroidInspectableNode(
 }
 
 internal object AccessibilityTreeInspector {
+    private val MESSAGING_MEDIA_DESC_REGEX =
+        Regex("""(?i)\b(photo|image|picture|attachment|gif|video|mms)\b""")
+
     fun isWebViewContainerNode(className: String, viewId: String): Boolean {
         val lowerClass = className.lowercase()
         val lowerId = viewId.lowercase()
@@ -140,6 +143,7 @@ internal object AccessibilityTreeInspector {
         }
 
         val isBrowser = BlockOverlayManager.isBrowserPackage(pkg)
+        val isMessaging = MessagingPackageRegistry.isMessagingPackage(pkg)
         val isSettings = SettingsTamperDetector.isSettingsOrInstallerPackage(pkg)
 
         var isIncognitoNodeFound = false
@@ -167,6 +171,7 @@ internal object AccessibilityTreeInspector {
             isSettings -> 120
             !isPrimaryVisualPkg -> 45
             isBrowser -> 500
+            isMessaging -> 220
             else -> 85
         }
 
@@ -208,7 +213,14 @@ internal object AccessibilityTreeInspector {
                     viewId.contains("image", ignoreCase = true) ||
                     viewId.contains("photo", ignoreCase = true) ||
                     viewId.contains("media", ignoreCase = true) ||
-                    viewId.contains("thumbnail", ignoreCase = true)
+                    viewId.contains("thumbnail", ignoreCase = true) ||
+                    viewId.contains("attachment", ignoreCase = true) ||
+                    viewId.contains("picture", ignoreCase = true) ||
+                    viewId.contains("gif", ignoreCase = true) ||
+                    (isMessaging &&
+                        nodeText.isBlank() &&
+                        nodeDesc.isNotBlank() &&
+                        MESSAGING_MEDIA_DESC_REGEX.containsMatchIn(nodeDesc))
 
             if (isUrlOrSearchNode && nodeText.isNotBlank()) {
                 urlBarBuilder.append(nodeText).append(" ")

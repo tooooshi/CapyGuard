@@ -154,6 +154,7 @@ internal class ScreenshotCapturePipeline(
             val isPrimaryVisualPkg = SentinelAccessibilityService.isMonitoredVisualPackage(sourcePackage)
             val isBrowserOrCustomTab = isBrowserPkg || (hasEmbeddedWebOrAd && urlBarText.isNotBlank())
             val isSocialContext = DecisionEngine.isSocialMediaContext(sourcePackage, urlBarText, hasEmbeddedWebOrAd)
+            val isMessagingContext = MessagingPackageRegistry.isMessagingPackage(sourcePackage)
             val isDynamicSurface = DecisionEngine.isDynamicVideoOrPlayableAdContext(
                 packageName = sourcePackage,
                 urlBarText = urlBarText,
@@ -165,13 +166,14 @@ internal class ScreenshotCapturePipeline(
                 hwBitmap = hwBitmap,
                 isBrowserOrWebView = isBrowserOrCustomTab,
                 isSocialContext = isSocialContext,
+                isMessagingContext = isMessagingContext,
                 isDynamicSurface = isDynamicSurface,
                 mediaCandidates = mediaCandidates
             )
             if (multiRegionTargets.isNotEmpty()) {
                 val fullViewportBitmap = extractSingleFrameBitmap(
                     hwBitmap = hwBitmap,
-                    isBrowserOrSocial = isBrowserOrCustomTab || isSocialContext
+                    isBrowserOrSocial = isBrowserOrCustomTab || isSocialContext || isMessagingContext
                 )
                 val combinedTargets = if (fullViewportBitmap != null) {
                     val fullRegion = InspectionRegion<MediaNodeCandidate>(
@@ -200,7 +202,7 @@ internal class ScreenshotCapturePipeline(
 
             val finalBitmap = extractSingleFrameBitmap(
                 hwBitmap = hwBitmap,
-                isBrowserOrSocial = isBrowserOrCustomTab || isSocialContext
+                isBrowserOrSocial = isBrowserOrCustomTab || isSocialContext || isMessagingContext
             )
             if (finalBitmap != null) {
                 processScreenBuffer(
@@ -228,14 +230,16 @@ internal class ScreenshotCapturePipeline(
         hwBitmap: Bitmap,
         isBrowserOrWebView: Boolean,
         isSocialContext: Boolean,
+        isMessagingContext: Boolean,
         isDynamicSurface: Boolean,
         mediaCandidates: List<MediaNodeCandidate>
     ): List<CropEvaluationTarget> {
         if (isDynamicSurface) {
             return emptyList()
         }
-        val useMultiRegion = customFilterManager.isTargetedElementCoverEnabled() &&
-            (isBrowserOrWebView || isSocialContext || mediaCandidates.isNotEmpty())
+        val useMultiRegion = isMessagingContext ||
+            (customFilterManager.isTargetedElementCoverEnabled() &&
+                (isBrowserOrWebView || isSocialContext || mediaCandidates.isNotEmpty()))
         if (!useMultiRegion || hwBitmap.width <= 0 || hwBitmap.height <= 0) {
             return emptyList()
         }
@@ -247,8 +251,9 @@ internal class ScreenshotCapturePipeline(
             candidates = mediaCandidates.map { it to it.bounds },
             screenWidth = hwBitmap.width,
             screenHeight = hwBitmap.height,
-            isBrowserOrWebView = isBrowserOrWebView,
-            minSizePx = minMediaPx
+            isBrowserOrWebView = isBrowserOrWebView || isMessagingContext,
+            minSizePx = minMediaPx,
+            supplementWithGridWhenSmallOnly = isMessagingContext
         )
         if (regions.isEmpty()) return emptyList()
 

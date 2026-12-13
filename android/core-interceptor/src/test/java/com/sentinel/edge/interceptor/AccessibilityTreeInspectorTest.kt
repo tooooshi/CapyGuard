@@ -277,4 +277,45 @@ class AccessibilityTreeInspectorTest {
 
         assertNotNull(result.settingsTamperReason)
     }
+
+    @Test
+    fun messagingApp_capturesComposeMediaNodeBeyondDefaultBudgetAndSkipsTextMessages() {
+        val root = node(className = "android.widget.FrameLayout") {
+            repeat(100) { idx ->
+                addChild(
+                    node(
+                        text = "Chat message $idx",
+                        className = "android.widget.TextView"
+                    )
+                )
+            }
+            addChild(
+                node(
+                    text = "send me a photo",
+                    desc = "send me a photo",
+                    className = "android.widget.TextView",
+                    bounds = CoverBounds(80, 500, 620, 620)
+                )
+            )
+            addChild(
+                node(
+                    text = "",
+                    desc = "Photo attached",
+                    className = "android.view.View",
+                    bounds = CoverBounds(120, 900, 960, 1700)
+                )
+            )
+        }
+
+        val result = AccessibilityTreeInspector.inspectInspectableTree(
+            roots = listOf(root),
+            pkg = "com.google.android.apps.messaging",
+            isPrimaryVisualPkg = true,
+            density = 1f
+        )
+
+        assertEquals(1, result.mediaCandidates.size)
+        assertEquals("Photo attached", result.mediaCandidates.first().contentDesc)
+        assertEquals(CoverBounds(120, 900, 960, 1700), result.mediaCandidates.first().bounds)
+    }
 }

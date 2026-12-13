@@ -315,6 +315,7 @@ object ElementCoverLayout {
         isBrowserOrWebView: Boolean,
         minSizePx: Int,
         maxRegions: Int = MAX_INSPECTION_REGIONS,
+        supplementWithGridWhenSmallOnly: Boolean = false,
         idBuilder: (T, CoverBounds, Int) -> String = { _, b, idx ->
             "region_${idx}_${b.left}_${b.top}_${b.right}_${b.bottom}"
         }
@@ -353,7 +354,35 @@ object ElementCoverLayout {
             return generateBrowserGridRegions<T>(screenWidth, screenHeight, effectiveMin)
                 .take(maxRegions)
         }
+        if (isBrowserOrWebView && supplementWithGridWhenSmallOnly && selected.isNotEmpty()) {
+            supplementSmallRegionsWithGrid(selected, screenWidth, screenHeight, effectiveMin, maxRegions)
+        }
         return selected
+    }
+
+    private fun <T> supplementSmallRegionsWithGrid(
+        selected: MutableList<InspectionRegion<T>>,
+        screenWidth: Int,
+        screenHeight: Int,
+        effectiveMin: Int,
+        maxRegions: Int
+    ) {
+        if (selected.size >= maxRegions) return
+        val substantialMinPx = (minOf(screenWidth, screenHeight) / 4).coerceAtLeast(effectiveMin)
+        val hasSubstantialCandidate = selected.any { region ->
+            maxOf(region.bounds.width, region.bounds.height) >= substantialMinPx
+        }
+        if (hasSubstantialCandidate) return
+
+        for (gridRegion in generateBrowserGridRegions<T>(screenWidth, screenHeight, effectiveMin)) {
+            if (selected.size >= maxRegions) break
+            val overlapsExisting = selected.any { existing ->
+                intersectionOverSmallerArea(existing.bounds, gridRegion.bounds) > OVERLAP_DEDUP_THRESHOLD
+            }
+            if (!overlapsExisting) {
+                selected.add(gridRegion)
+            }
+        }
     }
 
     data class AspectPreservingCropPlan(
