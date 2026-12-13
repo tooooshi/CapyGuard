@@ -195,6 +195,35 @@ class ElementCoverLayoutTest {
     }
 
     @Test
+    fun selectInspectionRegions_supplementsSmallAvatarCandidatesOnlyWhenEnabled() {
+        val smallAvatar = "avatar" to CoverBounds(24, 400, 174, 550) // 150x150 (< 1080/4 = 270)
+        val fallbackRegions = ElementCoverLayout.selectInspectionRegions(
+            candidates = listOf(smallAvatar),
+            screenWidth = 1080,
+            screenHeight = 2400,
+            isBrowserOrWebView = true,
+            minSizePx = 144,
+            supplementWithGridWhenSmallOnly = true
+        )
+        assertEquals(ElementCoverLayout.MAX_INSPECTION_REGIONS, fallbackRegions.size)
+        assertTrue(fallbackRegions.all { it.isGridFallback })
+        assertTrue(fallbackRegions.any { it.id == "grid_1_0" })
+        assertTrue(fallbackRegions.any { it.id == "grid_1_1" })
+
+        val photoBubble = "photo_bubble" to CoverBounds(100, 500, 800, 1200) // 700x700 (>= 270)
+        val substantialOnly = ElementCoverLayout.selectInspectionRegions(
+            candidates = listOf(smallAvatar, photoBubble),
+            screenWidth = 1080,
+            screenHeight = 2400,
+            isBrowserOrWebView = true,
+            minSizePx = 144,
+            supplementWithGridWhenSmallOnly = true
+        )
+        assertEquals(2, substantialOnly.size)
+        assertFalse(substantialOnly.any { it.isGridFallback })
+    }
+
+    @Test
     fun shouldUseTargetedElementCover_routesCorrectly() {
         // Normal social/YouTube/browser feed visual hit with targeted cover ON -> true
         assertTrue(

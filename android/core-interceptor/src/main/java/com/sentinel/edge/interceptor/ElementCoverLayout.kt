@@ -315,6 +315,7 @@ object ElementCoverLayout {
         isBrowserOrWebView: Boolean,
         minSizePx: Int,
         maxRegions: Int = MAX_INSPECTION_REGIONS,
+        supplementWithGridWhenSmallOnly: Boolean = false,
         idBuilder: (T, CoverBounds, Int) -> String = { _, b, idx ->
             "region_${idx}_${b.left}_${b.top}_${b.right}_${b.bottom}"
         }
@@ -349,7 +350,10 @@ object ElementCoverLayout {
             }
         }
 
-        if (selected.isEmpty() && isBrowserOrWebView) {
+        val substantialMinPx = (minOf(screenWidth, screenHeight) / 4).coerceAtLeast(effectiveMin)
+        val needsSmallOnlyGridFallback = supplementWithGridWhenSmallOnly &&
+            selected.none { maxOf(it.bounds.width, it.bounds.height) >= substantialMinPx }
+        if (isBrowserOrWebView && (selected.isEmpty() || needsSmallOnlyGridFallback)) {
             return generateBrowserGridRegions<T>(screenWidth, screenHeight, effectiveMin)
                 .take(maxRegions)
         }

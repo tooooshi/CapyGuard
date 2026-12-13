@@ -23,6 +23,61 @@ class MonitoredVisualPackageTest {
     }
 
     @Test
+    fun isMonitoredVisualPackage_includesMessagingAppsAndDynamicDefaultSms() {
+        val messagingApps = listOf(
+            "com.google.android.apps.messaging",
+            "com.samsung.android.messaging",
+            "com.android.messaging",
+            "com.android.mms",
+            "com.verizon.messaging.vzmsgs",
+            "com.textra",
+            "com.whatsapp",
+            "com.whatsapp.w4b",
+            "com.facebook.orca",
+            "com.facebook.mlite",
+            "org.thoughtcrime.securesms",
+            "org.telegram.messenger",
+            "org.thunderdog.challegram",
+            "com.discord",
+            "com.tencent.mm",
+            "jp.naver.line.android",
+            "com.viber.voip",
+            "kik.android",
+            "com.skype.raider",
+            "com.google.android.apps.dynamite",
+            "com.microsoft.teams",
+            "com.groupme.android",
+            "network.loki.messenger",
+            "ch.threema.app",
+            "im.vector.app",
+            "io.element.android.x",
+            "com.kakao.talk",
+            "com.beeper.chat",
+            "com.slack",
+            "com.wire",
+            "com.zing.zalo",
+            "com.imo.android.imoim",
+            "com.oem.vendor.sms"
+        )
+        for (pkg in messagingApps) {
+            assertTrue(
+                "Expected $pkg to be monitored visual package",
+                SentinelAccessibilityService.isMonitoredVisualPackage(pkg)
+            )
+        }
+
+        val customDefaultSms = "com.custom.oem.talkapp"
+        assertFalse(SentinelAccessibilityService.isMonitoredVisualPackage(customDefaultSms))
+        try {
+            MessagingPackageRegistry.setDynamicPackagesForTesting(setOf(customDefaultSms))
+            assertTrue(SentinelAccessibilityService.isMonitoredVisualPackage(customDefaultSms))
+        } finally {
+            MessagingPackageRegistry.setDynamicPackagesForTesting(emptySet())
+        }
+        assertFalse(SentinelAccessibilityService.isMonitoredVisualPackage(customDefaultSms))
+    }
+
+    @Test
     fun isMonitoredVisualPackage_ignoresSettingsAndUtilityPackages() {
         assertFalse(SentinelAccessibilityService.isMonitoredVisualPackage("com.android.settings"))
         assertFalse(SentinelAccessibilityService.isMonitoredVisualPackage("com.android.calculator2"))

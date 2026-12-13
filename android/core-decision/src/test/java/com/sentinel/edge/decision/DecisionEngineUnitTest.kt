@@ -128,6 +128,29 @@ class DecisionEngineUnitTest {
     }
 
     @Test
+    fun testMessagingAppPackages_coverage() {
+        assertTrue(DecisionEngine.MESSAGING_APP_PACKAGES.contains("com.google.android.apps.messaging"))
+        assertTrue(DecisionEngine.MESSAGING_APP_PACKAGES.contains("com.whatsapp"))
+        assertTrue(DecisionEngine.MESSAGING_APP_PACKAGES.contains("com.facebook.orca"))
+        assertTrue(DecisionEngine.MESSAGING_APP_PACKAGES.contains("org.thoughtcrime.securesms"))
+        assertTrue(DecisionEngine.isMessagingAppContext("com.google.android.apps.messaging"))
+        assertTrue(DecisionEngine.isMessagingAppContext("com.whatsapp"))
+        assertTrue(DecisionEngine.isMessagingAppContext("com.facebook.orca"))
+        assertTrue(DecisionEngine.isMessagingAppContext("org.thoughtcrime.securesms"))
+        assertTrue(DecisionEngine.isMessagingAppContext("com.samsung.android.messaging"))
+        assertTrue(DecisionEngine.isMessagingAppContext("org.telegram.messenger"))
+        assertTrue(DecisionEngine.isMessagingAppContext("com.oem.custom.mms"))
+        assertTrue(DecisionEngine.isMessagingAppContext("com.oem.custom.sms"))
+        assertTrue(DecisionEngine.isMessagingAppContext("org.example.messages"))
+        assertFalse(DecisionEngine.isMessagingAppContext("com.android.settings"))
+        assertFalse(DecisionEngine.isMessagingAppContext("com.android.calculator2"))
+        assertFalse(DecisionEngine.isMessagingAppContext("com.example.comms"))
+        assertFalse(DecisionEngine.isMessagingAppContext("com.example.organisms"))
+        assertFalse(DecisionEngine.isMessagingAppContext("com.openai.chatgpt"))
+        assertFalse(DecisionEngine.isMessagingAppContext(""))
+    }
+
+    @Test
     fun testIncognito_ignoresBrowserThreeDotMenuAndDetectsActiveSession() {
         // Chrome 3-dot overflow menu item "New incognito tab" and menu resource ID must NOT trigger
         assertFalse(

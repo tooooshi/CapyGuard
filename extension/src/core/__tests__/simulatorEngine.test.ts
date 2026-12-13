@@ -6,6 +6,7 @@ import {
   INITIAL_VECTOR_STORE,
 } from '../vectorMath';
 import {
+  MESSAGING_APP_PACKAGES,
   PRESET_SCENARIOS,
   THRESHOLD_AMBIGUOUS_SEXY,
   evaluateSimulatorFrame,
@@ -16,6 +17,7 @@ import {
   isBrowserOverflowMenu,
   isBrowserPasswordOrPaymentScreen,
   isIncognitoLaunchClick,
+  isMessagingAppContext,
   isSearchEngineQueryUrl,
   isSocialMediaContext,
 } from '../simulatorEngine';
@@ -324,5 +326,29 @@ describe('simulatorEngine', () => {
     );
     expect(result.shouldBlock).toBe(false);
     expect(result.trigger).toBe('NONE');
+  });
+
+  it('detects messaging app packages and segments without false positives', () => {
+    expect(MESSAGING_APP_PACKAGES.has('com.google.android.apps.messaging')).toBe(true);
+    expect(MESSAGING_APP_PACKAGES.has('com.whatsapp')).toBe(true);
+    expect(MESSAGING_APP_PACKAGES.has('com.facebook.orca')).toBe(true);
+    expect(MESSAGING_APP_PACKAGES.has('org.thoughtcrime.securesms')).toBe(true);
+
+    expect(isMessagingAppContext('com.google.android.apps.messaging')).toBe(true);
+    expect(isMessagingAppContext('com.whatsapp')).toBe(true);
+    expect(isMessagingAppContext('com.facebook.orca')).toBe(true);
+    expect(isMessagingAppContext('org.thoughtcrime.securesms')).toBe(true);
+    expect(isMessagingAppContext('com.samsung.android.messaging')).toBe(true);
+    expect(isMessagingAppContext('org.telegram.messenger')).toBe(true);
+    expect(isMessagingAppContext('com.oem.custom.mms')).toBe(true);
+    expect(isMessagingAppContext('com.oem.custom.sms')).toBe(true);
+    expect(isMessagingAppContext('org.example.messages')).toBe(true);
+
+    expect(isMessagingAppContext('com.android.settings')).toBe(false);
+    expect(isMessagingAppContext('com.android.calculator2')).toBe(false);
+    expect(isMessagingAppContext('com.example.comms')).toBe(false);
+    expect(isMessagingAppContext('com.example.organisms')).toBe(false);
+    expect(isMessagingAppContext('com.openai.chatgpt')).toBe(false);
+    expect(isMessagingAppContext('')).toBe(false);
   });
 });

@@ -6,6 +6,11 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.20.9] - 2026-12-13 (`versionCode = 67`)
+### Fixed
+- **Accessibility Service Detekt Cleanup (Unblocking `v0.20.8` Obtainium Release after #39):** Extracted broadcast receiver lifecycle handling into `ServiceBroadcastReceiverManager` and simplified initialization checks in `SentinelAccessibilityService` to resolve Detekt `LargeClass` and `CollapsibleIfStatements` violations.
+- **Visual Picture Guarding Across All Messaging Apps (Fixes #41):** Added `MessagingPackageRegistry` (plus `MESSAGING_APP_PACKAGES` and segment-aware matching in `DecisionPatterns` / `simulatorEngine.ts`), expanded `AccessibilityTreeInspector` media-node detection and node traversal budgets for Compose/RecyclerView messaging threads, enabled messaging multi-region cropping and small-avatar grid fallback in `ElementCoverLayout` / `ScreenshotCapturePipeline`, and scheduled visual media pulses for async chat image loads.
+
 ## [0.20.8] - 2026-12-12 (`versionCode = 66`)
 ### Fixed
 - fix: ensure accessibility service initializes and persists after phone update (Fixes #39) (#40)

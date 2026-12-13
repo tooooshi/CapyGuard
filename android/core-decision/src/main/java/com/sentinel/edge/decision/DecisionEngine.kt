@@ -40,6 +40,7 @@ class DecisionEngine(
         val META_AI_REVEALING_ALT_TEXT: Pattern get() = DecisionPatterns.META_AI_REVEALING_ALT_TEXT
         val SOCIAL_REVEALING_TRIGGERS: Pattern get() = DecisionPatterns.SOCIAL_REVEALING_TRIGGERS
         val SOCIAL_APP_PACKAGES: Set<String> get() = DecisionPatterns.SOCIAL_APP_PACKAGES
+        val MESSAGING_APP_PACKAGES: Set<String> get() = DecisionPatterns.MESSAGING_APP_PACKAGES
         val BROWSER_PACKAGES: Set<String> get() = DecisionPatterns.BROWSER_PACKAGES
         val SOCIAL_WEB_DOMAINS: Set<String> get() = DecisionPatterns.SOCIAL_WEB_DOMAINS
         val VIDEO_STREAMING_PACKAGES: Set<String> get() = DecisionPatterns.VIDEO_STREAMING_PACKAGES
@@ -63,6 +64,11 @@ class DecisionEngine(
             urlBarText: String = ""
         ): Boolean =
             DecisionPatterns.isVideoStreamingContext(packageName, urlBarText)
+
+        fun isMessagingAppContext(
+            packageName: String
+        ): Boolean =
+            DecisionPatterns.isMessagingAppContext(packageName)
 
         fun isDynamicVideoOrPlayableAdContext(
             packageName: String,
