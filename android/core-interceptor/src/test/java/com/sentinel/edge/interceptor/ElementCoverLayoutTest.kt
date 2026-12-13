@@ -196,8 +196,8 @@ class ElementCoverLayoutTest {
 
     @Test
     fun selectInspectionRegions_supplementsSmallAvatarCandidatesOnlyWhenEnabled() {
-        val smallAvatar = "avatar" to CoverBounds(24, 150, 174, 300) // 150x150 (< 1080/4 = 270)
-        val supplemented = ElementCoverLayout.selectInspectionRegions(
+        val smallAvatar = "avatar" to CoverBounds(24, 400, 174, 550) // 150x150 (< 1080/4 = 270)
+        val fallbackRegions = ElementCoverLayout.selectInspectionRegions(
             candidates = listOf(smallAvatar),
             screenWidth = 1080,
             screenHeight = 2400,
@@ -205,9 +205,10 @@ class ElementCoverLayoutTest {
             minSizePx = 144,
             supplementWithGridWhenSmallOnly = true
         )
-        assertEquals(ElementCoverLayout.MAX_INSPECTION_REGIONS, supplemented.size)
-        assertTrue(supplemented.any { !it.isGridFallback && it.payload == "avatar" })
-        assertTrue(supplemented.any { it.isGridFallback })
+        assertEquals(ElementCoverLayout.MAX_INSPECTION_REGIONS, fallbackRegions.size)
+        assertTrue(fallbackRegions.all { it.isGridFallback })
+        assertTrue(fallbackRegions.any { it.id == "grid_1_0" })
+        assertTrue(fallbackRegions.any { it.id == "grid_1_1" })
 
         val photoBubble = "photo_bubble" to CoverBounds(100, 500, 800, 1200) // 700x700 (>= 270)
         val substantialOnly = ElementCoverLayout.selectInspectionRegions(
