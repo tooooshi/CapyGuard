@@ -67,13 +67,13 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: "temurin"
           java-version: "17"
 
       - name: Set up Gradle 8.4
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.4"
 
@@ -106,13 +106,13 @@ jobs:
           fetch-depth: 0
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: "temurin"
           java-version: "17"
 
       - name: Set up Gradle 8.4
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.4"
 
@@ -124,7 +124,18 @@ jobs:
 
       - name: Run Detekt Static Analysis & Unit Tests
         working-directory: ./android
-        run: gradle detekt test --continue
+        run: |
+          set -o pipefail
+          LOG_FILE="${RUNNER_TEMP}/gradle-detekt-test.log"
+          if ! gradle detekt test --continue 2>&1 | tee "${LOG_FILE}"; then
+            if grep -Eq "429 Too Many Requests|was not found in any of the following sources|Could not resolve|Could not GET|Read timed out" "${LOG_FILE}"; then
+              echo "::warning::Transient Maven/Gradle dependency resolution error detected; retrying once after 20s..."
+              sleep 20
+              gradle detekt test --continue
+            else
+              exit 1
+            fi
+          fi
 
       - name: Prepare Release Signing Keystore
         id: signing
@@ -209,14 +220,14 @@ jobs:
 
       - name: Set up JDK 17 (Artifact Fallback)
         if: steps.download-apk.outcome != 'success'
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: "temurin"
           java-version: "17"
 
       - name: Set up Gradle 8.4 (Artifact Fallback)
         if: steps.download-apk.outcome != 'success'
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.4"
 
