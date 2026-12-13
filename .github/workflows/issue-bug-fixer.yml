@@ -52,13 +52,13 @@ jobs:
           fetch-depth: 0
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: "temurin"
           java-version: "17"
 
       - name: Set up Gradle 8.4 (with Dependency Caching)
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.4"
 
@@ -92,7 +92,7 @@ jobs:
       # Provider Option A (Default): Official Gemini CLI Action
       # Matches GEMINI_API_KEY / @google/genai used in this repository.
       # =========================================================================
-      - name: Run Gemini CLI Bug-Fixing Agent (Max 35 Turns)
+      - name: Run Gemini CLI Bug-Fixing Agent (Max 25 Turns)
         id: gemini
         uses: google-github-actions/run-gemini-cli@v0
         env:
@@ -110,7 +110,7 @@ jobs:
           upload_artifacts: "true"
           settings: |
             {
-              "maxSessionTurns": 35,
+              "maxSessionTurns": 25,
               "coreTools": [
                 "ReadFileTool",
                 "WriteFileTool",
@@ -128,7 +128,7 @@ jobs:
           prompt: |
             You are the automated CapyGuard (SentinelEdge) Android bug-fixing agent.
             Read `GEMINI.md` first for the repository architecture, phonetic STT mapping dictionary, and safety rules.
-            You have a maximum budget of 35 turns/tool calls. Be direct and token-efficient.
+            You have a maximum budget of 25 turns/tool calls. Be direct and strictly token-efficient to stay well below API input-token-per-minute rate limits: use `GrepTool` to locate symbols and read only the specific line ranges you need instead of reading entire large files (such as `DecisionEngineUnitTest.kt` or `SentinelAccessibilityService.kt`).
 
             Context:
             - Issue Number: #${ISSUE_NUMBER}
@@ -142,7 +142,7 @@ jobs:
 
             ### PHASE 1: Duplicate Open PR Check
             1. Run `gh pr list --state open --json number,title,body,url`.
-            2. If an open Pull Request already fixes Issue #${ISSUE_NUMBER} or addresses the exact same bug, post a comment on Issue #${ISSUE_NUMBER} linking to that open PR (`gh issue comment ${ISSUE_NUMBER} --body "..."`) and STOP immediately without modifying any code.
+            2. If an open non-draft Pull Request already fixes Issue #${ISSUE_NUMBER} or addresses the exact same bug, post a comment on Issue #${ISSUE_NUMBER} linking to that open PR (`gh issue comment ${ISSUE_NUMBER} --body "..."`) and STOP immediately without modifying any code. (If an open **draft** PR exists on `fix/issue-${ISSUE_NUMBER}`, resume and finish it in Phase 3 instead of stopping.)
 
             ### PHASE 2: Speech-to-Text (STT) Dictation Interpreter
             Treat the issue title, body, and comment as raw, unedited mobile voice-to-text dictation that may contain run-on sentences, missing punctuation, filler words, spoken self-corrections (e.g., "wait no, it wasn't Chrome, it was Instagram"), and phonetic transcription errors (e.g., "cappy guard", "accessibility surface", "overlay widget").
@@ -155,21 +155,23 @@ jobs:
             4. Once you have a clear, actionable understanding, post a concise comment on Issue #${ISSUE_NUMBER}:
                `Got it—here is what I understood: [1-sentence summary] — [Target screen/service]. Working on a fix now!`
 
-            ### PHASE 3: Minimal Code Fix, Gradle Verification & Pull Request
-            1. Create and switch to a branch named `fix/issue-${ISSUE_NUMBER}` (`git checkout -b fix/issue-${ISSUE_NUMBER}`).
+            ### PHASE 3: Minimal Code Fix, Detekt + Gradle Verification & Pull Request
+            1. Check if `origin/fix/issue-${ISSUE_NUMBER}` already exists (`git ls-remote --heads origin fix/issue-${ISSUE_NUMBER}`).
+               - If it exists (resuming a previous partial run), check it out (`git checkout -B fix/issue-${ISSUE_NUMBER} origin/fix/issue-${ISSUE_NUMBER}`) and inspect `git diff origin/main...HEAD --stat` so you continue from the saved work instead of starting over.
+               - Otherwise, create and switch to a new branch (`git checkout -b fix/issue-${ISSUE_NUMBER}`).
             2. Implement the minimal, targeted code fix and add/update a unit test if applicable. Do NOT bump `versionCode`, `versionName`, `package.json`, or `CHANGELOG.md`.
-            3. Verify compilation and unit tests from the `android/` directory:
-               `cd android && ./gradlew testDebugUnitTest --stacktrace`
+            3. Verify Detekt static analysis (including `LargeClass` <= 650 lines and `CollapsibleIfStatements`), compilation, and unit tests from the `android/` directory:
+               `cd android && ./gradlew detekt testDebugUnitTest --stacktrace`
                (Also run `npm run check:guardrails` from the repo root if you touched core modules or `extension/src/`.)
             4. Stage, commit, and push the branch (`git push -u origin fix/issue-${ISSUE_NUMBER}`). NEVER push directly to `main`.
-            5. Open a Pull Request targeting `main` using `gh pr create`:
+            5. If an open PR for `fix/issue-${ISSUE_NUMBER}` already exists (e.g., a rescued Draft PR), mark it ready with `gh pr ready` and update its description; otherwise open a Pull Request targeting `main` using `gh pr create`:
                - Title: `fix: <concise summary> (Fixes #${ISSUE_NUMBER})`
                - Body must include:
                  - `Fixes #${ISSUE_NUMBER}`
                  - **STT Interpretation:** 1-sentence summary of the voice report
                  - **Root Cause & Fix:** Brief explanation of what changed
                  - **📱 Download Test APK:** Tell testers they can download **`${APK_ARTIFACT_NAME}`** (`app-debug.apk`) from the **Artifacts** section at the bottom of the [GitHub Actions Workflow Run](${RUN_URL}) to test the fix on their phone before merging.
-            6. Comment the new PR link and test APK download instructions on Issue #${ISSUE_NUMBER}.
+            6. Comment the PR link and test APK download instructions on Issue #${ISSUE_NUMBER}.
 
       # =========================================================================
       # Provider Option B (Alternative): Official Claude Code Action
@@ -188,14 +190,14 @@ jobs:
       #       Read CLAUDE.md and fix Issue #${{ github.event.issue.number }}.
       #       1. Check `gh pr list --state open` first; if an open PR already fixes this bug, comment the PR link on the issue and exit.
       #       2. Interpret the mobile voice-to-text dictation (resolve self-corrections and phonetic errors). If unintelligible, ask ONE simple question on the issue and exit. Otherwise comment: "Got it—here is what I understood: [1-sentence summary] — [Target screen/service]. Working on a fix now!"
-      #       3. Create branch `fix/issue-${{ github.event.issue.number }}`, apply a minimal fix, verify with `cd android && ./gradlew testDebugUnitTest assembleDebug`, push the branch, and open a PR with `Fixes #${{ github.event.issue.number }}` and a link to the test APK artifact at ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}.
+      #       3. Create branch `fix/issue-${{ github.event.issue.number }}`, apply a minimal fix, verify with `cd android && ./gradlew detekt testDebugUnitTest assembleDebug`, push the branch, and open a PR with `Fixes #${{ github.event.issue.number }}` and a link to the test APK artifact at ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}.
 
       - name: Ensure Test APK is Built When Fix Branch Exists
         run: |
           CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD)
           if [ "$CURRENT_BRANCH" != "main" ] && [ ! -f android/app/build/outputs/apk/debug/app-debug.apk ]; then
-            echo "Fix branch detected without APK artifact; running ./gradlew testDebugUnitTest assembleDebug..."
-            cd android && ./gradlew testDebugUnitTest assembleDebug --stacktrace
+            echo "Fix branch detected without APK artifact; running ./gradlew detekt testDebugUnitTest assembleDebug..."
+            cd android && ./gradlew detekt testDebugUnitTest assembleDebug --stacktrace
           fi
 
       - name: Upload Test Debug APK Artifact
@@ -247,6 +249,7 @@ jobs:
             fi
           fi
 
+          COMMITS_AHEAD=0
           if git show-ref --verify --quiet "refs/heads/${FIX_BRANCH}"; then
             COMMITS_AHEAD=$(git rev-list --count "origin/main..${FIX_BRANCH}" 2>/dev/null || echo 0)
             COMMITS_AHEAD=${COMMITS_AHEAD:-0}
@@ -258,8 +261,26 @@ jobs:
 
           # 2. Job Hard Failure or Cancellation
           if [ "${JOB_STATUS}" = "failure" ] || [ "${JOB_STATUS}" = "cancelled" ]; then
-            echo "Workflow job status is ${JOB_STATUS}. Notifying issue..."
-            gh issue comment "${ISSUE_NUMBER}" --body "⚠️ **CapyGuard Automated Bug-Fixer failed** on this run (${JOB_STATUS}). Check the [GitHub Actions log](${RUN_URL}) for details."
+            echo "Workflow job status is ${JOB_STATUS}. Checking for rescued commits..."
+            if [ "${COMMITS_AHEAD}" -gt 0 ]; then
+              EXISTING_PR_URL=$(gh pr list --head "${FIX_BRANCH}" --state open --json url --jq '.[0].url // empty' 2>/dev/null || echo "")
+              if [ -z "${EXISTING_PR_URL}" ]; then
+                DRAFT_BODY="Fixes #${ISSUE_NUMBER}"$'\n\n'"### Partial Automated Fix (Draft)"$'\n'"The automated bug-fixing run stopped before completion (${JOB_STATUS}), likely due to a transient API rate limit or turn cap. Partial changes were preserved on \`${FIX_BRANCH}\`."$'\n\n'"Comment \`/fix\` on Issue #${ISSUE_NUMBER} to resume from this branch."
+                EXISTING_PR_URL=$(gh pr create \
+                  --draft \
+                  --base main \
+                  --head "${FIX_BRANCH}" \
+                  --title "fix: [WIP] automated fix for issue #${ISSUE_NUMBER} (Fixes #${ISSUE_NUMBER})" \
+                  --body "${DRAFT_BODY}" 2>/dev/null || echo "")
+              fi
+              if [ -n "${EXISTING_PR_URL}" ]; then
+                gh issue comment "${ISSUE_NUMBER}" --body "⚠️ **CapyGuard Automated Bug-Fixer stopped early** (${JOB_STATUS}), but partial work was saved to \`${FIX_BRANCH}\` and opened as Draft PR: ${EXISTING_PR_URL}."$'\n\n'"Comment \`/fix\` to resume from the saved branch, or inspect the [GitHub Actions log](${RUN_URL})."
+              else
+                gh issue comment "${ISSUE_NUMBER}" --body "⚠️ **CapyGuard Automated Bug-Fixer stopped early** (${JOB_STATUS}), but partial work was saved to branch \`${FIX_BRANCH}\`."$'\n\n'"Comment \`/fix\` to resume from the saved branch, or inspect the [GitHub Actions log](${RUN_URL})."
+              fi
+            else
+              gh issue comment "${ISSUE_NUMBER}" --body "⚠️ **CapyGuard Automated Bug-Fixer failed** on this run (${JOB_STATUS}). Check the [GitHub Actions log](${RUN_URL}) for details, or comment \`/fix\` to retry."
+            fi
             exit 0
           fi
 
@@ -281,7 +302,7 @@ jobs:
 
           # 4. If no PR exists, check if fix branch exists on remote with commits
           REMOTE_COMMITS=0
-          if git ls-remote --heads origin "${FIX_BRANCH}" 2>/dev/null | grep -q "${FIX_BRANCH}"; then
+          if grep -q "${FIX_BRANCH}" < <(git ls-remote --heads origin "${FIX_BRANCH}" 2>/dev/null); then
             git fetch origin "${FIX_BRANCH}:${FIX_BRANCH}" 2>/dev/null || true
             REMOTE_COMMITS=$(git rev-list --count "origin/main..${FIX_BRANCH}" 2>/dev/null || echo 0)
           fi
@@ -320,7 +341,7 @@ jobs:
           LAST_COMMENT=$(gh issue view "${ISSUE_NUMBER}" --json comments --jq '.comments[-1].body // empty' 2>/dev/null || echo "")
 
           # If no new comments, OR if the only new comment was an in-progress acknowledgment ("Working on a fix now"):
-          if [ "${CURRENT_COMMENTS}" -le "${INITIAL_COMMENTS}" ] || echo "${LAST_COMMENT}" | grep -q "Working on a fix now"; then
+          if [ "${CURRENT_COMMENTS}" -le "${INITIAL_COMMENTS}" ] || grep -q "Working on a fix now" <<< "${LAST_COMMENT}"; then
             echo "Agent finished without PR or commits (turn budget may have been exhausted). Notifying issue..."
             COMMENT_BODY="⚠️ **CapyGuard Automated Bug-Fixer:** The agent completed its run without opening a Pull Request or completing the fix (turn budget may have been exhausted). Check the [GitHub Actions log](${RUN_URL}) for details."$'\n\n'"You can reply with additional details or comment \`/fix\` to retry."
             gh issue comment "${ISSUE_NUMBER}" --body "${COMMENT_BODY}"
