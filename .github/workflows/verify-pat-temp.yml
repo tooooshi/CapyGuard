@@ -29,7 +29,11 @@ jobs:
           gh api repos/tooooshi/CapyGuard --jq '.permissions'
           echo "3) Workflow API access:"
           gh api repos/tooooshi/CapyGuard/actions/workflows/build-apk.yml --jq '{name, state}'
-          echo "4) Contents write test (push & delete throwaway ref):"
+          echo "4) Contents write test (push & delete non-workflow ref):"
+          git config user.name "pat-probe"
+          git config user.email "pat-probe@users.noreply.github.com"
+          git checkout --detach origin/main
+          git commit --allow-empty -m "probe: non-workflow commit"
           git push origin HEAD:refs/heads/test/pat-write-probe
           git push origin :refs/heads/test/pat-write-probe
           echo "5) Dry-run push to protected main:"
