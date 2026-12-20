@@ -230,7 +230,7 @@ object DecisionPatterns {
     )
 
     val SUGGESTIVE_SEARCH_TERMS: Pattern = Pattern.compile(
-        """(?i)\b(sexy|bikini|lingerie|swimsuit|swimwear|topless|thirst\s*trap|thirsttrap|underboob|sideboob|cleavage|boudoir|nude|nudes)\b"""
+        """(?i)\b(sexy|bikini|lingerie|swimsuit|swimwear|topless|thirst\s*trap|thirsttrap|underboob|sideboob|cleavage|boudoir|nude|nudes|breast|breasts|breastfeeding|boob|boobs|tits|titties)\b"""
     )
 
     private val SEARCH_QUERY_PARAM_REGEX = Regex("""(?i)(?:^|[?&])(q|p|query)=([^&#\s]+)""")

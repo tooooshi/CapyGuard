@@ -149,7 +149,7 @@ export const SEARCH_ENGINE_DOMAINS = new Set([
 ]);
 
 export const SUGGESTIVE_SEARCH_QUERY_TERMS_REGEX =
-  /\b(sexy|bikini|lingerie|swimsuit|swimwear|topless|thirst\s*trap|thirsttrap|underboob|sideboob|cleavage|boudoir|nude|nudes)\b/i;
+  /\b(sexy|bikini|lingerie|swimsuit|swimwear|topless|thirst\s*trap|thirsttrap|underboob|sideboob|cleavage|boudoir|nude|nudes|breast|breasts|breastfeeding|boob|boobs|tits|titties)\b/i;
 
 const SEARCH_QUERY_PARAM_REGEX = /(?:^|[?&])(q|p|query)=([^&#\s]+)/gi;
 const SEARCH_URL_SIGNAL_REGEX =
