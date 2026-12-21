@@ -6,6 +6,10 @@ Versioning follows Semantic Versioning (`v0.X.Y`):
 - **Patch (`0.X.Y`)**: Bug fixes and performance updates (`fix`, `perf`)
 - **Android `versionCode`**: Monotonically incremented integer on every release.
 
+## [0.20.10] - 2026-12-21 (`versionCode = 68`)
+### Fixed
+- fix: block explicit anatomical terms like breast/boobs in suggestive search (Fixes #47) (#48)
+
 ## [0.20.9] - 2026-12-13 (`versionCode = 67`)
 ### Fixed
 - **Accessibility Service Detekt Cleanup (Unblocking `v0.20.8` Obtainium Release after #39):** Extracted broadcast receiver lifecycle handling into `ServiceBroadcastReceiverManager` and simplified initialization checks in `SentinelAccessibilityService` to resolve Detekt `LargeClass` and `CollapsibleIfStatements` violations.
