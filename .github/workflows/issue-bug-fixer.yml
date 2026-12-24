@@ -50,6 +50,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          token: ${{ secrets.RELEASE_PAT || secrets.GITHUB_TOKEN }}
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -213,6 +214,7 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HAS_RELEASE_PAT: ${{ secrets.RELEASE_PAT != '' }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           APK_ARTIFACT_NAME: CapyGuard-Issue-${{ github.event.issue.number }}-Debug-APK
@@ -227,25 +229,44 @@ jobs:
 
           FIX_BRANCH="fix/issue-${ISSUE_NUMBER}"
 
-          # 1. Rescue Local Fix Branch If Work Was Committed Locally But Not Pushed
-          rm -rf .gemini/ android/local.properties local.properties
-          if [ -n "$(git status --porcelain)" ]; then
-            echo "Staging leftover modified files..."
-            CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
-            if [ "${CURRENT_BRANCH}" != "${FIX_BRANCH}" ]; then
-              if ! git show-ref --verify --quiet "refs/heads/${FIX_BRANCH}"; then
-                git checkout -b "${FIX_BRANCH}" 2>/dev/null || true
-              else
-                git checkout "${FIX_BRANCH}" 2>/dev/null || true
-              fi
+          trigger_pr_ci() {
+            if [ "${HAS_RELEASE_PAT:-false}" != "true" ]; then
+              return 0
             fi
-            # Ensure rescue commit is never committed to main
-            SAFE_BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
-            if [ "${SAFE_BRANCH}" != "main" ]; then
-              git add -A
-              git commit -m "fix(issue-${ISSUE_NUMBER}): preserve partial work before turn limit" || true
+            if git show-ref --verify --quiet "refs/heads/${FIX_BRANCH}"; then
+              echo "Synchronizing ${FIX_BRANCH} with RELEASE_PAT so PR CI checks start automatically..."
+              git checkout "${FIX_BRANCH}" 2>/dev/null || return 0
+              sleep 2
+              git commit --amend --no-edit 2>/dev/null || return 0
+              git push --force-with-lease origin "${FIX_BRANCH}" || true
+            fi
+          }
+
+          # 1. Rescue Local Fix Branch If Work Was Left Uncommitted (Skip If Run Succeeded With Open PR)
+          rm -rf .gemini/ android/local.properties local.properties
+          OPEN_PR_BEFORE_RESCUE=$(gh pr list --head "${FIX_BRANCH}" --state open --json url --jq '.[0].url // empty' 2>/dev/null || echo "")
+          if [ -n "$(git status --porcelain)" ]; then
+            if [ "${JOB_STATUS}" = "success" ] && [ -n "${OPEN_PR_BEFORE_RESCUE}" ]; then
+              echo "Open PR already exists on successful run; discarding leftover working-tree noise."
+              git checkout -- . 2>/dev/null || true
             else
-              echo "Warning: Cannot commit directly to main. Skipping rescue commit."
+              echo "Staging leftover modified files..."
+              CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
+              if [ "${CURRENT_BRANCH}" != "${FIX_BRANCH}" ]; then
+                if ! git show-ref --verify --quiet "refs/heads/${FIX_BRANCH}"; then
+                  git checkout -b "${FIX_BRANCH}" 2>/dev/null || true
+                else
+                  git checkout "${FIX_BRANCH}" 2>/dev/null || true
+                fi
+              fi
+              # Ensure rescue commit is never committed to main
+              SAFE_BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
+              if [ "${SAFE_BRANCH}" != "main" ]; then
+                git add -A
+                git commit -m "fix(issue-${ISSUE_NUMBER}): preserve partial work before turn limit" || true
+              else
+                echo "Warning: Cannot commit directly to main. Skipping rescue commit."
+              fi
             fi
           fi
 
@@ -289,6 +310,7 @@ jobs:
 
           if [ -n "${PR_URL}" ]; then
             echo "PR already exists: ${PR_URL}"
+            trigger_pr_ci
             # Verify whether the issue was commented with the PR link
             PR_MENTIONED=$(gh issue view "${ISSUE_NUMBER}" --json comments --jq "[.comments[].body | select(contains(\"${PR_URL}\"))] | length" 2>/dev/null || echo 0)
             PR_MENTIONED=${PR_MENTIONED:-0}
@@ -325,6 +347,7 @@ jobs:
               --body "${PR_BODY}" 2>/dev/null || echo "")
             if [ -n "${NEW_PR_URL}" ]; then
               echo "Opened PR: ${NEW_PR_URL}"
+              trigger_pr_ci
               COMMENT_BODY="🚀 **CapyGuard Automated Bug-Fixer:** Fix branch created and Pull Request opened: [PR #${NEW_PR_URL##*/}](${NEW_PR_URL})."$'\n\n'"📱 **Download Test APK:** Testers can download **${APK_ARTIFACT_NAME}** (\`app-debug.apk\`) from the **Artifacts** section at the bottom of the [GitHub Actions Workflow Run](${RUN_URL}) to test the fix on their phone before merging."
               gh issue comment "${ISSUE_NUMBER}" --body "${COMMENT_BODY}"
             else
